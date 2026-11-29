@@ -35,6 +35,11 @@ import com.kurmashev.moneta.data.PeriodType
 import com.kurmashev.moneta.data.Rates
 import com.kurmashev.moneta.data.Seed
 import com.kurmashev.moneta.google.SyncWorker
+import com.kurmashev.moneta.google.GoogleSync
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -47,12 +52,27 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        SyncWorker.soon(this, 3)
+        if (MonetaApp.instance.prefs.dirty) SyncWorker.soon(this, 3)
+    }
+
+    /** Пока приложение на экране — каждые 20 секунд проверяем, не поменяли ли таблицу на компьютере */
+    private fun watchSheet() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    delay(20_000)
+                    try {
+                        if (GoogleSync.sheetChanged(this@MainActivity)) GoogleSync.run(this@MainActivity)
+                    } catch (_: Exception) {}
+                }
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        watchSheet()
         setContent {
             MonetaTheme {
                 var base by remember { mutableStateOf(MonetaApp.instance.prefs.baseCurrency) }

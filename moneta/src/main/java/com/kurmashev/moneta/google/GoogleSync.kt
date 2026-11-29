@@ -31,8 +31,17 @@ object GoogleSync {
 
     data class Result(val ok: Boolean, val message: String, val needSignIn: Boolean = false)
 
+    /**
+     * Пока идёт синхронизация (и пару секунд после), изменения в базе делает она сама —
+     * их не нужно считать «пользователь что-то поменял».
+     */
+    @Volatile var quietUntil = 0L
+        private set
+
     suspend fun run(ctx: Context, token0: String? = null): Result = mutex.withLock {
         val prefs = MonetaApp.instance.prefs
+        quietUntil = Long.MAX_VALUE
+        prefs.dirty = false
         try {
             val token = token0 ?: GoogleAuth.silentToken(ctx)
                 ?: return@withLock Result(false, "Нужно заново войти в Google", true).also { prefs.needSignIn = true }
@@ -48,7 +57,13 @@ object GoogleSync {
             val pulled = if (created) 0 else pull(dao, token, id, base, tz, hashes)
             push(dao, token, id, base, tz, hashes)
             saveHashes(ctx, id, hashes)
-            backup(dao, token, base)
+            // Запоминаем версию таблицы после нашей записи — так поймём, что её потом поменяли на компьютере
+            prefs.sheetVersion = version(token, id)
+            // Резервная копия — не чаще раза в час (синхронизация бывает часто)
+            if (System.currentTimeMillis() - prefs.lastBackup > 3_600_000L) {
+                backup(dao, token, base)
+                prefs.lastBackup = System.currentTimeMillis()
+            }
 
             prefs.lastSync = System.currentTimeMillis()
             Result(true, when {
@@ -67,6 +82,25 @@ object GoogleSync {
             Result(false, "Нет интернета — синхронизирую позже")
         } catch (e: Exception) {
             Result(false, "Ошибка: ${e.message?.take(160)}")
+        } finally {
+            quietUntil = System.currentTimeMillis() + 4000
+        }
+    }.also { if (!it.ok) MonetaApp.instance.prefs.dirty = true }
+
+    private suspend fun version(token: String, id: String): Long =
+        Http.json("GET", "$DRIVE/files/$id?fields=version", token)?.optString("version")?.toLongOrNull() ?: 0L
+
+    /** Быстрая проверка (один маленький запрос): меняли ли таблицу после нашей последней записи */
+    suspend fun sheetChanged(ctx: Context): Boolean {
+        val prefs = MonetaApp.instance.prefs
+        if (!prefs.googleOn || prefs.sheetId.isEmpty()) return false
+        val token = GoogleAuth.silentToken(ctx) ?: return false
+        return try {
+            version(token, prefs.sheetId) != prefs.sheetVersion
+        } catch (e: GoogleApiException) {
+            e.code == 404 // таблицу удалили — синхронизация создаст новую
+        } catch (_: Exception) {
+            false
         }
     }
 

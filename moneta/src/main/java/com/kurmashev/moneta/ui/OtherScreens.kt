@@ -228,7 +228,7 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit) {
                 when { !p.googleOn -> "не подключено"; p.needSignIn -> "нужно войти заново"; else -> p.googleEmail.ifEmpty { "подключено" } },
                 onGoogle)
             MoreRow(Icons.Filled.NotificationsActive, "Пуш-уведомления банков", "этап 3") {}
-            MoreRow(Icons.Filled.Info, "О приложении", "Moneta 0.3") {}
+            MoreRow(Icons.Filled.Info, "О приложении", "Moneta 0.4") {}
         }
     }
     if (pick) AlertDialog(

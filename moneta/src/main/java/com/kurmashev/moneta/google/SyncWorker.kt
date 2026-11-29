@@ -8,7 +8,13 @@ import java.util.concurrent.TimeUnit
 /** Фоновая синхронизация: при открытии/сворачивании приложения и раз в 6 часов */
 class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        if (!MonetaApp.instance.prefs.googleOn) return Result.success()
+        val prefs = MonetaApp.instance.prefs
+        if (!prefs.googleOn) return Result.success()
+        // Плановая проверка: если ничего не менялось ни тут, ни в таблице — не тратим трафик
+        if (inputData.getBoolean(CHECK_ONLY, false) && !prefs.dirty &&
+            System.currentTimeMillis() - prefs.lastSync < 6 * 3_600_000L &&
+            !GoogleSync.sheetChanged(applicationContext)
+        ) return Result.success()
         val r = GoogleSync.run(applicationContext)
         return when {
             r.ok || r.needSignIn -> Result.success()
@@ -31,15 +37,24 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             WorkManager.getInstance(ctx).enqueueUniqueWork("sync", ExistingWorkPolicy.REPLACE, req)
         }
 
+        private const val CHECK_ONLY = "checkOnly"
+
+        /** Раз в 15 минут (минимум Android) — проверка, не поменяли ли таблицу на компьютере */
         fun periodic(ctx: Context) {
             if (!MonetaApp.instance.prefs.googleOn) return
-            val req = PeriodicWorkRequestBuilder<SyncWorker>(6, TimeUnit.HOURS).setConstraints(net).build()
-            WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("sync-periodic", ExistingPeriodicWorkPolicy.KEEP, req)
+            val wm = WorkManager.getInstance(ctx)
+            wm.cancelUniqueWork("sync-periodic") // старое расписание раз в 6 часов
+            val req = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
+                .setConstraints(net)
+                .setInputData(workDataOf(CHECK_ONLY to true))
+                .build()
+            wm.enqueueUniquePeriodicWork("sync-check", ExistingPeriodicWorkPolicy.KEEP, req)
         }
 
         fun cancelAll(ctx: Context) {
             WorkManager.getInstance(ctx).cancelUniqueWork("sync")
             WorkManager.getInstance(ctx).cancelUniqueWork("sync-periodic")
+            WorkManager.getInstance(ctx).cancelUniqueWork("sync-check")
         }
     }
 }

@@ -2,7 +2,10 @@ package com.kurmashev.moneta
 
 import android.app.Application
 import android.content.Context
+import androidx.room.InvalidationTracker
 import com.kurmashev.moneta.data.AppDb
+import com.kurmashev.moneta.google.GoogleSync
+import com.kurmashev.moneta.google.SyncWorker
 
 class MonetaApp : Application() {
     val db: AppDb by lazy { AppDb.build(this) }
@@ -11,6 +14,16 @@ class MonetaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // Любое изменение счетов, категорий, операций или переводов → синхронизация через 3 секунды
+        db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(
+            arrayOf("operations", "accounts", "categories", "transfers")
+        ) {
+            override fun onInvalidated(tables: Set<String>) {
+                if (System.currentTimeMillis() < GoogleSync.quietUntil) return
+                prefs.dirty = true
+                SyncWorker.soon(this@MonetaApp, 3)
+            }
+        })
     }
 
     companion object {
@@ -44,6 +57,16 @@ class Prefs(ctx: Context) {
     var lastSync: Long
         get() = p.getLong("lastSync", 0)
         set(v) = p.edit().putLong("lastSync", v).apply()
+    var sheetVersion: Long
+        get() = p.getLong("sheetVersion", 0)
+        set(v) = p.edit().putLong("sheetVersion", v).apply()
+    var lastBackup: Long
+        get() = p.getLong("lastBackup", 0)
+        set(v) = p.edit().putLong("lastBackup", v).apply()
+    /** В приложении есть изменения, ещё не отправленные в таблицу */
+    var dirty: Boolean
+        get() = p.getBoolean("dirty", false)
+        set(v) = p.edit().putBoolean("dirty", v).apply()
     var needSignIn: Boolean
         get() = p.getBoolean("needSignIn", false)
         set(v) = p.edit().putBoolean("needSignIn", v).apply()
