@@ -99,6 +99,61 @@ interface MonetaDao {
 
     @Query("SELECT * FROM rates WHERE date = (SELECT MAX(date) FROM rates)")
     fun latestRates(): Flow<List<RateEntity>>
+
+    // ---- Пуш-уведомления ----
+    @Query("SELECT * FROM push_inbox WHERE status = 0 ORDER BY time DESC")
+    fun pushInbox(): Flow<List<PushItemEntity>>
+
+    @Upsert
+    suspend fun upsertPush(p: PushItemEntity)
+
+    @Query("UPDATE push_inbox SET status = :s WHERE id = :id")
+    suspend fun setPushStatus(id: String, s: Int)
+
+    @Query("SELECT COUNT(*) FROM push_inbox WHERE amount = :a AND currency = :c AND time BETWEEN :from AND :to")
+    suspend fun similarPush(a: Double, c: String, from: Long, to: Long): Int
+
+    @Query("SELECT COUNT(*) FROM operations WHERE deleted = 0 AND amount = :a AND type = :t AND date BETWEEN :from AND :to")
+    suspend fun similarOps(a: Double, t: String, from: Long, to: Long): Int
+
+    @Query("SELECT * FROM source_rules WHERE sourceKey = :k")
+    suspend fun sourceRule(k: String): SourceRuleEntity?
+
+    @Query("SELECT * FROM source_rules ORDER BY name")
+    fun sourceRules(): Flow<List<SourceRuleEntity>>
+
+    @Upsert
+    suspend fun upsertSourceRule(r: SourceRuleEntity)
+
+    @Query("DELETE FROM source_rules WHERE sourceKey = :k")
+    suspend fun deleteSourceRule(k: String)
+
+    @Query("SELECT * FROM merchant_rules WHERE merchant = :m AND type = :t")
+    suspend fun merchantRule(m: String, t: String): MerchantRuleEntity?
+
+    @Upsert
+    suspend fun upsertMerchantRule(r: MerchantRuleEntity)
+}
+
+/** v2 → v3: входящие уведомления, правила источников и магазинов */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `push_inbox` (`id` TEXT NOT NULL, `time` INTEGER NOT NULL, " +
+                "`sourceKey` TEXT NOT NULL, `app` TEXT NOT NULL, `title` TEXT NOT NULL, `text` TEXT NOT NULL, " +
+                "`amount` REAL NOT NULL, `currency` TEXT NOT NULL, `type` TEXT, `merchant` TEXT NOT NULL, " +
+                "`score` INTEGER NOT NULL, `status` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_push_inbox_status` ON `push_inbox` (`status`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `source_rules` (`sourceKey` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                "`accountId` TEXT, `trust` INTEGER NOT NULL, PRIMARY KEY(`sourceKey`))"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `merchant_rules` (`merchant` TEXT NOT NULL, `type` TEXT NOT NULL, " +
+                "`categoryId` TEXT NOT NULL, PRIMARY KEY(`merchant`, `type`))"
+        )
+    }
 }
 
 /** v1 → v2: курсы валют, импорт, ручной курс */
@@ -115,8 +170,9 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 }
 
 @Database(
-    entities = [AccountEntity::class, CategoryEntity::class, OperationEntity::class, TransferEntity::class, RateEntity::class],
-    version = 2,
+    entities = [AccountEntity::class, CategoryEntity::class, OperationEntity::class, TransferEntity::class, RateEntity::class,
+        PushItemEntity::class, SourceRuleEntity::class, MerchantRuleEntity::class],
+    version = 3,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -125,7 +181,7 @@ abstract class AppDb : RoomDatabase() {
     companion object {
         fun build(ctx: Context): AppDb =
             Room.databaseBuilder(ctx, AppDb::class.java, "moneta.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

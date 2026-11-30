@@ -99,6 +99,11 @@ fun AddScreen(initialType: String, editId: String?, onDone: () -> Unit) {
             rateManual = needRate && rateEdited, updatedAt = System.currentTimeMillis()
         )
         scope.launch {
+            // Исправили категорию у операции из уведомления — запоминаем для этого магазина
+            val e = editing
+            if (e != null && e.source == Source.PUSH && e.categoryId != op.categoryId && op.comment.isNotBlank()) {
+                dao.upsertMerchantRule(MerchantRuleEntity(op.comment.trim().lowercase(), op.type, op.categoryId))
+            }
             dao.upsertOperation(op)
             prefs.lastAccountId = account.id
             onDone()

@@ -46,6 +46,14 @@ class MainActivity : ComponentActivity() {
     // Синхронизация с Google при открытии и при сворачивании приложения
     override fun onStart() {
         super.onStart()
+        // Уведомления банков: держим службу живой и просим разрешение на свой значок (Android 13+)
+        if (hasPushAccess(this)) {
+            com.kurmashev.moneta.push.KeepAliveService.start(this)
+            com.kurmashev.moneta.push.KeepAliveService.rebindListener(this)
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
+        }
         SyncWorker.soon(this, 2)
         SyncWorker.periodic(this)
     }
@@ -148,7 +156,8 @@ fun AppRoot() {
             composable("home") {
                 HomeScreen(
                     onAdd = { type -> nav.navigate("add/$type") },
-                    onCategory = { id, p, off, cur -> nav.navigate("cat/$id/${p.name}/$off/${cur ?: "ALL"}") }
+                    onCategory = { id, p, off, cur -> nav.navigate("cat/$id/${p.name}/$off/${cur ?: "ALL"}") },
+                    onInbox = { nav.navigate("push") }
                 )
             }
             composable(
@@ -170,10 +179,13 @@ fun AppRoot() {
             }
             composable("import") { ImportScreen(onBack = { nav.popBackStack() }) }
             composable("google") { GoogleScreen(onBack = { nav.popBackStack() }) }
+            composable("push") { PushScreen(onBack = { nav.popBackStack() }) }
             composable("ops") { OperationsScreen(onEdit = { id -> nav.navigate("edit/$id") }) }
             composable("scan") { ScanScreen() }
             composable("accounts") { AccountsScreen() }
-            composable("more") { MoreScreen(onImport = { nav.navigate("import") }, onGoogle = { nav.navigate("google") }) }
+            composable("more") {
+                MoreScreen(onImport = { nav.navigate("import") }, onGoogle = { nav.navigate("google") }, onPush = { nav.navigate("push") })
+            }
             composable("add/{type}", arguments = listOf(navArgument("type") { type = NavType.StringType })) {
                 AddScreen(initialType = it.arguments?.getString("type") ?: "EXPENSE", editId = null, onDone = { nav.popBackStack() })
             }

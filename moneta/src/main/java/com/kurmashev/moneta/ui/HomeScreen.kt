@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -56,7 +57,7 @@ fun rememberTotal(): Pair<Double, List<String>> {
 }
 
 @Composable
-fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, String?) -> Unit) {
+fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, String?) -> Unit, onInbox: () -> Unit) {
     val dao = MonetaApp.dao
     val base = MonetaApp.instance.prefs.baseCurrency
 
@@ -69,6 +70,7 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
     val periodOps by remember(r) { dao.operations(r.from, r.to) }.collectAsState(emptyList())
     val cats by remember { dao.categories() }.collectAsState(emptyList())
     val (total, missing) = rememberTotal()
+    val inbox by remember { dao.pushInbox() }.collectAsState(emptyList())
 
     val type = if (expense) OpType.EXPENSE else OpType.INCOME
     val typeOps = periodOps.filter { it.type == type }
@@ -121,6 +123,19 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                         if (slices.isEmpty()) Text("нет операций", color = C.Dim, fontSize = 12.sp)
                         else if (filter != null) Text("только ${symbol(filter)}", color = C.Dim, fontSize = 12.sp)
                     }
+                }
+            }
+            if (inbox.isNotEmpty()) item {
+                Row(
+                    Modifier.padding(horizontal = 14.dp).offset(y = (-28).dp).fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp)).background(C.Gold.copy(alpha = 0.15f))
+                        .clickable(onClick = onInbox).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(androidx.compose.material.icons.Icons.Filled.NotificationsActive, null, tint = C.Gold)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Уведомления банков на проверку: ${inbox.size}", color = C.Text, modifier = Modifier.weight(1f))
+                    Icon(Icons.Filled.ChevronRight, null, tint = C.Gold)
                 }
             }
             items(slices, key = { it.category.id }) { s ->

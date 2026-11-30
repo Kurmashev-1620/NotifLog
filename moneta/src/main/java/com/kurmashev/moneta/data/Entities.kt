@@ -97,3 +97,39 @@ data class RateEntity(
     val currency: String,
     val perUsd: Double
 )
+
+// ======================= Пуш-уведомления банков =======================
+
+/** Уведомление, которое нужно проверить (сомнительное или от нового источника) */
+@Entity(tableName = "push_inbox", indices = [Index("status")])
+data class PushItemEntity(
+    @PrimaryKey val id: String = newId(),
+    val time: Long,
+    val sourceKey: String,       // пакет приложения или «sms:отправитель»
+    val app: String,             // название для показа (Kaspi.kz, DBBL…)
+    val title: String,
+    val text: String,
+    val amount: Double,
+    val currency: String,
+    val type: String?,           // OpType или null — непонятно
+    val merchant: String,
+    val score: Int,
+    val status: Int = 0          // 0 — ждёт, 1 — записано, 2 — не финансовое
+)
+
+/** Источник уведомлений → счёт. trust: 1 — финансовый, −1 — игнорировать */
+@Entity(tableName = "source_rules")
+data class SourceRuleEntity(
+    @PrimaryKey val sourceKey: String,
+    val name: String,
+    val accountId: String?,
+    val trust: Int = 1
+)
+
+/** Магазин/отправитель → категория (запоминается, когда пользователь исправляет) */
+@Entity(tableName = "merchant_rules", primaryKeys = ["merchant", "type"])
+data class MerchantRuleEntity(
+    val merchant: String,        // в нижнем регистре
+    val type: String,
+    val categoryId: String
+)

@@ -210,7 +210,8 @@ fun ScanScreen() {
 // ======================= Ещё / настройки =======================
 
 @Composable
-fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit) {
+fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var base by remember { mutableStateOf(MonetaApp.instance.prefs.baseCurrency) }
     var pick by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
@@ -227,8 +228,9 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit) {
             MoreRow(Icons.Filled.CloudSync, "Google Таблица и резервная копия",
                 when { !p.googleOn -> "не подключено"; p.needSignIn -> "нужно войти заново"; else -> p.googleEmail.ifEmpty { "подключено" } },
                 onGoogle)
-            MoreRow(Icons.Filled.NotificationsActive, "Пуш-уведомления банков", "этап 3") {}
-            MoreRow(Icons.Filled.Info, "О приложении", "Moneta 0.4") {}
+            MoreRow(Icons.Filled.NotificationsActive, "Уведомления банков",
+                if (hasPushAccess(ctx)) "включено — траты и доходы записываются сами" else "выключено — нажмите, чтобы включить", onPush)
+            MoreRow(Icons.Filled.Info, "О приложении", "Moneta 0.5") {}
         }
     }
     if (pick) AlertDialog(
