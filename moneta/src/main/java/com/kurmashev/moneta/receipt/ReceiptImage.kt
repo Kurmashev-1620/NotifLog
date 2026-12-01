@@ -12,7 +12,7 @@ import java.io.File
 object ReceiptImage {
 
     /** Уменьшаем скан до ~2000 px по длинной стороне — текст читается, а файл весит 200–500 КБ */
-    suspend fun prepare(ctx: Context, uri: Uri, maxSide: Int = 2000): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun prepare(ctx: Context, uri: Uri, maxSide: Int = 1600): ByteArray = withContext(Dispatchers.IO) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         ctx.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
         var sample = 1
@@ -22,7 +22,7 @@ object ReceiptImage {
         } ?: throw IllegalStateException("Не удалось открыть фото")
         val scale = maxSide.toFloat() / maxOf(bmp.width, bmp.height)
         val out = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
-        ByteArrayOutputStream().use { b -> out.compress(Bitmap.CompressFormat.JPEG, 85, b); b.toByteArray() }
+        ByteArrayOutputStream().use { b -> out.compress(Bitmap.CompressFormat.JPEG, 80, b); b.toByteArray() }
     }
 
     /** Сохраняем фото чека в память приложения */

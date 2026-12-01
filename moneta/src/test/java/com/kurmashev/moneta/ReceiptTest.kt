@@ -52,4 +52,9 @@ class ReceiptTest {
         val s = ReceiptAi.split(items, 100.0)
         assertEquals(100.0, s.values.sum(), 0.0001)
     }
+
+    @Test fun splitManualReceipt() {
+        val s = ReceiptAi.split(listOf(ReceiptItem("Покупка", 1.0, 0.0, 0.0, "Кафе")), 500.0)
+        assertEquals(500.0, s["Кафе"]!!, 0.001)
+    }
 }

@@ -3,6 +3,7 @@ package com.kurmashev.moneta.receipt
 
 import com.kurmashev.moneta.google.GoogleApiException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,8 +35,11 @@ data class ReceiptData(
  */
 object ReceiptAi {
 
-    /** Модели по очереди: если первой нет (устарела) — пробуем следующую */
-    val DEFAULT_MODELS = listOf("gemini-3.8-flash", "gemini-flash-latest", "gemini-3.5-flash-lite")
+    /** Модели по очереди: если первая перегружена или устарела — пробуем следующую */
+    val DEFAULT_MODELS = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-flash-latest")
+
+    /** Понятная ошибка для экрана */
+    class AiException(message: String, val badKey: Boolean = false) : Exception(message)
 
     fun prompt(categories: List<String>) = """
 Ты читаешь фото кассового чека (или скриншот заказа/квитанции). Верни только JSON по схеме.
@@ -63,39 +67,82 @@ object ReceiptAi {
             .put("required", JSONArray(listOf("store", "total", "items")))
     }
 
-    suspend fun recognize(apiKey: String, model: String, jpeg: ByteArray, categories: List<String>): ReceiptData =
-        withContext(Dispatchers.IO) {
-            val body = JSONObject()
-                .put("contents", JSONArray(listOf(JSONObject().put("parts", JSONArray(listOf(
-                    JSONObject().put("text", prompt(categories)),
-                    JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg")
-                        .put("data", java.util.Base64.getEncoder().encodeToString(jpeg)))
-                ))))))
-                .put("generationConfig", JSONObject()
-                    .put("responseMimeType", "application/json")
-                    .put("responseSchema", schema()))
-                .toString().toByteArray()
+    private fun body(jpeg: String, categories: List<String>, thinking: Boolean): ByteArray {
+        val cfg = JSONObject().put("responseMimeType", "application/json").put("responseSchema", schema())
+        // Чтение чека — простая задача: «долгие размышления» модели только тратят время
+        if (thinking) cfg.put("thinkingConfig", JSONObject().put("thinkingLevel", "low"))
+        return JSONObject()
+            .put("contents", JSONArray(listOf(JSONObject().put("parts", JSONArray(listOf(
+                JSONObject().put("text", prompt(categories)),
+                JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", jpeg))
+            ))))))
+            .put("generationConfig", cfg)
+            .toString().toByteArray()
+    }
 
-            val models = (listOf(model).filter { it.isNotBlank() } + DEFAULT_MODELS).distinct()
-            var last: Exception? = null
+    /**
+     * Перегрузка (503), лимит модели (429), таймаут → сразу другая модель, затем второй круг с паузой.
+     * Неверный ключ (401/403, «API key not valid») → сразу понятная ошибка.
+     */
+    suspend fun recognize(
+        apiKey: String, model: String, jpeg: ByteArray, categories: List<String>,
+        onStatus: (String) -> Unit = {}
+    ): ReceiptData = withContext(Dispatchers.IO) {
+        val b64 = java.util.Base64.getEncoder().encodeToString(jpeg)
+        val models = (listOf(model.trim()).filter { it.isNotBlank() } + DEFAULT_MODELS).distinct()
+        val noThinking = HashSet<String>()
+        val gone = HashSet<String>()
+        var lastProblem = ""
+        var overloaded = 0
+        for (round in 0 until 2) {
+            if (round > 0) { onStatus("Серверы Google заняты, пробую ещё раз…"); delay(4000) }
             for (m in models) {
-                try {
-                    return@withContext parse(extractText(post(m, apiKey, body)))
-                } catch (e: GoogleApiException) {
-                    last = e
-                    if (e.code != 404 && e.code != 400) throw e // ключ неверный / лимит — дальше не пробуем
+                if (m in gone) continue
+                onStatus(if (round == 0 && m == models.first()) "Нейросеть читает чек…" else "Пробую другую модель: $m…")
+                var attempt = 0
+                while (attempt < 2) {
+                    attempt++
+                    try {
+                        val resp = post(m, apiKey.trim(), body(b64, categories, m !in noThinking))
+                        return@withContext parse(extractText(resp))
+                    } catch (e: GoogleApiException) {
+                        val msg = e.message ?: ""
+                        when {
+                            e.code == 401 || e.code == 403 || msg.contains("API key", true) ->
+                                throw AiException("Ключ Gemini не подошёл. Проверьте, что скопировали его целиком.\n\n$msg", badKey = true)
+                            e.code == 400 && msg.contains("thinking", true) && m !in noThinking -> {
+                                noThinking += m; attempt-- // та же модель без настройки размышлений
+                            }
+                            e.code == 400 || e.code == 404 -> { gone += m; lastProblem = msg; break }
+                            e.code == 429 -> { lastProblem = "лимит бесплатных запросов"; break }
+                            else -> { overloaded++; lastProblem = msg; break } // 500/503 — перегрузка
+                        }
+                    } catch (e: java.io.IOException) {
+                        // таймаут или пропала связь
+                        lastProblem = if (e is java.net.SocketTimeoutException) "сервер долго не отвечает" else "нет связи (${e.message})"
+                        break
+                    } catch (e: org.json.JSONException) {
+                        lastProblem = "нейросеть ответила неполностью"; break
+                    }
                 }
             }
-            throw last ?: RuntimeException("Нейросеть не ответила")
         }
+        throw AiException(
+            when {
+                lastProblem.contains("лимит") -> "Закончился бесплатный лимит запросов Gemini. Обычно он обновляется через минуту, суточный — на следующий день."
+                overloaded > 0 -> "Серверы Gemini сейчас перегружены. Фото сохранено — нажмите «Повторить» через минуту или заполните чек вручную."
+                else -> "Не получилось распознать: $lastProblem"
+            }
+        )
+    }
 
     private fun post(model: String, key: String, body: ByteArray): String {
         val c = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
             .openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"
-            c.connectTimeout = 20_000
-            c.readTimeout = 90_000
+            c.connectTimeout = 15_000
+            c.readTimeout = 60_000
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
             c.setRequestProperty("x-goog-api-key", key)
@@ -148,7 +195,11 @@ object ReceiptAi {
             .entries.sortedByDescending { it.value }
         val out = LinkedHashMap<String, Double>()
         val sum = raw.sumOf { it.value }
-        if (sum <= 0) return out
+        if (sum <= 0) {
+            // чек, заполненный вручную: суммы позиций нет — весь итог в категорию первой позиции
+            if (items.isNotEmpty() && total > 0) out[items.first().category] = round2(total)
+            return out
+        }
         raw.forEach { (k, v) -> out[k] = round2(v * total / sum) }
         val diff = round2(total - out.values.sum())
         if (diff != 0.0) out[raw.first().key] = round2(out.getValue(raw.first().key) + diff)

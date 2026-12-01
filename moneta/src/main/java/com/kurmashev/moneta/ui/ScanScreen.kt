@@ -53,6 +53,7 @@ private sealed class ScanState {
     object Idle : ScanState()
     data class Working(val text: String) : ScanState()
     data class Review(val jpeg: ByteArray, val data: ReceiptData) : ScanState()
+    data class Failed(val jpeg: ByteArray, val message: String, val badKey: Boolean) : ScanState()
 }
 
 /** Вкладка «Чек»: сканирование → распознавание → проверка → сохранение */
@@ -68,31 +69,39 @@ fun ScanScreen() {
     val cats by remember { dao.categories() }.collectAsState(emptyList())
     val receipts by remember { dao.receipts() }.collectAsState(emptyList())
 
+    fun runAi(jpeg: ByteArray) {
+        state = ScanState.Working("Нейросеть читает чек…")
+        scope.launch {
+            try {
+                val names = cats.filter { it.type == OpType.EXPENSE && it.parentId == null }.map { it.name }
+                val data = ReceiptAi.recognize(prefs.geminiKey, prefs.geminiModel, jpeg, names) { st ->
+                    scope.launch { state = ScanState.Working(st) }
+                }
+                state = if (data.items.isEmpty() && data.total <= 0)
+                    ScanState.Failed(jpeg, "Нейросеть не нашла на фото чек. Переснимите ровнее и при хорошем свете — или заполните вручную.", false)
+                else ScanState.Review(jpeg, data)
+            } catch (e: ReceiptAi.AiException) {
+                state = ScanState.Failed(jpeg, e.message ?: "", e.badKey)
+            } catch (e: Exception) {
+                state = ScanState.Failed(jpeg, "Не получилось: ${e.message}", false)
+            }
+        }
+    }
+
     fun recognize(uri: Uri) {
         state = ScanState.Working("Готовлю фото…")
         scope.launch {
-            try {
-                val jpeg = ReceiptImage.prepare(ctx, uri)
-                state = ScanState.Working("Нейросеть читает чек…")
-                val names = cats.filter { it.type == OpType.EXPENSE && it.parentId == null }.map { it.name }
-                val data = ReceiptAi.recognize(prefs.geminiKey, prefs.geminiModel, jpeg, names)
-                state = if (data.items.isEmpty() && data.total <= 0) {
-                    Toast.makeText(ctx, "Не удалось прочитать чек — попробуйте переснять ровнее и при хорошем свете", Toast.LENGTH_LONG).show()
-                    ScanState.Idle
-                } else ScanState.Review(jpeg, data)
-            } catch (e: GoogleApiException) {
+            try { runAi(ReceiptImage.prepare(ctx, uri)) }
+            catch (e: Exception) {
                 state = ScanState.Idle
-                val msg = when (e.code) {
-                    400, 403 -> "Ключ Gemini не подошёл: ${e.message}"
-                    429 -> "Лимит запросов Gemini исчерпан — попробуйте через минуту"
-                    else -> "Ошибка нейросети: ${e.message}"
-                }
-                Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
-            } catch (e: Exception) {
-                state = ScanState.Idle
-                Toast.makeText(ctx, "Не получилось: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, "Не удалось открыть фото: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    fun manual(jpeg: ByteArray) {
+        val first = PushProcessor.pickCategory(cats, OpType.EXPENSE, null)?.name ?: "Другое"
+        state = ScanState.Review(jpeg, ReceiptData("", "", "", 0.0, "", listOf(ReceiptItem("Покупка", 1.0, 0.0, 0.0, first))))
     }
 
     val scanLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
@@ -151,6 +160,21 @@ fun ScanScreen() {
                             enabled = s !is ScanState.Working, shape = RoundedCornerShape(14.dp)) {
                             Icon(Icons.Filled.Image, null, tint = C.Mint); Spacer(Modifier.width(8.dp))
                             Text("Фото или скриншот из галереи", color = C.Text)
+                        }
+                    }
+                    if (s is ScanState.Failed) item {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text("Чек не распознан", color = C.Gold, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            Text(s.message, color = C.Text, fontSize = 15.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (s.badKey) Button({ settings = true }, Modifier.weight(1f)) { Text("Изменить ключ") }
+                                else Button({ runAi(s.jpeg) }, Modifier.weight(1f)) { Text("Повторить") }
+                                OutlinedButton({ manual(s.jpeg) }, Modifier.weight(1f)) { Text("Вручную", color = C.Text) }
+                            }
+                            TextButton({ state = ScanState.Idle }) { Text("Отмена", color = C.Dim) }
                         }
                     }
                     if (s is ScanState.Working) item {
@@ -216,7 +240,7 @@ private fun KeyDialog(onClose: () -> Unit) {
                     color = C.Dim, fontSize = 12.sp)
             }
         },
-        confirmButton = { TextButton({ prefs.geminiKey = k; prefs.geminiModel = m; onClose() }) { Text("Сохранить", color = C.Gold) } },
+        confirmButton = { TextButton({ prefs.geminiKey = k.trim(); prefs.geminiModel = m.trim(); onClose() }) { Text("Сохранить", color = C.Gold) } },
         dismissButton = { TextButton(onClose) { Text("Отмена", color = C.Dim) } }
     )
 }

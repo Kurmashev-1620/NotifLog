@@ -220,7 +220,7 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit) {
                 onGoogle)
             MoreRow(Icons.Filled.NotificationsActive, "Уведомления банков",
                 if (hasPushAccess(ctx)) "включено — траты и доходы записываются сами" else "выключено — нажмите, чтобы включить", onPush)
-            MoreRow(Icons.Filled.Info, "О приложении", "Moneta 0.6") {}
+            MoreRow(Icons.Filled.Info, "О приложении", "Moneta 0.6.1") {}
         }
     }
     if (pick) AlertDialog(
