@@ -122,6 +122,16 @@ object SheetFormat {
         return JSONArray(r)
     }
 
+    /** Лист «Чеки» (id 5) */
+    fun receiptsSheet(): JSONArray = JSONArray(listOf(
+        JSONObject().put("addSheet", JSONObject().put("properties", JSONObject().put("sheetId", 5).put("title", SheetRows.RECEIPTS)
+            .put("gridProperties", JSONObject().put("columnCount", 9).put("frozenRowCount", 1)))),
+        header(5, 0, 0, 9), hideId(5),
+        numFmt(range(5, 1, 100000, 1, 2), "DATE_TIME", "dd.mm.yyyy hh:mm"),
+        numFmt(range(5, 1, 100000, 3, 4), "NUMBER", "#,##0.00"),
+        width(5, 1, 2, 130), width(5, 2, 3, 180), width(5, 7, 8, 260), width(5, 8, 9, 400)
+    ))
+
     /** Значения листа «Дашборд»: диапазон → строки */
     fun dashboardValues(d: DashData, base: String, now: Long, tz: TimeZone): List<Pair<String, List<List<Any>>>> {
         val dash = "'${SheetRows.DASH}'"

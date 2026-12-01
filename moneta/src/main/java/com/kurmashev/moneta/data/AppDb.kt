@@ -133,6 +133,29 @@ interface MonetaDao {
 
     @Upsert
     suspend fun upsertMerchantRule(r: MerchantRuleEntity)
+
+    // ---- Чеки ----
+    @Upsert
+    suspend fun upsertReceipt(r: ReceiptEntity)
+
+    @Query("SELECT * FROM receipts WHERE deleted = 0 ORDER BY date DESC")
+    fun receipts(): Flow<List<ReceiptEntity>>
+
+    @Query("SELECT * FROM receipts WHERE deleted = 0 ORDER BY date DESC")
+    suspend fun receiptsOnce(): List<ReceiptEntity>
+}
+
+/** v3 → v4: чеки */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `receipts` (`id` TEXT NOT NULL, `date` INTEGER NOT NULL, `store` TEXT NOT NULL, " +
+                "`total` REAL NOT NULL, `currency` TEXT NOT NULL, `accountId` TEXT NOT NULL, `imagePath` TEXT NOT NULL, " +
+                "`itemsJson` TEXT NOT NULL, `driveFileId` TEXT, `updatedAt` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`id`))"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_receipts_date` ON `receipts` (`date`)")
+    }
 }
 
 /** v2 → v3: входящие уведомления, правила источников и магазинов */
@@ -171,8 +194,8 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 
 @Database(
     entities = [AccountEntity::class, CategoryEntity::class, OperationEntity::class, TransferEntity::class, RateEntity::class,
-        PushItemEntity::class, SourceRuleEntity::class, MerchantRuleEntity::class],
-    version = 3,
+        PushItemEntity::class, SourceRuleEntity::class, MerchantRuleEntity::class, ReceiptEntity::class],
+    version = 4,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -181,7 +204,7 @@ abstract class AppDb : RoomDatabase() {
     companion object {
         fun build(ctx: Context): AppDb =
             Room.databaseBuilder(ctx, AppDb::class.java, "moneta.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

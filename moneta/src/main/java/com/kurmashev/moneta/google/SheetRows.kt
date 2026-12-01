@@ -18,6 +18,20 @@ object SheetRows {
     const val ACCOUNTS = "Счета"
     const val CATEGORIES = "Категории"
     const val DASH = "Дашборд"
+    const val RECEIPTS = "Чеки"
+
+    val RECEIPTS_HEADER = listOf("ID", "Дата", "Магазин", "Сумма", "Валюта", "Позиций", "Счёт", "Фото чека", "Товары")
+
+    fun receiptRow(r: ReceiptEntity, accs: Map<String, AccountEntity>, tz: TimeZone): List<Any> {
+        val items = try { org.json.JSONArray(r.itemsJson) } catch (_: Exception) { org.json.JSONArray() }
+        val names = (0 until items.length()).joinToString("; ") { items.getJSONObject(it).optString("name") }
+        return listOf(
+            r.id, msToSerial(r.date, tz), r.store, round2(r.total), r.currency, items.length(),
+            accs[r.accountId]?.name ?: "",
+            r.driveFileId?.let { "https://drive.google.com/file/d/$it/view" } ?: "",
+            names
+        )
+    }
 
     fun opsHeader(base: String) = listOf(
         "ID", "Дата", "Тип", "Сумма", "Валюта", "Сумма в $base", "Курс", "Категория", "Счёт",

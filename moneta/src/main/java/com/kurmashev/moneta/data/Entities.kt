@@ -133,3 +133,21 @@ data class MerchantRuleEntity(
     val type: String,
     val categoryId: String
 )
+
+// ======================= Чеки =======================
+
+/** Отсканированный чек: фото на телефоне (и на Google Диске) + распознанные позиции в JSON */
+@Entity(tableName = "receipts", indices = [Index("date")])
+data class ReceiptEntity(
+    @PrimaryKey val id: String = newId(),
+    val date: Long,
+    val store: String,
+    val total: Double,
+    val currency: String,
+    val accountId: String,
+    val imagePath: String,        // файл в памяти приложения
+    val itemsJson: String,        // [{name, qty, price, sum, category}]
+    val driveFileId: String? = null,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deleted: Boolean = false
+)

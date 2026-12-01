@@ -71,6 +71,18 @@ class Prefs(ctx: Context) {
         get() = p.getBoolean("needSignIn", false)
         set(v) = p.edit().putBoolean("needSignIn", v).apply()
 
+    // ---- Сканер чеков ----
+    /** Личный ключ Gemini API — хранится только на этом телефоне */
+    var geminiKey: String
+        get() = p.getString("geminiKey", "") ?: ""
+        set(v) = p.edit().putString("geminiKey", v.trim()).apply()
+    var geminiModel: String
+        get() = p.getString("geminiModel", "") ?: ""
+        set(v) = p.edit().putString("geminiModel", v.trim()).apply()
+    var receiptsFolderId: String
+        get() = p.getString("receiptsFolder", "") ?: ""
+        set(v) = p.edit().putString("receiptsFolder", v).apply()
+
     /** Последний выбранный счёт для новой операции */
     var lastAccountId: String
         get() = p.getString("lastAccount", "") ?: ""

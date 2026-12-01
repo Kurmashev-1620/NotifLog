@@ -55,6 +55,7 @@ object GoogleSync {
             val (id, created) = ensureSpreadsheet(token, tz)
             val hashes = if (created) HashMap() else loadHashes(ctx, id)
             val pulled = if (created) 0 else pull(dao, token, id, base, tz, hashes)
+            val uploaded = uploadReceipts(dao, token)
             push(dao, token, id, base, tz, hashes)
             saveHashes(ctx, id, hashes)
             // Запоминаем версию таблицы после нашей записи — так поймём, что её потом поменяли на компьютере
@@ -69,6 +70,7 @@ object GoogleSync {
             Result(true, when {
                 created -> "Таблица создана и заполнена"
                 pulled > 0 -> "Готово. Из таблицы принято изменений: $pulled"
+                uploaded > 0 -> "Синхронизировано. Фото чеков на Диске: +$uploaded"
                 else -> "Синхронизировано"
             })
         } catch (e: GoogleApiException) {
@@ -326,7 +328,11 @@ object GoogleSync {
         }
         val dash = Dashboard.build(ops, cats, accs, bal, rates, base)
 
+        ensureReceiptsSheet(token, id)
+        val receipts = dao.receiptsOnce()
+
         Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(listOf(
+            "'${SheetRows.RECEIPTS}'!A1:I",
             "'${SheetRows.OPS}'!A1:M", "'${SheetRows.TRANSFERS}'!A1:I", "'${SheetRows.ACCOUNTS}'!A1:H",
             "'${SheetRows.CATEGORIES}'!A1:E", "'${SheetRows.DASH}'!A1:P80"
         ))))
@@ -339,10 +345,63 @@ object GoogleSync {
         put("'${SheetRows.TRANSFERS}'!A1", listOf(SheetRows.TRANSFERS_HEADER) + trs.map { SheetRows.transferRow(it, accMap, tz) })
         put("'${SheetRows.ACCOUNTS}'!A1", listOf(SheetRows.ACCOUNTS_HEADER) + accRows)
         put("'${SheetRows.CATEGORIES}'!A1", listOf(SheetRows.CATEGORIES_HEADER) + cats.map { SheetRows.categoryRow(it) })
+        put("'${SheetRows.RECEIPTS}'!A1", listOf(SheetRows.RECEIPTS_HEADER) + receipts.map { SheetRows.receiptRow(it, accMap, tz) })
         SheetFormat.dashboardValues(dash, base, System.currentTimeMillis(), tz).forEach { (range, rows) -> put(range, rows) }
 
         Http.json("POST", "$SHEETS/$id/values:batchUpdate", token,
             JSONObject().put("valueInputOption", "RAW").put("data", data))
+    }
+
+    // ======================= Чеки: фото на Диск и лист «Чеки» =======================
+
+    /** Лист «Чеки» появился в версии 0.6 — в старых таблицах добавляем его */
+    private suspend fun ensureReceiptsSheet(token: String, id: String) {
+        val info = Http.json("GET", "$SHEETS/$id?fields=sheets.properties(sheetId,title)", token)
+        val sheets = info?.optJSONArray("sheets") ?: JSONArray()
+        val has = (0 until sheets.length()).any {
+            sheets.getJSONObject(it).getJSONObject("properties").optString("title") == SheetRows.RECEIPTS
+        }
+        if (!has) Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", SheetFormat.receiptsSheet()))
+    }
+
+    private suspend fun receiptsFolder(token: String): String {
+        val prefs = MonetaApp.instance.prefs
+        val known = prefs.receiptsFolderId
+        if (known.isNotEmpty()) {
+            try {
+                val f = Http.json("GET", "$DRIVE/files/$known?fields=id,trashed", token)
+                if (f != null && !f.optBoolean("trashed")) return known
+            } catch (e: GoogleApiException) { if (e.code != 404) throw e }
+        }
+        val q = Http.enc("appProperties has { key='moneta' and value='receipts' } and trashed=false")
+        val found = Http.json("GET", "$DRIVE/files?q=$q&spaces=drive&fields=files(id)&pageSize=5", token)
+            ?.optJSONArray("files")?.optJSONObject(0)?.optString("id")
+        val id = if (!found.isNullOrEmpty()) found else Http.json("POST", "$DRIVE/files?fields=id", token, JSONObject()
+            .put("name", "Moneta — чеки").put("mimeType", "application/vnd.google-apps.folder")
+            .put("appProperties", JSONObject().put("moneta", "receipts")))!!.getString("id")
+        prefs.receiptsFolderId = id
+        return id
+    }
+
+    /** Загружает на Диск фото чеков, которых там ещё нет. Возвращает количество. */
+    private suspend fun uploadReceipts(dao: MonetaDao, token: String): Int {
+        val pending = dao.receiptsOnce().filter { it.driveFileId == null && File(it.imagePath).exists() }
+        if (pending.isEmpty()) return 0
+        val folder = receiptsFolder(token)
+        var n = 0
+        for (r in pending) {
+            val name = com.kurmashev.moneta.receipt.ReceiptImage.driveName(Rates.day(r.date), r.store, money(r.total, r.currency))
+            val b = "moneta${System.nanoTime()}"
+            val meta = JSONObject().put("name", name).put("parents", JSONArray(listOf(folder)))
+                .put("description", "Чек: ${r.store}, ${money(r.total, r.currency)}").toString()
+            val head = "--$b\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$b\r\nContent-Type: image/jpeg\r\n\r\n"
+            val body = head.toByteArray() + File(r.imagePath).readBytes() + "\r\n--$b--".toByteArray()
+            val res = Http.request("POST", "$UPLOAD/files?uploadType=multipart&fields=id", token, body, "multipart/related; boundary=$b")
+            val fileId = JSONObject(res).getString("id")
+            dao.upsertReceipt(r.copy(driveFileId = fileId, updatedAt = System.currentTimeMillis()))
+            n++
+        }
+        return n
     }
 
     // ======================= Резервные копии (скрытая папка приложения) =======================

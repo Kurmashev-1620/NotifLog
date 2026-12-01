@@ -197,16 +197,6 @@ private fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit
     )
 }
 
-// ======================= Чек (заглушка этапа 4) =======================
-
-@Composable
-fun ScanScreen() {
-    Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Сканер чеков")
-        Empty("Скоро здесь", "Этап 4: камера → скан чека → нейросеть распознаёт магазин, товары и категории → вы подтверждаете")
-    }
-}
-
 // ======================= Ещё / настройки =======================
 
 @Composable
@@ -230,7 +220,7 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit) {
                 onGoogle)
             MoreRow(Icons.Filled.NotificationsActive, "Уведомления банков",
                 if (hasPushAccess(ctx)) "включено — траты и доходы записываются сами" else "выключено — нажмите, чтобы включить", onPush)
-            MoreRow(Icons.Filled.Info, "О приложении", "Moneta 0.5") {}
+            MoreRow(Icons.Filled.Info, "О приложении", "Moneta 0.6") {}
         }
     }
     if (pick) AlertDialog(
