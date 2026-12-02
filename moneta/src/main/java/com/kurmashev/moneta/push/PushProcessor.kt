@@ -1,6 +1,7 @@
 package com.kurmashev.moneta.push
 
 import com.kurmashev.moneta.data.*
+import com.kurmashev.moneta.MonetaApp
 
 /*
  * Что делаем с финансовым уведомлением:
@@ -97,7 +98,7 @@ object PushProcessor {
                 OperationEntity(
                     type = type, amount = p.amount, currency = cur, amountBase = p.amount * rate, rate = rate,
                     accountId = account.id, categoryId = cat.id, date = time, comment = p.merchant,
-                    source = Source.PUSH
+                    source = Source.PUSH, tripId = MonetaApp.instance.prefs.activeTripId.ifEmpty { null }
                 )
             )
             return true
@@ -128,7 +129,7 @@ object PushProcessor {
             OperationEntity(
                 type = type, amount = amount, currency = cur, amountBase = amount * rate, rate = rate,
                 accountId = account.id, categoryId = category.id, date = item.time, comment = item.merchant,
-                source = Source.PUSH
+                source = Source.PUSH, tripId = MonetaApp.instance.prefs.activeTripId.ifEmpty { null }
             )
         )
         if (rememberAccount) dao.upsertSourceRule(SourceRuleEntity(item.sourceKey, item.app, account.id, 1))

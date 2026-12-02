@@ -216,7 +216,7 @@ private fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit
 // ======================= Ещё / настройки =======================
 
 @Composable
-fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, onCategories: () -> Unit = {}) {
+fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, onCategories: () -> Unit = {}, onTrip: () -> Unit = {}) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var base by remember { mutableStateOf(MonetaApp.instance.prefs.baseCurrency) }
     var pick by remember { mutableStateOf(false) }
@@ -228,6 +228,9 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
         Column(Modifier.padding(12.dp)) {
             MoreRow(Icons.Filled.CurrencyExchange, "Основная валюта", "$base ${symbol(base)} — нажмите, чтобы сменить") { pick = true }
             MoreRow(Icons.Filled.FileUpload, "Импорт из другого приложения", "xlsx: расходы, доходы, переводы", onImport)
+            MoreRow(Icons.Filled.Flight, "Режим путешествия",
+                if (MonetaApp.instance.prefs.activeTripId.isNotEmpty()) "идёт поездка — нажмите, чтобы посмотреть итог" else "страна, счета в местной валюте, итог поездки",
+                onTrip)
             MoreRow(Icons.Filled.Category, "Категории", "добавить, изменить, подкатегории, удалить", onCategories)
             MoreRow(Icons.Filled.FileDownload, "Экспорт", "CSV / Excel — шаг 1.6") {}
             val p = MonetaApp.instance.prefs

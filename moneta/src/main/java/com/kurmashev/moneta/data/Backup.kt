@@ -28,7 +28,7 @@ object Backup {
                 .put("categoryId", p.categoryId).put("date", p.date).put("comment", p.comment).put("tags", p.tags)
                 .put("source", p.source).put("receiptId", p.receiptId ?: JSONObject.NULL)
                 .put("updatedAt", p.updatedAt).put("deleted", p.deleted).put("rateManual", p.rateManual)
-                .put("importKey", p.importKey ?: JSONObject.NULL)
+                .put("importKey", p.importKey ?: JSONObject.NULL).put("tripId", p.tripId ?: JSONObject.NULL)
         }))
         o.put("transfers", JSONArray(transfers.map { t ->
             JSONObject().put("id", t.id).put("fromAccountId", t.fromAccountId).put("toAccountId", t.toAccountId)
@@ -66,7 +66,7 @@ object Backup {
                     p.getDouble("amountBase"), p.optDouble("rate", 1.0), p.getString("accountId"), p.getString("categoryId"),
                     p.getLong("date"), p.optString("comment", ""), p.optString("tags", ""), p.optString("source", Source.MANUAL),
                     p.strOrNull("receiptId"), p.optLong("updatedAt"), p.optBoolean("deleted"), p.optBoolean("rateManual"),
-                    p.strOrNull("importKey"))
+                    p.strOrNull("importKey"), p.strOrNull("tripId"))
             },
             o.optJSONArray("transfers").list { t ->
                 TransferEntity(t.getString("id"), t.getString("fromAccountId"), t.getString("toAccountId"),

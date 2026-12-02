@@ -334,7 +334,7 @@ private fun ReviewReceipt(
                         type = OpType.EXPENSE, amount = inAcc, currency = acc.currency, amountBase = inAcc * accToBase,
                         rate = accToBase, accountId = acc.id, categoryId = catId, date = date,
                         comment = if (cur == acc.currency) store else "$store (${money(amt, cur)})",
-                        source = Source.RECEIPT, receiptId = id
+                        source = Source.RECEIPT, receiptId = id, tripId = prefs.activeTripId.ifEmpty { null }
                     )
                 )
             }

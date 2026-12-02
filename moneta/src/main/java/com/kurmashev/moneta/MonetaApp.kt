@@ -92,6 +92,16 @@ class Prefs(ctx: Context) {
         get() = p.getString("lastTransferTo", "") ?: ""
         set(v) = p.edit().putString("lastTransferTo", v).apply()
 
+    /** Идущая поездка (режим путешествия); пусто — дома */
+    var activeTripId: String
+        get() = p.getString("activeTripId", "") ?: ""
+        set(v) = p.edit().putString("activeTripId", v).apply()
+
+    /** Счёт «по умолчанию» до поездки — вернём его, когда поездка закончится */
+    var homeAccountId: String
+        get() = p.getString("homeAccountId", "") ?: ""
+        set(v) = p.edit().putString("homeAccountId", v).apply()
+
     var lastAccountId: String
         get() = p.getString("lastAccount", "") ?: ""
         set(v) = p.edit().putString("lastAccount", v).apply()

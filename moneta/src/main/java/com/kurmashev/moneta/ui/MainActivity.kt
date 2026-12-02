@@ -160,8 +160,12 @@ fun AppRoot() {
                 HomeScreen(
                     onAdd = { type -> nav.navigate("add/$type") },
                     onCategory = { id, p, off, cur -> nav.navigate("cat/$id/${p.name}/$off/${cur ?: "ALL"}") },
-                    onInbox = { nav.navigate("push") }
+                    onInbox = { nav.navigate("push") },
+                    onTrip = { nav.navigate("trip") }
                 )
+            }
+            composable("trip") {
+                TripScreen(onBack = { nav.popBackStack() }, onEdit = { id -> nav.navigate("edit/$id") })
             }
             composable(
                 "cat/{id}/{p}/{off}/{cur}",
@@ -190,7 +194,7 @@ fun AppRoot() {
             composable("accounts") { AccountsScreen(onTransfer = { nav.navigate("transfer/new") }) }
             composable("more") {
                 MoreScreen(onImport = { nav.navigate("import") }, onGoogle = { nav.navigate("google") }, onPush = { nav.navigate("push") },
-                    onCategories = { nav.navigate("categories/EXPENSE") })
+                    onCategories = { nav.navigate("categories/EXPENSE") }, onTrip = { nav.navigate("trip") })
             }
             composable("categories/{type}", arguments = listOf(navArgument("type") { type = NavType.StringType })) {
                 CategoriesScreen(it.arguments?.getString("type") ?: "EXPENSE") { nav.popBackStack() }

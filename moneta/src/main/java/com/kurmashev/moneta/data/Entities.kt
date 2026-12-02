@@ -73,7 +73,8 @@ data class OperationEntity(
     val deleted: Boolean = false,
     @ColumnInfo(defaultValue = "0")
     val rateManual: Boolean = false,  // курс введён вручную или взят из импорта — не перезаписывать
-    val importKey: String? = null     // ключ строки из импорта — чтобы не добавить её второй раз
+    val importKey: String? = null     // ключ строки из импорта — чтобы не добавить её второй раз,
+    val tripId: String? = null        // поездка (режим путешествия)
 )
 
 /** Сколько операций в категории */
@@ -151,6 +152,20 @@ data class ReceiptEntity(
     val imagePath: String,        // файл в памяти приложения
     val itemsJson: String,        // [{name, qty, price, sum, category}]
     val driveFileId: String? = null,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deleted: Boolean = false
+)
+
+// ======================= Путешествия =======================
+
+@Entity(tableName = "trips")
+data class TripEntity(
+    @PrimaryKey val id: String = newId(),
+    val name: String,                 // «Таиланд, дек 2026»
+    val country: String,              // «Таиланд»
+    val currency: String,             // THB
+    val start: Long,
+    val end: Long? = null,            // null — поездка идёт
     val updatedAt: Long = System.currentTimeMillis(),
     val deleted: Boolean = false
 )

@@ -80,6 +80,11 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
     var allCats by remember { mutableStateOf(false) }
     var subSearch by remember { mutableStateOf<String?>(null) }   // null — поиск закрыт
     val amountFocus = remember { FocusRequester() }
+    // Режим путешествия: новая трата сразу относится к идущей поездке (можно снять)
+    val trips by remember { dao.trips() }.collectAsState(emptyList())
+    var tripId by remember { mutableStateOf(prefs.activeTripId.ifEmpty { null }) }
+    val trip = trips.firstOrNull { it.id == tripId } ?: trips.firstOrNull { it.id == prefs.activeTripId }
+    var tripOn by remember { mutableStateOf(prefs.activeTripId.isNotEmpty()) }
 
     LaunchedEffect(editId) {
         if (editId != null) {
@@ -88,6 +93,7 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
                 expr = money(o.amount).replace(" ", ""); date = o.date; comment = o.comment
                 if (o.currency != base) rateText = Rates.format(o.rate)
                 rateEdited = o.rateManual
+                tripId = o.tripId ?: prefs.activeTripId.ifEmpty { null }; tripOn = o.tripId != null
             }
         } else try { amountFocus.requestFocus() } catch (_: Exception) {}
     }
@@ -136,7 +142,8 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
         )).copy(
             type = type, amount = amount!!, currency = accCur, amountBase = amount * rate, rate = rate,
             accountId = account!!.id, categoryId = categoryId!!, date = date, comment = comment.trim(),
-            rateManual = needRate && rateEdited, updatedAt = System.currentTimeMillis()
+            rateManual = needRate && rateEdited, updatedAt = System.currentTimeMillis(),
+            tripId = if (tripOn) trip?.id else null
         )
         scope.launch {
             val e = editing
@@ -321,6 +328,21 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
                             setDay(Calendar.getInstance().apply { clear(); set(y, m, d) }.timeInMillis)
                         }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
                     }) { Icon(Icons.Filled.CalendarMonth, "Календарь", tint = C.Mint, modifier = Modifier.size(30.dp)) }
+                }
+
+                // ---- Поездка ----
+                if (trip != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        Modifier.clip(RoundedCornerShape(20.dp)).background(if (tripOn) C.Gold.copy(alpha = 0.2f) else Color.Transparent)
+                            .border(1.dp, if (tripOn) C.Gold else C.CardHi, RoundedCornerShape(20.dp))
+                            .clickable { tripOn = !tripOn }.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("${flagOf(trip)}  ${trip.name}", color = if (tripOn) C.Gold else C.Dim, fontSize = 15.sp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (tripOn) "✓ в поездке" else "не в поездке", color = C.Dim, fontSize = 13.sp)
+                    }
                 }
 
                 // ---- Комментарий ----

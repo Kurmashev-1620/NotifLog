@@ -160,6 +160,34 @@ interface MonetaDao {
 
     @Query("SELECT * FROM receipts WHERE deleted = 0 ORDER BY date DESC")
     suspend fun receiptsOnce(): List<ReceiptEntity>
+
+    // ---- Путешествия ----
+    @Query("SELECT * FROM trips WHERE deleted = 0 ORDER BY start DESC")
+    fun trips(): Flow<List<TripEntity>>
+
+    @Query("SELECT * FROM trips WHERE deleted = 0")
+    suspend fun tripsOnce(): List<TripEntity>
+
+    @Upsert
+    suspend fun upsertTrip(t: TripEntity)
+
+    @Query("SELECT * FROM operations WHERE deleted = 0 AND tripId = :tripId ORDER BY date DESC")
+    fun tripOps(tripId: String): Flow<List<OperationEntity>>
+
+    @Query("UPDATE operations SET tripId = NULL, updatedAt = :now WHERE tripId = :tripId")
+    suspend fun detachTrip(tripId: String, now: Long = System.currentTimeMillis())
+}
+
+/** v4 → v5: путешествия */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE operations ADD COLUMN tripId TEXT")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `trips` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `country` TEXT NOT NULL, " +
+                "`currency` TEXT NOT NULL, `start` INTEGER NOT NULL, `end` INTEGER, `updatedAt` INTEGER NOT NULL, " +
+                "`deleted` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+        )
+    }
 }
 
 /** v3 → v4: чеки */
@@ -211,8 +239,8 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 
 @Database(
     entities = [AccountEntity::class, CategoryEntity::class, OperationEntity::class, TransferEntity::class, RateEntity::class,
-        PushItemEntity::class, SourceRuleEntity::class, MerchantRuleEntity::class, ReceiptEntity::class],
-    version = 4,
+        PushItemEntity::class, SourceRuleEntity::class, MerchantRuleEntity::class, ReceiptEntity::class, TripEntity::class],
+    version = 5,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -221,7 +249,7 @@ abstract class AppDb : RoomDatabase() {
     companion object {
         fun build(ctx: Context): AppDb =
             Room.databaseBuilder(ctx, AppDb::class.java, "moneta.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

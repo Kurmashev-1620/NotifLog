@@ -57,7 +57,7 @@ fun rememberTotal(): Pair<Double, List<String>> {
 }
 
 @Composable
-fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, String?) -> Unit, onInbox: () -> Unit) {
+fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, String?) -> Unit, onInbox: () -> Unit, onTrip: () -> Unit = {}) {
     val dao = MonetaApp.dao
     val base = MonetaApp.instance.prefs.baseCurrency
 
@@ -82,6 +82,18 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
     val byCat = shown.groupBy { root[it.categoryId] ?: it.categoryId }
         .mapValues { e -> e.value.sumOf { if (filter == null) it.amountBase else it.amount } }
     val periodSum = byCat.values.sum()
+    // Разбивка по подкатегориям: корень → [(подкатегория или null = «без подкатегории», сумма)]
+    val subBreak = shown.groupBy { root[it.categoryId] ?: it.categoryId }.mapValues { (rid, list) ->
+        list.groupBy { if (it.categoryId == rid) null else it.categoryId }
+            .map { (cid, l) -> cid to l.sumOf { if (filter == null) it.amountBase else it.amount } }
+            .sortedWith(compareBy<Pair<String?, Double>> { it.first == null }.thenByDescending { it.second })
+    }
+    val expanded = remember { mutableStateListOf<String>() }
+    val activeTrip = MonetaApp.instance.prefs.activeTripId
+    val tripOps by remember(activeTrip) { if (activeTrip.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList<OperationEntity>()) else dao.tripOps(activeTrip) }
+        .collectAsState(emptyList())
+    val trips by remember { dao.trips() }.collectAsState(emptyList())
+    val trip = trips.firstOrNull { it.id == activeTrip && it.end == null }
     val slices = byCat.mapNotNull { (id, s) ->
         cats.firstOrNull { it.id == id }?.let { CatSlice(it, s, if (periodSum > 0) s / periodSum else 0.0) }
     }.sortedByDescending { it.sum }
@@ -126,6 +138,23 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                     }
                 }
             }
+            if (trip != null) item {
+                Row(
+                    Modifier.padding(horizontal = 14.dp).offset(y = (-30).dp).fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp)).background(C.Mint.copy(alpha = 0.15f))
+                        .clickable(onClick = onTrip).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(flagOf(trip), fontSize = 22.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(trip.name, color = C.Text, fontSize = 15.sp)
+                        Text("день ${tripDays(trip)} · потрачено ${money(tripOps.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase }, base)}",
+                            color = C.Dim, fontSize = 13.sp)
+                    }
+                    Icon(Icons.Filled.ChevronRight, null, tint = C.Mint)
+                }
+            }
             if (inbox.isNotEmpty()) item {
                 Row(
                     Modifier.padding(horizontal = 14.dp).offset(y = (-28).dp).fillMaxWidth()
@@ -140,7 +169,13 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                 }
             }
             items(slices, key = { it.category.id }) { s ->
-                CategoryRow(s, shownCur, Modifier.offset(y = (-24).dp)) {
+                val parts = subBreak[s.category.id].orEmpty()
+                val canExpand = parts.any { it.first != null }
+                val open = s.category.id in expanded
+                CategoryRow(s, shownCur, Modifier.offset(y = (-24).dp), canExpand, open,
+                    onToggle = { if (open) expanded.remove(s.category.id) else expanded.add(s.category.id) },
+                    subs = if (open) parts.map { (cid, sum) -> (cid?.let { id -> cats.firstOrNull { it.id == id }?.name } ?: "Без подкатегории") to sum } else emptyList()
+                ) {
                     onCategory(s.category.id, ptype, offset, filter)
                 }
             }
@@ -241,19 +276,36 @@ fun CatIcon(key: String, color: Long, size: Int = 44) {
 }
 
 @Composable
-private fun CategoryRow(s: CatSlice, cur: String, modifier: Modifier, onClick: () -> Unit) {
-    Row(
-        modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp)).background(C.Card).clickable(onClick = onClick).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        CatIcon(s.category.icon, s.category.color)
-        Spacer(Modifier.width(12.dp))
-        Text(s.category.name, color = C.Text, fontSize = 17.sp, modifier = Modifier.weight(1f),
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("${Math.round(s.share * 100)}%", color = C.Dim, fontSize = 15.sp)
-        Spacer(Modifier.width(10.dp))
-        Text(money(s.sum, cur), color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+private fun CategoryRow(
+    s: CatSlice, cur: String, modifier: Modifier, canExpand: Boolean, open: Boolean, onToggle: () -> Unit,
+    subs: List<Pair<String, Double>>, onClick: () -> Unit
+) {
+    Column(modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.Card)) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            CatIcon(s.category.icon, s.category.color)
+            Spacer(Modifier.width(12.dp))
+            Text(s.category.name, color = C.Text, fontSize = 17.sp, modifier = Modifier.weight(1f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${Math.round(s.share * 100)}%", color = C.Dim, fontSize = 15.sp)
+            Spacer(Modifier.width(10.dp))
+            Text(money(s.sum, cur), color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            if (canExpand) {
+                Spacer(Modifier.width(6.dp))
+                Box(Modifier.size(30.dp).clip(CircleShape).background(C.Header).clickable(onClick = onToggle), contentAlignment = Alignment.Center) {
+                    Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, "Подкатегории", tint = C.Mint, modifier = Modifier.size(20.dp))
+                }
+            } else Spacer(Modifier.width(36.dp))
+        }
+        if (subs.isNotEmpty()) Column(Modifier.fillMaxWidth().background(C.CardHi).padding(vertical = 4.dp)) {
+            subs.forEach { (name, sum) ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (name == "Без подкатегории") "∅" else "#", color = C.Dim, fontSize = 16.sp, modifier = Modifier.width(26.dp))
+                    Text(name, color = C.Text, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(money(sum, cur), color = C.Text, fontSize = 14.sp)
+                    Spacer(Modifier.width(36.dp))
+                }
+            }
+        }
     }
 }
 
