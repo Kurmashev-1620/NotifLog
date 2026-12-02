@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,7 +35,7 @@ import java.util.Calendar
 
 /** Добавление и редактирование операции: сетка категорий + калькулятор */
 @Composable
-fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {}, onDone: () -> Unit) {
+fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {}, onCategories: () -> Unit = {}, onDone: () -> Unit) {
     val dao = MonetaApp.dao
     val prefs = MonetaApp.instance.prefs
     val base = prefs.baseCurrency
@@ -69,7 +71,16 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
     val account = accounts.firstOrNull { it.id == accountId } ?: accounts.firstOrNull()
     val accCur = account?.currency ?: base
     val needRate = accCur != base
-    val typeCats = cats.filter { it.type == type && it.parentId == null }
+    // Частые категории за 2 месяца — первыми
+    var usage by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    LaunchedEffect(Unit) {
+        usage = dao.usage(System.currentTimeMillis() - 60L * 86_400_000).associate { it.id to it.n }
+    }
+    val typeCats = orderByUsage(cats.filter { it.type == type }, usage)
+    val root = rootMap(cats)
+    val selRoot = categoryId?.let { root[it] ?: it }
+    val subCats = cats.filter { it.parentId != null && it.parentId == selRoot }
+        .sortedWith(compareByDescending<CategoryEntity> { usage[it.id] ?: 0 }.thenBy { it.sort }.thenBy { it.name })
 
     // Курс на день операции подставляется сам (если не введён вручную)
     LaunchedEffect(accCur, date, editing) {
@@ -148,7 +159,7 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
             GridCells.Fixed(4), Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
             items(typeCats, key = { it.id }) { c ->
-                val sel = c.id == categoryId
+                val sel = c.id == selRoot
                 Column(
                     Modifier.padding(4.dp).clip(RoundedCornerShape(14.dp))
                         .background(if (sel) C.CardHi else Color.Transparent)
@@ -162,6 +173,26 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
                     Text(c.name, color = if (sel) C.Text else C.Dim, fontSize = 12.sp, maxLines = 2,
                         textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                 }
+            }
+            // Последняя ячейка — к редактору категорий
+            item(key = "edit") {
+                Column(
+                    Modifier.padding(4.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onCategories).padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(Modifier.padding(3.dp).size(46.dp).clip(CircleShape).border(1.5.dp, C.CardHi, CircleShape),
+                        contentAlignment = Alignment.Center) { Icon(Icons.Filled.Tune, null, tint = C.Dim) }
+                    Spacer(Modifier.height(4.dp))
+                    Text("Настроить", color = C.Dim, fontSize = 12.sp, textAlign = TextAlign.Center)
+                }
+            }
+        }
+
+        // ---- Подкатегории выбранной категории (необязательно) ----
+        if (subCats.isNotEmpty()) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "none") { SubChip("Без уточнения", categoryId == selRoot) { categoryId = selRoot } }
+                rowItems(subCats, key = { it.id }) { sc -> SubChip(sc.name, categoryId == sc.id) { categoryId = sc.id } }
             }
         }
 
@@ -212,6 +243,15 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
             )
         }
     }
+}
+
+@Composable
+private fun SubChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        text, color = if (selected) Color(0xFF1B1B1B) else C.Text, fontSize = 14.sp,
+        modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (selected) C.Gold else C.CardHi)
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp)
+    )
 }
 
 @Composable

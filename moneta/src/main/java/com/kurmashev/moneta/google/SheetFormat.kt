@@ -82,7 +82,7 @@ object SheetFormat {
     fun setup(): JSONArray {
         val r = ArrayList<JSONObject>()
         // заголовки и ширины листов с данными
-        r += header(1, 0, 0, 13); r += header(2, 0, 0, 9); r += header(3, 0, 0, 8); r += header(4, 0, 0, 5)
+        r += header(1, 0, 0, 13); r += header(2, 0, 0, 9); r += header(3, 0, 0, 8); r += header(4, 0, 0, 6)
         listOf(1, 2, 3, 4).forEach { r += hideId(it) }
         // даты
         r += numFmt(range(1, 1, 100000, 1, 2), "DATE_TIME", "dd.mm.yyyy hh:mm")

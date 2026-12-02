@@ -171,3 +171,24 @@ fun evalExpr(expr: String): Double? {
     if (!flush()) return null
     return Math.round(total * 100) / 100.0
 }
+
+// ---------------- Подкатегории ----------------
+
+/** id категории → id её верхней категории (у верхней — она сама) */
+fun rootMap(cats: List<CategoryEntity>): Map<String, String> {
+    val ids = cats.associateBy { it.id }
+    return cats.associate { c -> c.id to (c.parentId?.takeIf { ids.containsKey(it) } ?: c.id) }
+}
+
+/** Полное имя: «Транспорт › Такси» */
+fun fullName(c: CategoryEntity, cats: List<CategoryEntity>): String =
+    c.parentId?.let { p -> cats.firstOrNull { it.id == p }?.let { "${it.name} › ${c.name}" } } ?: c.name
+
+/** Верхние категории типа: часто используемые (по usage) первыми, дальше — по порядку */
+fun orderByUsage(cats: List<CategoryEntity>, usage: Map<String, Int>): List<CategoryEntity> {
+    val root = rootMap(cats)
+    val perRoot = HashMap<String, Int>()
+    usage.forEach { (id, n) -> root[id]?.let { r -> perRoot[r] = (perRoot[r] ?: 0) + n } }
+    return cats.filter { it.parentId == null }
+        .sortedWith(compareByDescending<CategoryEntity> { perRoot[it.id] ?: 0 }.thenBy { it.sort }.thenBy { it.name })
+}

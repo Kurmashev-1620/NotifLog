@@ -216,7 +216,7 @@ private fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit
 // ======================= Ещё / настройки =======================
 
 @Composable
-fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit) {
+fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, onCategories: () -> Unit = {}) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var base by remember { mutableStateOf(MonetaApp.instance.prefs.baseCurrency) }
     var pick by remember { mutableStateOf(false) }
@@ -228,7 +228,7 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit) {
         Column(Modifier.padding(12.dp)) {
             MoreRow(Icons.Filled.CurrencyExchange, "Основная валюта", "$base ${symbol(base)} — нажмите, чтобы сменить") { pick = true }
             MoreRow(Icons.Filled.FileUpload, "Импорт из другого приложения", "xlsx: расходы, доходы, переводы", onImport)
-            MoreRow(Icons.Filled.Category, "Категории", "редактор — следующий шаг") {}
+            MoreRow(Icons.Filled.Category, "Категории", "добавить, изменить, подкатегории, удалить", onCategories)
             MoreRow(Icons.Filled.FileDownload, "Экспорт", "CSV / Excel — шаг 1.6") {}
             val p = MonetaApp.instance.prefs
             MoreRow(Icons.Filled.CloudSync, "Google Таблица и резервная копия",

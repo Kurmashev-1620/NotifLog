@@ -76,6 +76,9 @@ data class OperationEntity(
     val importKey: String? = null     // ключ строки из импорта — чтобы не добавить её второй раз
 )
 
+/** Сколько операций в категории */
+data class CatUsage(val id: String, val n: Int)
+
 @Entity(tableName = "transfers", indices = [Index("date")])
 data class TransferEntity(
     @PrimaryKey val id: String = newId(),

@@ -189,12 +189,17 @@ fun AppRoot() {
             composable("scan") { ScanScreen() }
             composable("accounts") { AccountsScreen(onTransfer = { nav.navigate("transfer/new") }) }
             composable("more") {
-                MoreScreen(onImport = { nav.navigate("import") }, onGoogle = { nav.navigate("google") }, onPush = { nav.navigate("push") })
+                MoreScreen(onImport = { nav.navigate("import") }, onGoogle = { nav.navigate("google") }, onPush = { nav.navigate("push") },
+                    onCategories = { nav.navigate("categories/EXPENSE") })
+            }
+            composable("categories/{type}", arguments = listOf(navArgument("type") { type = NavType.StringType })) {
+                CategoriesScreen(it.arguments?.getString("type") ?: "EXPENSE") { nav.popBackStack() }
             }
             composable("add/{type}", arguments = listOf(navArgument("type") { type = NavType.StringType })) {
                 val t = it.arguments?.getString("type") ?: "EXPENSE"
                 if (t == "TRANSFER") TransferScreen(null, onType = { ty -> nav.navigate("add/$ty") { popUpTo("add/{type}") { inclusive = true } } }) { nav.popBackStack() }
                 else AddScreen(initialType = t, editId = null,
+                    onCategories = { nav.navigate("categories/$t") },
                     onTransfer = { nav.navigate("transfer/new") { popUpTo("add/{type}") { inclusive = true } } },
                     onDone = { nav.popBackStack() })
             }
@@ -203,7 +208,8 @@ fun AppRoot() {
                 TransferScreen(id, onType = { ty -> nav.navigate("add/$ty") { popUpTo("transfer/{id}") { inclusive = true } } }) { nav.popBackStack() }
             }
             composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
-                AddScreen(initialType = "EXPENSE", editId = it.arguments?.getString("id"), onDone = { nav.popBackStack() })
+                AddScreen(initialType = "EXPENSE", editId = it.arguments?.getString("id"),
+                    onCategories = { nav.navigate("categories/EXPENSE") }, onDone = { nav.popBackStack() })
             }
         }
     }

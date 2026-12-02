@@ -38,7 +38,10 @@ fun CategoryScreen(
     val cat = cats.firstOrNull { it.id == categoryId }
     val accMap = accounts.associateBy { it.id }
 
-    val catOps = ops.filter { it.categoryId == categoryId }
+    val root = rootMap(cats)
+    val catOps = ops.filter { (root[it.categoryId] ?: it.categoryId) == categoryId }
+    val catMap = cats.associateBy { it.id }
+    val children = cats.filter { it.parentId == categoryId }
     val perCur = catOps.groupBy { it.currency }.mapValues { e -> e.value.sumOf { it.amount } }
     val totalBase = catOps.sumOf { it.amountBase }
     val present = perCur.keys.sortedBy { if (it == base) "" else it }
@@ -70,6 +73,16 @@ fun CategoryScreen(
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
+        // Разбивка по подкатегориям
+        if (children.isNotEmpty() && catOps.isNotEmpty()) {
+            val byChild = catOps.groupBy { it.categoryId }.mapValues { e -> e.value.sumOf { it.amountBase } }
+                .entries.sortedByDescending { it.value }
+            Text(
+                byChild.joinToString("  ·  ") { (id, s) -> "${if (id == categoryId) "без уточнения" else catMap[id]?.name ?: "?"} ${moneyShort(s, base)}" },
+                color = C.Dim, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
         Column(Modifier.padding(top = 8.dp)) {
             PeriodTabs(ptype) { ptype = it; offset = 0 }
             PeriodArrows(r.label, offset) { offset = it }
@@ -90,7 +103,7 @@ fun CategoryScreen(
                     val sub = listOfNotNull(
                         o.comment.ifBlank { null }, o.tags.ifBlank { null }?.let { "#$it" }, accMap[o.accountId]?.name
                     ).joinToString(" · ")
-                    OpRow(o, cat, sub) { onEdit(o.id) }
+                    OpRow(o, catMap[o.categoryId] ?: cat, sub) { onEdit(o.id) }
                 }
             }
         }

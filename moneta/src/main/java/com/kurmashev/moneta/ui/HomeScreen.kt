@@ -78,7 +78,8 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
     val filter = curFilter?.takeIf { it in present }
     val shown = if (filter == null) typeOps else typeOps.filter { it.currency == filter }
     val shownCur = filter ?: base
-    val byCat = shown.groupBy { it.categoryId }
+    val root = rootMap(cats)
+    val byCat = shown.groupBy { root[it.categoryId] ?: it.categoryId }
         .mapValues { e -> e.value.sumOf { if (filter == null) it.amountBase else it.amount } }
     val periodSum = byCat.values.sum()
     val slices = byCat.mapNotNull { (id, s) ->

@@ -63,6 +63,23 @@ interface MonetaDao {
     @Query("SELECT * FROM categories WHERE deleted = 0")
     suspend fun categoriesOnce(): List<CategoryEntity>
 
+    // ---- Редактор категорий ----
+    @Query("UPDATE operations SET categoryId = :to, updatedAt = :now WHERE categoryId = :from")
+    suspend fun moveOps(from: String, to: String, now: Long = System.currentTimeMillis())
+
+    @Query("UPDATE merchant_rules SET categoryId = :to WHERE categoryId = :from")
+    suspend fun moveMerchantRules(from: String, to: String)
+
+    @Query("UPDATE categories SET parentId = NULL, updatedAt = :now WHERE parentId = :id")
+    suspend fun detachChildren(id: String, now: Long = System.currentTimeMillis())
+
+    /** Сколько раз каждая категория встречалась с даты since — для порядка «частые первыми» */
+    @Query("SELECT categoryId AS id, COUNT(*) AS n FROM operations WHERE deleted = 0 AND date >= :since GROUP BY categoryId")
+    suspend fun usage(since: Long): List<CatUsage>
+
+    @Query("SELECT categoryId AS id, COUNT(*) AS n FROM operations WHERE deleted = 0 GROUP BY categoryId")
+    fun usageAll(): Flow<List<CatUsage>>
+
     @Query("SELECT * FROM operations WHERE deleted = 0")
     suspend fun operationsOnce(): List<OperationEntity>
 

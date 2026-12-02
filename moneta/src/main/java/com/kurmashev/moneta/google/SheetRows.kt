@@ -39,7 +39,7 @@ object SheetRows {
     )
     val TRANSFERS_HEADER = listOf("ID", "Дата", "Со счёта", "На счёт", "Списано", "Валюта", "Зачислено", "Валюта", "Комментарий")
     val ACCOUNTS_HEADER = listOf("ID", "Счёт", "Валюта", "Начальный остаток", "Баланс", "Баланс в основной", "Не в итого", "Иконка")
-    val CATEGORIES_HEADER = listOf("ID", "Название", "Тип", "Иконка", "Цвет")
+    val CATEGORIES_HEADER = listOf("ID", "Название", "Тип", "Иконка", "Цвет", "Родитель")
 
     fun typeName(t: String) = if (t == OpType.INCOME) "Доход" else "Расход"
     fun typeFrom(s: String) = if (s.trim().lowercase().startsWith("дох") || s.trim().lowercase() == "income") OpType.INCOME else OpType.EXPENSE
@@ -89,8 +89,8 @@ object SheetRows {
         if (a.hidden) "да" else "", a.icon
     )
 
-    fun categoryRow(c: CategoryEntity): List<Any> = listOf(
-        c.id, c.name, typeName(c.type), c.icon, String.format("#%06X", c.color and 0xFFFFFFL)
+    fun categoryRow(c: CategoryEntity, parentName: String = ""): List<Any> = listOf(
+        c.id, c.name, typeName(c.type), c.icon, String.format("#%06X", c.color and 0xFFFFFFL), parentName
     )
 
     // ---------- Сравнение строк: что пользователь поменял на компьютере ----------
@@ -146,7 +146,9 @@ object Dashboard {
         ops: List<OperationEntity>, cats: List<CategoryEntity>, accounts: List<AccountEntity>,
         balances: Map<String, Double>, rates: List<RateEntity>, base: String, now: Calendar = Calendar.getInstance()
     ): DashData {
-        val catName = cats.associate { it.id to it.name }
+        val root = rootMap(cats)
+        val byId = cats.associateBy { it.id }
+        val catName = cats.associate { it.id to (byId[root[it.id]]?.name ?: it.name) }
         val months = (11 downTo 0).map { back ->
             val r = range(PeriodType.MONTH, -back, now)
             val inR = ops.filter { it.date >= r.from && it.date < r.to }

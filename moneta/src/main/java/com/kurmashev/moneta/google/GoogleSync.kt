@@ -195,7 +195,8 @@ object GoogleSync {
             )
             dao.upsertAccount(a); accs.add(a); changes++
         }
-        for (r in read(token, id, "'${SheetRows.CATEGORIES}'!A2:E")) {
+        val catRows = read(token, id, "'${SheetRows.CATEGORIES}'!A2:F")
+        for (r in catRows) {
             val cid = SheetRows.str(r.getOrNull(0)); val name = SheetRows.str(r.getOrNull(1))
             val type = SheetRows.typeFrom(SheetRows.str(r.getOrNull(2)))
             if (name.isEmpty() || cats.any { it.id == cid || (it.type == type && it.name.equals(name, true)) }) continue
@@ -205,6 +206,17 @@ object GoogleSync {
                 icon = SheetRows.str(r.getOrNull(3)).ifEmpty { Importer.guessIcon(name) }, color = color
             )
             dao.upsertCategory(c); cats.add(c); changes++
+        }
+        // Родитель (подкатегории) — по названию из колонки «Родитель», только если у категории его ещё нет
+        for (r in catRows) {
+            val pName = SheetRows.str(r.getOrNull(5)); if (pName.isEmpty()) continue
+            val type = SheetRows.typeFrom(SheetRows.str(r.getOrNull(2)))
+            val c = cats.firstOrNull { it.id == SheetRows.str(r.getOrNull(0)) } ?: continue
+            val p = cats.firstOrNull { it.type == type && it.parentId == null && it.name.equals(pName, true) && it.id != c.id } ?: continue
+            if (c.parentId == null && cats.none { it.parentId == c.id }) {
+                val nc = c.copy(parentId = p.id, updatedAt = System.currentTimeMillis())
+                dao.upsertCategory(nc); cats[cats.indexOf(c)] = nc; changes++
+            }
         }
 
         suspend fun account(name: String, cur: String): AccountEntity {
@@ -334,7 +346,7 @@ object GoogleSync {
         Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(listOf(
             "'${SheetRows.RECEIPTS}'!A1:I",
             "'${SheetRows.OPS}'!A1:M", "'${SheetRows.TRANSFERS}'!A1:I", "'${SheetRows.ACCOUNTS}'!A1:H",
-            "'${SheetRows.CATEGORIES}'!A1:E", "'${SheetRows.DASH}'!A1:P80"
+            "'${SheetRows.CATEGORIES}'!A1:F", "'${SheetRows.DASH}'!A1:P80"
         ))))
 
         val data = JSONArray()
@@ -344,7 +356,7 @@ object GoogleSync {
         put("'${SheetRows.OPS}'!A1", listOf(SheetRows.opsHeader(base)) + opRows)
         put("'${SheetRows.TRANSFERS}'!A1", listOf(SheetRows.TRANSFERS_HEADER) + trs.map { SheetRows.transferRow(it, accMap, tz) })
         put("'${SheetRows.ACCOUNTS}'!A1", listOf(SheetRows.ACCOUNTS_HEADER) + accRows)
-        put("'${SheetRows.CATEGORIES}'!A1", listOf(SheetRows.CATEGORIES_HEADER) + cats.map { SheetRows.categoryRow(it) })
+        put("'${SheetRows.CATEGORIES}'!A1", listOf(SheetRows.CATEGORIES_HEADER) + cats.map { c -> SheetRows.categoryRow(c, c.parentId?.let { p -> cats.firstOrNull { it.id == p }?.name } ?: "") })
         put("'${SheetRows.RECEIPTS}'!A1", listOf(SheetRows.RECEIPTS_HEADER) + receipts.map { SheetRows.receiptRow(it, accMap, tz) })
         SheetFormat.dashboardValues(dash, base, System.currentTimeMillis(), tz).forEach { (range, rows) -> put(range, rows) }
 

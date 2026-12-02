@@ -53,3 +53,19 @@ class LogicTest {
         assertEquals(86_400_000L, d.to - d.from)
     }
 }
+
+class SubcategoryTest {
+    private fun c(id: String, parent: String? = null, sort: Int = 0) =
+        com.kurmashev.moneta.data.CategoryEntity(id = id, name = id, type = "EXPENSE", icon = "other", color = 0, parentId = parent, sort = sort)
+
+    @org.junit.Test fun rootsAndUsageOrder() {
+        val cats = listOf(c("food", sort = 1), c("transport", sort = 2), c("taxi", "transport"), c("fuel", "transport"))
+        val root = com.kurmashev.moneta.data.rootMap(cats)
+        org.junit.Assert.assertEquals("transport", root["taxi"])
+        org.junit.Assert.assertEquals("food", root["food"])
+        // такси + бензин чаще еды → «Транспорт» первым
+        val order = com.kurmashev.moneta.data.orderByUsage(cats, mapOf("taxi" to 3, "fuel" to 2, "food" to 4)).map { it.id }
+        org.junit.Assert.assertEquals(listOf("transport", "food"), order)
+        org.junit.Assert.assertEquals("transport › taxi", com.kurmashev.moneta.data.fullName(cats[2], cats))
+    }
+}
