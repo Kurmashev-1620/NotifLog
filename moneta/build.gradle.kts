@@ -12,8 +12,9 @@ android {
         applicationId = "com.kurmashev.moneta"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "0.7"
+        // Номер сборки GitHub Actions — каждая новая сборка «новее» предыдущей, обновление ставится поверх
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 9
+        versionName = "0.7.1"
     }
 
     signingConfigs {

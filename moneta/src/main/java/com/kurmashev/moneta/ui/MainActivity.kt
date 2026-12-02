@@ -111,6 +111,9 @@ fun AppRoot() {
 
     // Раз в день подтягиваем свежие курсы валют
     LaunchedEffect(Unit) { try { Rates.refreshToday(MonetaApp.dao) } catch (_: Exception) {} }
+    val appCtx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { checkUpdate(appCtx, manual = false) }
+    UpdateDialog()
 
     Scaffold(
         containerColor = C.Bg,

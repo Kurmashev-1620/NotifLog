@@ -236,7 +236,8 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit) {
                 onGoogle)
             MoreRow(Icons.Filled.NotificationsActive, "Уведомления банков",
                 if (hasPushAccess(ctx)) "включено — траты и доходы записываются сами" else "выключено — нажмите, чтобы включить", onPush)
-            MoreRow(Icons.Filled.Info, "О приложении", "Moneta 0.7") {}
+            val ver = remember { com.kurmashev.moneta.update.Updater.let { "Moneta ${it.currentName(ctx)} · сборка ${it.currentCode(ctx)}" } }
+            MoreRow(Icons.Filled.SystemUpdate, "Проверить обновления", ver) { scope.launch { checkUpdate(ctx, manual = true) } }
         }
     }
     if (pick) AlertDialog(
