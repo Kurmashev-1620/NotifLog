@@ -355,7 +355,7 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
         val ready = amount != null && amount > 0 && categoryId != null
         Button(
             onClick = { save() },
-            colors = ButtonDefaults.buttonColors(containerColor = if (ready) C.Gold else C.Gold.copy(alpha = 0.45f), contentColor = Color(0xFF1B1B1B)),
+            colors = ButtonDefaults.buttonColors(containerColor = if (ready) C.Gold else C.Gold.copy(alpha = 0.45f), contentColor = C.OnAccent),
             shape = RoundedCornerShape(28.dp),
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
                 .padding(horizontal = 40.dp, vertical = 14.dp).fillMaxWidth().height(54.dp)
@@ -413,11 +413,12 @@ private fun HeadTab(text: String, selected: Boolean, onClick: () -> Unit) {
 fun CatCell(name: String, iconKey: String, color: Long, selected: Boolean, onClick: () -> Unit) {
     Column(
         Modifier.padding(3.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(if (selected) Color(color) else Color.Transparent)
+            .background(if (selected) C.cat(color).copy(alpha = if (Appearance.softIcons) 0.14f else 1f) else Color.Transparent)
+            .border(1.5.dp, if (selected && Appearance.softIcons) C.cat(color) else Color.Transparent, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (selected) Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+        if (selected && !Appearance.softIcons) Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
             Icon(icon(iconKey), null, tint = Color.White, modifier = Modifier.size(34.dp))
         } else CatIcon(iconKey, color, 52)
         Spacer(Modifier.height(4.dp))
@@ -429,7 +430,7 @@ fun CatCell(name: String, iconKey: String, color: Long, selected: Boolean, onCli
 @Composable
 private fun Pill(text: String, selected: Boolean, accent: Boolean = false, onClick: () -> Unit) {
     Text(
-        text, color = when { selected -> Color(0xFF1B1B1B); accent -> C.Gold; else -> C.Text }, fontSize = 15.sp, maxLines = 1,
+        text, color = when { selected -> C.OnAccent; accent -> C.Gold; else -> C.Text }, fontSize = 15.sp, maxLines = 1,
         modifier = Modifier.clip(RoundedCornerShape(20.dp))
             .background(if (selected) C.Mint else Color.Transparent)
             .border(1.dp, if (accent) C.Gold else C.Mint.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
@@ -444,7 +445,7 @@ private fun DateChip(top: String, bottom: String, selected: Boolean, onClick: ()
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        val c = if (selected) Color(0xFF1B1B1B) else C.Text
+        val c = if (selected) C.OnAccent else C.Text
         Text(top, color = c, fontSize = 16.sp, fontWeight = FontWeight.Medium)
         Text(bottom, color = c.copy(alpha = 0.8f), fontSize = 13.sp)
     }
@@ -486,7 +487,7 @@ private fun CategoryPicker(
             }
         }
         FloatingActionButton(
-            onClick = { creating = true }, containerColor = C.Gold, contentColor = Color(0xFF1B1B1B), shape = CircleShape,
+            onClick = { creating = true }, containerColor = C.Gold, contentColor = C.OnAccent, shape = CircleShape,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp).size(60.dp)
         ) { Icon(Icons.Filled.Add, "Новая категория") }
     }
@@ -544,7 +545,7 @@ fun CalculatorDialog(initial: String, onClose: () -> Unit, onResult: (Double) ->
                             ) {
                                 if (k == "⌫") Icon(Icons.Filled.Backspace, "Стереть", tint = C.Text)
                                 else Text(k, fontSize = 28.sp, fontWeight = FontWeight.Medium,
-                                    color = when { k == "=" -> Color(0xFF1B1B1B); op || k == "C" -> C.Mint; else -> C.Text })
+                                    color = when { k == "=" -> C.OnAccent; op || k == "C" -> C.Mint; else -> C.Text })
                             }
                         }
                     }
@@ -557,7 +558,7 @@ fun CalculatorDialog(initial: String, onClose: () -> Unit, onResult: (Double) ->
 @Composable
 private fun SubChip(text: String, selected: Boolean, onClick: () -> Unit) {
     Text(
-        text, color = if (selected) Color(0xFF1B1B1B) else C.Text, fontSize = 14.sp,
+        text, color = if (selected) C.OnAccent else C.Text, fontSize = 14.sp,
         modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (selected) C.Gold else C.CardHi)
             .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp)
     )
@@ -566,7 +567,7 @@ private fun SubChip(text: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 fun TypeChip(text: String, selected: Boolean, onClick: () -> Unit) {
     Text(
-        text, color = if (selected) Color(0xFF1B1B1B) else C.Dim, fontWeight = FontWeight.SemiBold,
+        text, color = if (selected) C.OnAccent else C.Dim, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (selected) C.Gold else Color.Transparent)
             .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 8.dp)
     )
@@ -605,7 +606,7 @@ fun Keypad(onKey: (String) -> Unit, onSave: () -> Unit) {
                 ) {
                     when (k) {
                         "⌫" -> Icon(Icons.Filled.Backspace, "Стереть", tint = C.Text)
-                        "✓" -> Icon(Icons.Filled.Check, "Сохранить", tint = Color(0xFF1B1B1B), modifier = Modifier.size(30.dp))
+                        "✓" -> Icon(Icons.Filled.Check, "Сохранить", tint = C.OnAccent, modifier = Modifier.size(30.dp))
                         else -> Text(k, color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Medium)
                     }
                 }

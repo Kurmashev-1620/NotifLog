@@ -83,6 +83,14 @@ class MainActivity : ComponentActivity() {
         watchSheet()
         setContent {
             MonetaTheme {
+                // значки статус-бара: тёмные на светлой теме, светлые на тёмной
+                val view = androidx.compose.ui.platform.LocalView.current
+                val light = C.isLight
+                SideEffect {
+                    androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+                        isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light
+                    }
+                }
                 var base by remember { mutableStateOf(MonetaApp.instance.prefs.baseCurrency) }
                 Surface(Modifier.fillMaxSize(), color = C.Bg) {
                     if (base.isEmpty()) OnboardingScreen { base = it } else AppRoot()
@@ -136,10 +144,11 @@ fun AppRoot() {
                             if (center) Box(
                                 Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(C.Gold),
                                 contentAlignment = Alignment.Center
-                            ) { Icon(t.icon, t.label, tint = Color(0xFF1B1B1B)) }
+                            ) { Icon(t.icon, t.label, tint = C.OnAccent) }
                             else Icon(t.icon, t.label)
                         },
-                        label = { Text(t.label, fontSize = 11.sp) },
+                        label = if (Appearance.navLabels) ({ Text(t.label, fontSize = 11.sp) }) else null,
+                        alwaysShowLabel = Appearance.navLabels,
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = C.Mint, selectedTextColor = C.Mint,
                             unselectedIconColor = C.Dim, unselectedTextColor = C.Dim,
@@ -194,7 +203,10 @@ fun AppRoot() {
             composable("accounts") { AccountsScreen(onTransfer = { nav.navigate("transfer/new") }) }
             composable("more") {
                 MoreScreen(onImport = { nav.navigate("import") }, onGoogle = { nav.navigate("google") }, onPush = { nav.navigate("push") },
-                    onCategories = { nav.navigate("categories/EXPENSE") }, onTrip = { nav.navigate("trip") })
+                    onCategories = { nav.navigate("categories/EXPENSE") }, onTrip = { nav.navigate("trip") },
+                    onAppearance = { nav.navigate("appearance") })
+            }
+            composable("appearance") { AppearanceScreen { nav.popBackStack() }
             }
             composable("categories/{type}", arguments = listOf(navArgument("type") { type = NavType.StringType })) {
                 CategoriesScreen(it.arguments?.getString("type") ?: "EXPENSE") { nav.popBackStack() }

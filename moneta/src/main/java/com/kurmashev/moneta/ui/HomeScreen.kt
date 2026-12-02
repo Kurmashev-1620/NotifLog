@@ -134,7 +134,13 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                         CurrencyChips(present, filter, base, Modifier.padding(horizontal = 12.dp)) { curFilter = it }
                     }
                     Spacer(Modifier.height(6.dp))
-                    Donut(slices, Modifier.size(220.dp)) {
+                    if (Appearance.chart == "bar") Column(Modifier.padding(horizontal = 18.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(money(periodSum, shownCur), color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        Text(if (slices.isEmpty()) "нет операций" else if (filter != null) "только ${symbol(filter)}" else "за период",
+                            color = C.Dim, fontSize = 12.sp)
+                        Spacer(Modifier.height(12.dp))
+                        StackedBar(slices)
+                    } else Donut(slices, Modifier.size(220.dp)) {
                         Text(moneyShort(periodSum, shownCur), color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                         if (slices.isEmpty()) Text("нет операций", color = C.Dim, fontSize = 12.sp)
                         else if (filter != null) Text("только ${symbol(filter)}", color = C.Dim, fontSize = 12.sp)
@@ -185,7 +191,7 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
         }
         FloatingActionButton(
             onClick = { onAdd(type) },
-            containerColor = C.Gold, contentColor = Color(0xFF1B1B1B), shape = CircleShape,
+            containerColor = C.Gold, contentColor = C.OnAccent, shape = CircleShape,
             modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).size(64.dp)
         ) { Icon(Icons.Filled.Add, "Добавить", Modifier.size(32.dp)) }
     }
@@ -231,7 +237,7 @@ fun CurrencyChips(present: List<String>, selected: String?, base: String, modifi
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     Text(
-        text, color = if (selected) Color(0xFF1B1B1B) else C.Text, fontSize = 13.sp,
+        text, color = if (selected) C.OnAccent else C.Text, fontSize = 13.sp,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         modifier = Modifier.clip(RoundedCornerShape(50)).background(if (selected) C.Gold else C.CardHi)
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp)
@@ -261,7 +267,7 @@ fun Donut(slices: List<CatSlice>, modifier: Modifier, center: @Composable Column
                 var start = -90f
                 slices.forEach { s ->
                     val sweep = (360f * s.share).toFloat()
-                    if (sweep > gap) drawArc(Color(s.category.color), start + gap / 2, sweep - gap, false,
+                    if (sweep > gap) drawArc(C.cat(s.category.color), start + gap / 2, sweep - gap, false,
                         topLeft, Size(d, d), style = Stroke(stroke, cap = StrokeCap.Butt))
                     start += sweep
                 }
@@ -273,8 +279,25 @@ fun Donut(slices: List<CatSlice>, modifier: Modifier, center: @Composable Column
 
 @Composable
 fun CatIcon(key: String, color: Long, size: Int = 44) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(Color(color)), contentAlignment = Alignment.Center) {
+    val col = C.cat(color)
+    if (Appearance.softIcons) {
+        // минимализм: мягкая подложка цвета категории и цветная иконка
+        Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.32f).dp)).background(col.copy(alpha = if (C.isLight) 0.16f else 0.18f)),
+            contentAlignment = Alignment.Center) {
+            Icon(icon(key), null, tint = col, modifier = Modifier.size((size * 0.52f).dp))
+        }
+    } else Box(Modifier.size(size.dp).clip(CircleShape).background(col), contentAlignment = Alignment.Center) {
         Icon(icon(key), null, tint = Color.White, modifier = Modifier.size((size * 0.55f).dp))
+    }
+}
+
+/** Горизонтальная полоса долей категорий — альтернатива кольцу */
+@Composable
+fun StackedBar(slices: List<CatSlice>, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)).background(C.CardHi)) {
+        slices.filter { it.share > 0.004 }.forEach { s ->
+            Box(Modifier.weight(s.share.toFloat()).fillMaxHeight().padding(end = 1.5.dp).background(C.cat(s.category.color)))
+        }
     }
 }
 

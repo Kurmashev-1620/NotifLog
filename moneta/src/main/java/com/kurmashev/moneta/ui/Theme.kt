@@ -2,42 +2,141 @@ package com.kurmashev.moneta.ui
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.vector.ImageVector
 
-// Тёмная изумрудная тема с золотым акцентом
-object C {
-    val Bg = Color(0xFF121A17)          // фон
-    val Header = Color(0xFF2C4A3F)      // изумрудная шапка
-    val Card = Color(0xFF232C28)        // карточки
-    val CardHi = Color(0xFF2D3833)      // выделенная карточка
-    val Gold = Color(0xFFF2C14E)        // главный акцент, кнопка «+»
-    val Mint = Color(0xFF5CC8A0)        // активная вкладка
-    val Text = Color(0xFFEDEFE9)
-    val Dim = Color(0xFFA3ADA8)
-    val Expense = Color(0xFFF0776A)
-    val Income = Color(0xFF6FD39B)
+// ======================= Темы и внешний вид =======================
+
+/** Палитра темы. Accent — главный акцент (кнопка «+», выбор), Accent2 — второй (вкладки, ссылки). */
+data class Palette(
+    val id: String, val name: String, val light: Boolean,
+    val bg: Long, val header: Long, val card: Long, val cardHi: Long,
+    val accent: Long, val onAccent: Long, val accent2: Long,
+    val text: Long, val dim: Long, val expense: Long, val income: Long
+)
+
+val THEMES = listOf(
+    Palette("emerald", "Изумруд", false, 0xFF0F1513, 0xFF1D352D, 0xFF18211E, 0xFF222D29,
+        0xFFF2C14E, 0xFF1B1B1B, 0xFF5CC8A0, 0xFFEDEFE9, 0xFF97A29D, 0xFFF0776A, 0xFF6FD39B),
+    Palette("graphite", "Графит", false, 0xFF0E0F11, 0xFF16181B, 0xFF16181B, 0xFF1F2226,
+        0xFFA8C7FA, 0xFF0B1B33, 0xFFA8C7FA, 0xFFECEDEF, 0xFF8A8F96, 0xFFFF8A80, 0xFF7FD8A6),
+    Palette("midnight", "Полночь", false, 0xFF000000, 0xFF000000, 0xFF101010, 0xFF1A1A1A,
+        0xFFF2C14E, 0xFF1B1B1B, 0xFFE9E9E9, 0xFFF4F4F4, 0xFF8A8A8A, 0xFFFF7A6E, 0xFF6FD39B),
+    Palette("ocean", "Океан", false, 0xFF0C1320, 0xFF14223A, 0xFF131E30, 0xFF1B2940,
+        0xFF6CCBF5, 0xFF06202E, 0xFF7AE1C3, 0xFFE8EEF6, 0xFF8C9AB0, 0xFFFF8A80, 0xFF7AE1C3),
+    Palette("light", "Светлая", true, 0xFFF5F5F1, 0xFFE4EEE8, 0xFFFFFFFF, 0xFFEDEEE9,
+        0xFF1F6B53, 0xFFFFFFFF, 0xFF1F6B53, 0xFF1B1D1C, 0xFF6B716E, 0xFFD2483B, 0xFF1E8A55),
+    Palette("sand", "Песок", true, 0xFFF7F2EA, 0xFFEFE4D3, 0xFFFFFDF9, 0xFFF1E8DA,
+        0xFFB5651D, 0xFFFFFFFF, 0xFF3F7D6E, 0xFF2A2420, 0xFF7D7267, 0xFFC2473A, 0xFF2F855A)
+)
+
+/** Настройки внешнего вида (раздел «Ещё» → «Внешний вид»). Меняются на лету — весь интерфейс перерисовывается. */
+object Appearance {
+    var themeId by mutableStateOf("emerald")
+    var systemDark by mutableStateOf(true)         // для темы «Как в системе»
+    var flatHeader by mutableStateOf(false)        // без цветной шапки — минимализм
+    var softIcons by mutableStateOf(true)          // иконки на мягкой подложке вместо ярких кругов
+    var calmColors by mutableStateOf(true)         // приглушённые цвета категорий
+    var chart by mutableStateOf("donut")           // donut | bar
+    var navLabels by mutableStateOf(true)          // подписи у вкладок внизу
+    var fontScale by mutableStateOf(1f)
+    var brandFont by mutableStateOf(true)          // Manrope или системный шрифт
+
+    val palette: Palette get() = when (themeId) {
+        "system" -> if (systemDark) THEMES[0] else THEMES.first { it.id == "light" }
+        else -> THEMES.firstOrNull { it.id == themeId } ?: THEMES[0]
+    }
+
+    private val p get() = com.kurmashev.moneta.MonetaApp.instance.getSharedPreferences("appearance", 0)
+
+    fun load() {
+        val s = p
+        themeId = s.getString("theme", "emerald") ?: "emerald"
+        flatHeader = s.getBoolean("flat", false); softIcons = s.getBoolean("soft", true)
+        calmColors = s.getBoolean("calm", true); chart = s.getString("chart", "donut") ?: "donut"
+        navLabels = s.getBoolean("labels", true); fontScale = s.getFloat("scale", 1f); brandFont = s.getBoolean("font", true)
+    }
+
+    fun save() {
+        p.edit().putString("theme", themeId).putBoolean("flat", flatHeader).putBoolean("soft", softIcons)
+            .putBoolean("calm", calmColors).putString("chart", chart).putBoolean("labels", navLabels)
+            .putFloat("scale", fontScale).putBoolean("font", brandFont).apply()
+    }
 }
 
+/** Цвета текущей темы — читаются из Appearance, поэтому смена темы сразу видна везде */
+object C {
+    private val t get() = Appearance.palette
+    val Bg get() = Color(t.bg)
+    val Header get() = if (Appearance.flatHeader) Color(t.bg) else Color(t.header)
+    val Card get() = Color(t.card)
+    val CardHi get() = Color(t.cardHi)
+    val Gold get() = Color(t.accent)
+    val OnAccent get() = Color(t.onAccent)
+    val Mint get() = Color(t.accent2)
+    val Text get() = Color(t.text)
+    val Dim get() = Color(t.dim)
+    val Expense get() = Color(t.expense)
+    val Income get() = Color(t.income)
+    val isLight get() = t.light
+
+    /** Цвет категории с учётом темы: приглушённый и читаемый на фоне */
+    fun cat(raw: Long): Color {
+        if (!Appearance.calmColors) return Color(raw)
+        val hsl = FloatArray(3)
+        androidx.core.graphics.ColorUtils.colorToHSL(raw.toInt(), hsl)
+        hsl[1] = (hsl[1] * 0.72f).coerceAtMost(0.62f)
+        hsl[2] = if (t.light) hsl[2].coerceIn(0.38f, 0.50f) else hsl[2].coerceIn(0.58f, 0.70f)
+        return Color(androidx.core.graphics.ColorUtils.HSLToColor(hsl))
+    }
+}
+
+val Manrope = FontFamily(
+    listOf(400, 500, 600, 700).map { w ->
+        Font(com.kurmashev.moneta.R.font.manrope, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+    }
+)
+
+@OptIn(ExperimentalTextApi::class)
 @Composable
 fun MonetaTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = C.Gold,
-            onPrimary = Color(0xFF1B1B1B),
-            secondary = C.Mint,
-            background = C.Bg,
-            surface = C.Card,
-            surfaceVariant = C.CardHi,
-            onBackground = C.Text,
-            onSurface = C.Text,
-            onSurfaceVariant = C.Dim
-        ),
-        content = content
+    Appearance.systemDark = isSystemInDarkTheme()
+    val base = if (C.isLight) lightColorScheme() else darkColorScheme()
+    val scheme = base.copy(
+        primary = C.Gold, onPrimary = C.OnAccent, secondary = C.Mint,
+        background = C.Bg, surface = C.Card, surfaceVariant = C.CardHi,
+        onBackground = C.Text, onSurface = C.Text, onSurfaceVariant = C.Dim, outline = C.Dim.copy(alpha = 0.5f)
     )
+    val fam = if (Appearance.brandFont) Manrope else FontFamily.Default
+    val ty = Typography()
+    val typography = Typography(
+        displayLarge = ty.displayLarge.copy(fontFamily = fam), displayMedium = ty.displayMedium.copy(fontFamily = fam),
+        displaySmall = ty.displaySmall.copy(fontFamily = fam), headlineLarge = ty.headlineLarge.copy(fontFamily = fam),
+        headlineMedium = ty.headlineMedium.copy(fontFamily = fam), headlineSmall = ty.headlineSmall.copy(fontFamily = fam),
+        titleLarge = ty.titleLarge.copy(fontFamily = fam), titleMedium = ty.titleMedium.copy(fontFamily = fam),
+        titleSmall = ty.titleSmall.copy(fontFamily = fam), bodyLarge = ty.bodyLarge.copy(fontFamily = fam, letterSpacing = 0.1.sp),
+        bodyMedium = ty.bodyMedium.copy(fontFamily = fam), bodySmall = ty.bodySmall.copy(fontFamily = fam),
+        labelLarge = ty.labelLarge.copy(fontFamily = fam), labelMedium = ty.labelMedium.copy(fontFamily = fam),
+        labelSmall = ty.labelSmall.copy(fontFamily = fam)
+    )
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * Appearance.fontScale)) {
+        MaterialTheme(colorScheme = scheme, typography = typography, content = content)
+    }
 }
 
 /** Иконки категорий и счетов по ключу (ключ хранится в базе и в Google Таблице) */

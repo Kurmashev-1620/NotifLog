@@ -100,7 +100,7 @@ fun CategoriesScreen(initialType: String = OpType.EXPENSE, onBack: () -> Unit) {
             }
         }
         FloatingActionButton(
-            onClick = { edit = EditReq(null, null) }, containerColor = C.Gold, contentColor = Color(0xFF1B1B1B), shape = CircleShape,
+            onClick = { edit = EditReq(null, null) }, containerColor = C.Gold, contentColor = C.OnAccent, shape = CircleShape,
             modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).size(60.dp)
         ) { Icon(Icons.Filled.Add, "Новая категория") }
     }
@@ -187,7 +187,7 @@ fun CategoryDialog(
                     ) {
                         existing.forEach { Text(it, color = C.Text, fontSize = 13.sp,
                             modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(C.CardHi).padding(horizontal = 10.dp, vertical = 6.dp)) }
-                        newSubs.forEach { n -> Text("$n  ✕", color = Color(0xFF1B1B1B), fontSize = 13.sp,
+                        newSubs.forEach { n -> Text("$n  ✕", color = C.OnAccent, fontSize = 13.sp,
                             modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(C.Mint).clickable { newSubs.remove(n) }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)) }
                     }
