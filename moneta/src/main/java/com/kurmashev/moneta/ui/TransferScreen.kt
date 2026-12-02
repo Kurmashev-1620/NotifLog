@@ -3,7 +3,10 @@ package com.kurmashev.moneta.ui
 import android.app.DatePickerDialog
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,11 +45,14 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, onDone: () -> Unit
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val accounts by remember { dao.accounts() }.collectAsState(emptyList())
+    val ops by remember { dao.allOperations() }.collectAsState(emptyList())
+    val transfers by remember { dao.transfers() }.collectAsState(emptyList())
+    val bal = balances(accounts, ops, transfers)
 
     var editing by remember { mutableStateOf<TransferEntity?>(null) }
     var feeOp by remember { mutableStateOf<OperationEntity?>(null) }
-    var fromId by remember { mutableStateOf(prefs.lastAccountId) }
-    var toId by remember { mutableStateOf("") }
+    var fromId by remember { mutableStateOf(prefs.lastTransferFrom.ifEmpty { prefs.lastAccountId }) }
+    var toId by remember { mutableStateOf(prefs.lastTransferTo) }
     var expr by remember { mutableStateOf("") }
     var toText by remember { mutableStateOf("") }
     var toEdited by remember { mutableStateOf(false) }
@@ -54,7 +61,6 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, onDone: () -> Unit
     var comment by remember { mutableStateOf("") }
     var date by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var rate by remember { mutableStateOf<Double?>(null) }
-    var menu by remember { mutableStateOf(0) } // 1 — «откуда», 2 — «куда»
 
     LaunchedEffect(editId) {
         if (editId != null) {
@@ -110,7 +116,7 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, onDone: () -> Unit
                             date = date, comment = "Комиссия за перевод → ${t.name}", updatedAt = System.currentTimeMillis())
                 )
             } else if (old != null) dao.deleteOperation(old.id)
-            prefs.lastAccountId = f.id
+            prefs.lastTransferFrom = f.id; prefs.lastTransferTo = t.id
             onDone()
         }
     }
@@ -135,24 +141,23 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, onDone: () -> Unit
             }) { Icon(Icons.Filled.DeleteOutline, "Удалить", tint = C.Expense) }
         }
 
-        // ---- Откуда → Куда ----
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            AccountPick("Откуда", from, menu == 1, { menu = 1 }, { menu = 0 }, accounts.filter { it.id != to?.id }) {
-                fromId = it.id; toEdited = false
-            }
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                IconButton({
-                    val a = from?.id; val b = to?.id
-                    if (a != null && b != null) { fromId = b; toId = a; toEdited = false }
-                }, Modifier.padding(vertical = 2.dp).clip(CircleShape).background(C.CardHi)) {
-                    Icon(Icons.Filled.SwapVert, "Поменять местами", tint = C.Gold)
+        // ---- Откуда → Куда: счета плитками, выбор одним нажатием ----
+        Column(Modifier.padding(vertical = 6.dp)) {
+            Text("Откуда", color = C.Dim, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
+            AccountTiles(accounts, bal, from?.id) { if (it.id == to?.id) toId = from?.id ?: ""; fromId = it.id; toEdited = false }
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Куда", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                TextButton({
+                    val x = from?.id; val y = to?.id
+                    if (x != null && y != null) { fromId = y; toId = x; toEdited = false }
+                }) {
+                    Icon(Icons.Filled.SwapVert, null, tint = C.Gold, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp)); Text("поменять", color = C.Gold, fontSize = 13.sp)
                 }
             }
-            AccountPick("Куда", to, menu == 2, { menu = 2 }, { menu = 0 }, accounts.filter { it.id != from?.id }) {
-                toId = it.id; toEdited = false
-            }
+            AccountTiles(accounts.filter { it.id != from?.id }, bal, to?.id) { toId = it.id; toEdited = false }
             if (accounts.size < 2) Text("Для перевода нужно хотя бы два счёта", color = C.Dim, fontSize = 13.sp,
-                modifier = Modifier.padding(top = 8.dp))
+                modifier = Modifier.padding(start = 16.dp, top = 8.dp))
         }
         Spacer(Modifier.weight(1f))
 
@@ -231,28 +236,25 @@ private suspend fun feeCategory(): CategoryEntity {
     return c
 }
 
+/** Ряд плиток счетов с балансом; выбранная — с золотой рамкой */
 @Composable
-private fun AccountPick(
-    label: String, acc: AccountEntity?, open: Boolean, onOpen: () -> Unit, onClose: () -> Unit,
-    options: List<AccountEntity>, onPick: (AccountEntity) -> Unit
-) {
-    Box {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.Card).clickable(onClick = onOpen).padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CatIcon(acc?.icon ?: "wallet", acc?.color ?: 0xFF2C4A3F, 40)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(label, color = C.Dim, fontSize = 12.sp)
-                Text(acc?.name ?: "Выберите счёт", color = C.Text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Text(acc?.currency?.let { symbol(it) } ?: "", color = C.Dim, fontSize = 16.sp)
-            Icon(Icons.Filled.ArrowDropDown, null, tint = C.Dim)
-        }
-        DropdownMenu(open, onClose) {
-            options.forEach { a ->
-                DropdownMenuItem(text = { Text("${a.name} · ${symbol(a.currency)}") }, onClick = { onPick(a); onClose() })
+private fun AccountTiles(list: List<AccountEntity>, bal: Map<String, Double>, selected: String?, onPick: (AccountEntity) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(list, key = { it.id }) { a ->
+            val sel = a.id == selected
+            Column(
+                Modifier.width(132.dp).clip(RoundedCornerShape(16.dp))
+                    .background(if (sel) C.CardHi else C.Card)
+                    .border(2.dp, if (sel) C.Gold else Color.Transparent, RoundedCornerShape(16.dp))
+                    .clickable { onPick(a) }.padding(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CatIcon(a.icon, a.color, 28)
+                    Spacer(Modifier.width(6.dp))
+                    Text(a.name, color = C.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(money(bal[a.id] ?: 0.0, a.currency), color = if (sel) C.Gold else C.Dim, fontSize = 13.sp, maxLines = 1)
             }
         }
     }

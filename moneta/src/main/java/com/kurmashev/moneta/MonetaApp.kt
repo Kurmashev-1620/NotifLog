@@ -84,6 +84,14 @@ class Prefs(ctx: Context) {
         set(v) = p.edit().putString("receiptsFolder", v).apply()
 
     /** Последний выбранный счёт для новой операции */
+    /** Последняя пара счетов перевода — открываем перевод сразу с ней */
+    var lastTransferFrom: String
+        get() = p.getString("lastTransferFrom", "") ?: ""
+        set(v) = p.edit().putString("lastTransferFrom", v).apply()
+    var lastTransferTo: String
+        get() = p.getString("lastTransferTo", "") ?: ""
+        set(v) = p.edit().putString("lastTransferTo", v).apply()
+
     var lastAccountId: String
         get() = p.getString("lastAccount", "") ?: ""
         set(v) = p.edit().putString("lastAccount", v).apply()
