@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun CategoriesScreen(initialType: String = OpType.EXPENSE, onBack: () -> Unit) {
     val dao = MonetaApp.dao
-    val cats by remember { dao.categories() }.collectAsState(emptyList())
+    val cats by Store.categories.collectAsState()
     val usage by remember { dao.usageAll() }.collectAsState(emptyList())
     val counts = usage.associate { it.id to it.n }
     var type by remember { mutableStateOf(initialType) }

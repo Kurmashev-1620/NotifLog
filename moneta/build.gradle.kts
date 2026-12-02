@@ -14,7 +14,7 @@ android {
         targetSdk = 34
         // Номер сборки GitHub Actions — каждая новая сборка «новее» предыдущей, обновление ставится поверх
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 9
-        versionName = "0.10"
+        versionName = "0.11"
     }
 
     signingConfigs {
@@ -28,6 +28,12 @@ android {
 
     buildTypes {
         debug { signingConfig = signingConfigs.getByName("fixed") }
+        // Рабочая сборка: без отладочного режима и с оптимизацией R8 — интерфейс заметно быстрее
+        release {
+            signingConfig = signingConfigs.getByName("fixed")
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
     }
 
     buildFeatures { compose = true }

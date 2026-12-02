@@ -41,8 +41,8 @@ fun tripDays(t: TripEntity) = (((t.end ?: System.currentTimeMillis()) - startOfD
 fun TripScreen(onBack: () -> Unit, onEdit: (String) -> Unit) {
     val dao = MonetaApp.dao
     val prefs = MonetaApp.instance.prefs
-    val trips by remember { dao.trips() }.collectAsState(emptyList())
-    val ops by remember { dao.allOperations() }.collectAsState(emptyList())
+    val trips by Store.trips.collectAsState()
+    val ops by Store.ops.collectAsState()
     var activeId by remember { mutableStateOf(prefs.activeTripId) }
     var openId by remember { mutableStateOf<String?>(null) }
     var starting by remember { mutableStateOf(false) }
@@ -114,8 +114,8 @@ private fun TripDetail(
     val prefs = MonetaApp.instance.prefs
     val base = prefs.baseCurrency
     val scope = rememberCoroutineScope()
-    val cats by remember { dao.categories() }.collectAsState(emptyList())
-    val accounts by remember { dao.accounts() }.collectAsState(emptyList())
+    val cats by Store.categories.collectAsState()
+    val accounts by Store.accounts.collectAsState()
     var confirmEnd by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val exp = ops.filter { it.type == OpType.EXPENSE }
@@ -218,7 +218,7 @@ private fun StartTripDialog(onClose: () -> Unit, onStarted: (String) -> Unit) {
     val dao = MonetaApp.dao
     val prefs = MonetaApp.instance.prefs
     val scope = rememberCoroutineScope()
-    val accounts by remember { dao.accounts() }.collectAsState(emptyList())
+    val accounts by Store.accounts.collectAsState()
     var country by remember { mutableStateOf<Country?>(null) }
     var other by remember { mutableStateOf(false) }
     var otherName by remember { mutableStateOf("") }
@@ -230,6 +230,12 @@ private fun StartTripDialog(onClose: () -> Unit, onStarted: (String) -> Unit) {
     var cashName by remember { mutableStateOf("") }
     var wantCard by remember { mutableStateOf(false) }
     var cardName by remember { mutableStateOf("") }
+    var wantCats by remember { mutableStateOf(true) }
+    val cats by Store.categories.collectAsState()
+    val missingCats = TRAVEL_CATEGORIES.filter { tc ->
+        val names = tc[3].split('|')
+        cats.none { it.type == OpType.EXPENSE && names.any { n -> it.name.trim().equals(n, true) } }
+    }
 
     fun choose(c: Country) {
         country = c
@@ -284,6 +290,10 @@ private fun StartTripDialog(onClose: () -> Unit, onStarted: (String) -> Unit) {
                     Checkbox(wantCard, { wantCard = it }, colors = CheckboxDefaults.colors(checkedColor = C.Mint))
                     BasicField(cardName, { cardName = it }, "Карта (дебетовая / кредитная)", Modifier.weight(1f))
                 }
+                if (missingCats.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                    Checkbox(wantCats, { wantCats = it }, colors = CheckboxDefaults.colors(checkedColor = C.Mint))
+                    Text("Добавить категории для поездки: ${missingCats.joinToString { it[0] }}", color = C.Text, fontSize = 13.sp)
+                }
                 Text("Названия можно поменять. Траты, записанные в поездке, попадут в её итог; " +
                     "по умолчанию будет выбран счёт в местной валюте.", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             }
@@ -307,6 +317,10 @@ private fun StartTripDialog(onClose: () -> Unit, onStarted: (String) -> Unit) {
                             dao.upsertAccount(a); if (main == null) main = a
                         }
                         main = main ?: accounts.firstOrNull { it.currency == c.currency }
+                        if (wantCats) missingCats.forEachIndexed { i, tc ->
+                            dao.upsertCategory(CategoryEntity(name = tc[0], type = OpType.EXPENSE, icon = tc[1],
+                                color = 0xFF000000 or tc[2].toLong(16), sort = 900 + i))
+                        }
                         val t = TripEntity(name = name.trim().ifEmpty { c.name }, country = c.name, currency = c.currency,
                             start = System.currentTimeMillis())
                         dao.upsertTrip(t)

@@ -19,6 +19,8 @@ object SheetRows {
     const val CATEGORIES = "Категории"
     const val DASH = "Дашборд"
     const val RECEIPTS = "Чеки"
+    const val TRIPS = "Путешествия"
+    val TRIPS_HEADER = listOf("ID", "Поездка", "Страна", "Валюта", "Начало", "Конец", "Дней", "Потрачено", "Потрачено, местн.", "В день")
 
     val RECEIPTS_HEADER = listOf("ID", "Дата", "Магазин", "Сумма", "Валюта", "Позиций", "Счёт", "Фото чека", "Товары")
 
@@ -35,7 +37,7 @@ object SheetRows {
 
     fun opsHeader(base: String) = listOf(
         "ID", "Дата", "Тип", "Сумма", "Валюта", "Сумма в $base", "Курс", "Категория", "Счёт",
-        "Комментарий", "Теги", "Источник", "Изменено"
+        "Комментарий", "Теги", "Источник", "Изменено", "Поездка"
     )
     val TRANSFERS_HEADER = listOf("ID", "Дата", "Со счёта", "На счёт", "Списано", "Валюта", "Зачислено", "Валюта", "Комментарий")
     val ACCOUNTS_HEADER = listOf("ID", "Счёт", "Валюта", "Начальный остаток", "Баланс", "Баланс в основной", "Не в итого", "Иконка")
@@ -69,11 +71,12 @@ object SheetRows {
 
     // ---------- Строки ----------
 
-    fun opRow(o: OperationEntity, cats: Map<String, CategoryEntity>, accs: Map<String, AccountEntity>, tz: TimeZone): List<Any> =
+    fun opRow(o: OperationEntity, cats: Map<String, CategoryEntity>, accs: Map<String, AccountEntity>, tz: TimeZone,
+              trips: Map<String, TripEntity> = emptyMap()): List<Any> =
         listOf(
             o.id, msToSerial(o.date, tz), typeName(o.type), round2(o.amount), o.currency, round2(o.amountBase),
             round8(o.rate), cats[o.categoryId]?.name ?: "", accs[o.accountId]?.name ?: "",
-            o.comment, o.tags, sourceName(o.source), msToSerial(o.updatedAt, tz)
+            o.comment, o.tags, sourceName(o.source), msToSerial(o.updatedAt, tz), o.tripId?.let { trips[it]?.name } ?: ""
         )
 
     fun transferRow(t: TransferEntity, accs: Map<String, AccountEntity>, tz: TimeZone): List<Any> {
@@ -179,5 +182,65 @@ object Dashboard {
             monthOps.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase },
             total
         )
+    }
+}
+
+// ======================= Лист «Путешествия» =======================
+
+/** Готовый лист: строки и номера строк-заголовков (их выделяем жирным) */
+data class TripSheet(val rows: List<List<Any>>, val titleRows: List<Int>, val headRows: List<Int>, val totalRows: List<Int>)
+
+object TripTables {
+    private fun r0(v: Double) = Math.round(v).toDouble()
+
+    /**
+     * Вверху — список поездок (по нему поездки восстанавливаются на новом телефоне),
+     * ниже — по таблице на каждую поездку: категории и подкатегории, суммы в основной и местной валюте, доля, в день.
+     */
+    fun build(
+        trips: List<TripEntity>, ops: List<OperationEntity>, cats: List<CategoryEntity>, rates: List<RateEntity>,
+        base: String, tz: TimeZone, now: Long = System.currentTimeMillis()
+    ): TripSheet {
+        val rows = ArrayList<List<Any>>()
+        val titles = ArrayList<Int>(); val heads = ArrayList<Int>(); val totals = ArrayList<Int>()
+        val root = rootMap(cats)
+        val byId = cats.associateBy { it.id }
+        fun days(t: TripEntity) = ((((t.end ?: now) - startOfDay(t.start)) / 86_400_000L) + 1).toInt().coerceAtLeast(1)
+        fun local(v: Double, cur: String) = Rates.convertLatest(rates, v, base, cur)?.let { r0(it) } ?: ""
+
+        heads += rows.size
+        rows += SheetRows.TRIPS_HEADER.mapIndexed { i, h -> if (i == 7 || i == 9) "$h, ${symbol(base)}" else h }
+        val sorted = trips.sortedByDescending { it.start }
+        sorted.forEach { t ->
+            val spent = ops.filter { it.tripId == t.id && it.type == OpType.EXPENSE }.sumOf { it.amountBase }
+            rows += listOf(t.id, t.name, t.country, t.currency, SheetRows.msToSerial(t.start, tz),
+                t.end?.let { SheetRows.msToSerial(it, tz) } ?: "идёт", days(t), r0(spent), local(spent, t.currency), r0(spent / days(t)))
+        }
+        sorted.forEach { t ->
+            val exp = ops.filter { it.tripId == t.id && it.type == OpType.EXPENSE }
+            if (exp.isEmpty()) return@forEach
+            val total = exp.sumOf { it.amountBase }
+            val d = days(t)
+            rows += listOf(""); titles += rows.size
+            rows += listOf("", t.name, "${t.country} · ${t.currency} · дней: $d" + if (t.end == null) " (идёт)" else "")
+            heads += rows.size
+            rows += listOf("", "Категория", "Сумма, ${symbol(base)}", "Сумма, ${symbol(t.currency)}", "Доля", "В день, ${symbol(base)}")
+            exp.groupBy { root[it.categoryId] ?: it.categoryId }.mapValues { e -> e.value }
+                .entries.sortedByDescending { e -> e.value.sumOf { it.amountBase } }
+                .forEach { (rid, list) ->
+                    val s = list.sumOf { it.amountBase }
+                    rows += listOf("", byId[rid]?.name ?: "Без категории", r0(s), local(s, t.currency),
+                        "${Math.round(s / total * 100)}%", r0(s / d))
+                    list.filter { it.categoryId != rid }.groupBy { it.categoryId }
+                        .entries.sortedByDescending { e -> e.value.sumOf { it.amountBase } }
+                        .forEach { (cid, l) ->
+                            val ss = l.sumOf { it.amountBase }
+                            rows += listOf("", "    › ${byId[cid]?.name ?: "?"}", r0(ss), local(ss, t.currency), "", "")
+                        }
+                }
+            totals += rows.size
+            rows += listOf("", "ИТОГО", r0(total), local(total, t.currency), "100%", r0(total / d))
+        }
+        return TripSheet(rows, titles, heads, totals)
     }
 }

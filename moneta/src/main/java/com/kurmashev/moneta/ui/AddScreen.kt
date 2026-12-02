@@ -60,11 +60,11 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val cats by remember { dao.categories() }.collectAsState(emptyList())
-    val accounts by remember { dao.accounts() }.collectAsState(emptyList())
-    val allOps by remember { dao.allOperations() }.collectAsState(emptyList())
-    val transfers by remember { dao.transfers() }.collectAsState(emptyList())
-    val bal = balances(accounts, allOps, transfers)
+    val cats by Store.categories.collectAsState()
+    val accounts by Store.accounts.collectAsState()
+    val allOps by Store.ops.collectAsState()
+    val transfers by Store.transfers.collectAsState()
+    val bal by Store.balances.collectAsState()
 
     var type by remember { mutableStateOf(initialType) }
     var categoryId by remember { mutableStateOf<String?>(null) }
@@ -81,7 +81,7 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
     var subSearch by remember { mutableStateOf<String?>(null) }   // null — поиск закрыт
     val amountFocus = remember { FocusRequester() }
     // Режим путешествия: новая трата сразу относится к идущей поездке (можно снять)
-    val trips by remember { dao.trips() }.collectAsState(emptyList())
+    val trips by Store.trips.collectAsState()
     var tripId by remember { mutableStateOf(prefs.activeTripId.ifEmpty { null }) }
     val trip = trips.firstOrNull { it.id == tripId } ?: trips.firstOrNull { it.id == prefs.activeTripId }
     var tripOn by remember { mutableStateOf(prefs.activeTripId.isNotEmpty()) }

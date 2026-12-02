@@ -42,10 +42,10 @@ fun ImportScreen(onBack: () -> Unit) {
     var result by remember { mutableStateOf<ImportResult?>(null) }
     var saved by remember { mutableStateOf(false) }
 
-    val accounts by remember { dao.accounts() }.collectAsState(emptyList())
-    val ops by remember { dao.allOperations() }.collectAsState(emptyList())
-    val transfers by remember { dao.transfers() }.collectAsState(emptyList())
-    val bal = balances(accounts, ops, transfers)
+    val accounts by Store.accounts.collectAsState()
+    val ops by Store.ops.collectAsState()
+    val transfers by Store.transfers.collectAsState()
+    val bal by Store.balances.collectAsState()
     val inputs = remember { mutableStateMapOf<String, String>() }
 
     fun run(uri: Uri) {

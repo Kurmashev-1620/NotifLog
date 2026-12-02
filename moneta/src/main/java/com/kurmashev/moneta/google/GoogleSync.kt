@@ -235,8 +235,23 @@ object GoogleSync {
             return c
         }
 
+        // Поездки: добавляем отсутствующие из списка вверху листа «Путешествия»
+        val trips = dao.tripsOnce().toMutableList()
+        try {
+            for (r in read(token, id, "'${SheetRows.TRIPS}'!A2:F200")) {
+                val tid = SheetRows.str(r.getOrNull(0))
+                if (tid.isEmpty()) break // список закончился — дальше таблицы по поездкам
+                if (trips.any { it.id == tid }) continue
+                val start = SheetRows.num(r.getOrNull(4))?.let { SheetRows.serialToMs(it, tz) } ?: continue
+                val t = TripEntity(id = tid, name = SheetRows.str(r.getOrNull(1)), country = SheetRows.str(r.getOrNull(2)),
+                    currency = SheetRows.str(r.getOrNull(3)).uppercase().ifEmpty { base }, start = start,
+                    end = SheetRows.num(r.getOrNull(5))?.let { SheetRows.serialToMs(it, tz) })
+                dao.upsertTrip(t); trips.add(t); changes++
+            }
+        } catch (_: GoogleApiException) { /* листа ещё нет */ }
+
         // Операции
-        val rows = read(token, id, "'${SheetRows.OPS}'!A2:M")
+        val rows = read(token, id, "'${SheetRows.OPS}'!A2:N")
         val local = dao.operationsOnce().associateBy { it.id }
         val seen = HashSet<String>()
         for (r in rows) {
@@ -266,7 +281,9 @@ object GoogleSync {
                 type = type, amount = amount, currency = cur, amountBase = amountBase, rate = rate,
                 accountId = acc.id, categoryId = cat.id, date = date,
                 comment = SheetRows.str(r.getOrNull(9)), tags = SheetRows.str(r.getOrNull(10)),
-                rateManual = cur != base, updatedAt = System.currentTimeMillis(), deleted = false
+                rateManual = cur != base, updatedAt = System.currentTimeMillis(), deleted = false,
+                tripId = SheetRows.str(r.getOrNull(13)).takeIf { it.isNotEmpty() }
+                    ?.let { n -> trips.firstOrNull { it.name.equals(n, true) }?.id } ?: existing?.tripId
             )
             dao.upsertOperation(op)
             changes++
@@ -331,7 +348,9 @@ object GoogleSync {
         val catMap = cats.associateBy { it.id }
         val accMap = accs.associateBy { it.id }
 
-        val opRows = ops.map { SheetRows.opRow(it, catMap, accMap, tz) }
+        val trips = dao.tripsOnce()
+        val tripMap = trips.associateBy { it.id }
+        val opRows = ops.map { SheetRows.opRow(it, catMap, accMap, tz, tripMap) }
         hashes.clear()
         ops.forEachIndexed { i, o -> hashes[o.id] = SheetRows.hash(opRows[i], OPS_W) }
 
@@ -342,10 +361,11 @@ object GoogleSync {
 
         ensureReceiptsSheet(token, id)
         val receipts = dao.receiptsOnce()
+        val tripSheet = TripTables.build(trips, ops, cats, rates, base, tz)
 
         Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(listOf(
-            "'${SheetRows.RECEIPTS}'!A1:I",
-            "'${SheetRows.OPS}'!A1:M", "'${SheetRows.TRANSFERS}'!A1:I", "'${SheetRows.ACCOUNTS}'!A1:H",
+            "'${SheetRows.RECEIPTS}'!A1:I", "'${SheetRows.TRIPS}'!A1:J2000",
+            "'${SheetRows.OPS}'!A1:N", "'${SheetRows.TRANSFERS}'!A1:I", "'${SheetRows.ACCOUNTS}'!A1:H",
             "'${SheetRows.CATEGORIES}'!A1:F", "'${SheetRows.DASH}'!A1:P80"
         ))))
 
@@ -358,10 +378,12 @@ object GoogleSync {
         put("'${SheetRows.ACCOUNTS}'!A1", listOf(SheetRows.ACCOUNTS_HEADER) + accRows)
         put("'${SheetRows.CATEGORIES}'!A1", listOf(SheetRows.CATEGORIES_HEADER) + cats.map { c -> SheetRows.categoryRow(c, c.parentId?.let { p -> cats.firstOrNull { it.id == p }?.name } ?: "") })
         put("'${SheetRows.RECEIPTS}'!A1", listOf(SheetRows.RECEIPTS_HEADER) + receipts.map { SheetRows.receiptRow(it, accMap, tz) })
+        put("'${SheetRows.TRIPS}'!A1", tripSheet.rows)
         SheetFormat.dashboardValues(dash, base, System.currentTimeMillis(), tz).forEach { (range, rows) -> put(range, rows) }
 
         Http.json("POST", "$SHEETS/$id/values:batchUpdate", token,
             JSONObject().put("valueInputOption", "RAW").put("data", data))
+        Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", SheetFormat.tripsFormat(tripSheet)))
     }
 
     // ======================= Чеки: фото на Диск и лист «Чеки» =======================
@@ -370,10 +392,9 @@ object GoogleSync {
     private suspend fun ensureReceiptsSheet(token: String, id: String) {
         val info = Http.json("GET", "$SHEETS/$id?fields=sheets.properties(sheetId,title)", token)
         val sheets = info?.optJSONArray("sheets") ?: JSONArray()
-        val has = (0 until sheets.length()).any {
-            sheets.getJSONObject(it).getJSONObject("properties").optString("title") == SheetRows.RECEIPTS
-        }
-        if (!has) Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", SheetFormat.receiptsSheet()))
+        val titles = (0 until sheets.length()).map { sheets.getJSONObject(it).getJSONObject("properties").optString("title") }
+        if (SheetRows.RECEIPTS !in titles) Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", SheetFormat.receiptsSheet()))
+        if (SheetRows.TRIPS !in titles) Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", SheetFormat.tripsSheet()))
     }
 
     private suspend fun receiptsFolder(token: String): String {

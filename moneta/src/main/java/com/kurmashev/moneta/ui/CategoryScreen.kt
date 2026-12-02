@@ -32,9 +32,10 @@ fun CategoryScreen(
     var cur by rememberSaveable { mutableStateOf(initialCur) }
     val r = remember(ptype, offset) { range(ptype, offset) }
 
-    val ops by remember(r) { dao.operations(r.from, r.to) }.collectAsState(emptyList())
-    val cats by remember { dao.categories() }.collectAsState(emptyList())
-    val accounts by remember { dao.accounts() }.collectAsState(emptyList())
+    val allOpsInMem by Store.ops.collectAsState()
+    val ops = remember(allOpsInMem, r) { allOpsInMem.filter { it.date >= r.from && it.date < r.to } }
+    val cats by Store.categories.collectAsState()
+    val accounts by Store.accounts.collectAsState()
     val cat = cats.firstOrNull { it.id == categoryId }
     val accMap = accounts.associateBy { it.id }
 

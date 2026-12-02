@@ -44,10 +44,10 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, onDone: () -> Unit
     val base = prefs.baseCurrency
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val accounts by remember { dao.accounts() }.collectAsState(emptyList())
-    val ops by remember { dao.allOperations() }.collectAsState(emptyList())
-    val transfers by remember { dao.transfers() }.collectAsState(emptyList())
-    val bal = balances(accounts, ops, transfers)
+    val accounts by Store.accounts.collectAsState()
+    val ops by Store.ops.collectAsState()
+    val transfers by Store.transfers.collectAsState()
+    val bal by Store.balances.collectAsState()
 
     var editing by remember { mutableStateOf<TransferEntity?>(null) }
     var feeOp by remember { mutableStateOf<OperationEntity?>(null) }

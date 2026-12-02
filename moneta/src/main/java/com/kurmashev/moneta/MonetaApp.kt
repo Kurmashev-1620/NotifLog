@@ -14,6 +14,7 @@ class MonetaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.kurmashev.moneta.data.Store.warmUp()
         // Любое изменение счетов, категорий, операций или переводов → синхронизация через 3 секунды
         db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(
             arrayOf("operations", "accounts", "categories", "transfers")

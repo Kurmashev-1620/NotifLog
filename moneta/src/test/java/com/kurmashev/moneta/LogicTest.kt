@@ -88,3 +88,23 @@ class CalcTest {
         org.junit.Assert.assertEquals(1200.0, com.kurmashev.moneta.data.evalExpr("1000+250-50")!!, 0.0)
     }
 }
+
+class TripTablesTest {
+    @org.junit.Test fun buildsListAndBlocks() {
+        val d = com.kurmashev.moneta.data.CategoryEntity(id = "home", name = "Жильё", type = "EXPENSE", icon = "hotel", color = 0)
+        val bike = com.kurmashev.moneta.data.CategoryEntity(id = "bike", name = "Аренда байка", type = "EXPENSE", icon = "bike", color = 0, parentId = null)
+        val t = com.kurmashev.moneta.data.TripEntity(id = "t1", name = "Таиланд", country = "Таиланд", currency = "THB",
+            start = 1_800_000_000_000L, end = 1_800_000_000_000L + 9 * 86_400_000L)
+        fun op(cat: String, v: Double) = com.kurmashev.moneta.data.OperationEntity(type = "EXPENSE", amount = v, currency = "KZT",
+            amountBase = v, accountId = "a", categoryId = cat, date = t.start + 1000, tripId = "t1")
+        val s = com.kurmashev.moneta.google.TripTables.build(listOf(t), listOf(op("home", 60000.0), op("bike", 40000.0), op("home", 0.0).copy(tripId = null)),
+            listOf(d, bike), emptyList(), "KZT", java.util.TimeZone.getTimeZone("UTC"))
+        org.junit.Assert.assertEquals("t1", s.rows[1][0])
+        org.junit.Assert.assertEquals(100000.0, s.rows[1][7])
+        val total = s.rows[s.totalRows.single()]
+        org.junit.Assert.assertEquals("ИТОГО", total[1])
+        org.junit.Assert.assertEquals(100000.0, total[2])
+        // первая строка блока после заголовка — самая крупная категория
+        org.junit.Assert.assertEquals("Жильё", s.rows[s.headRows[1] + 1][1])
+    }
+}

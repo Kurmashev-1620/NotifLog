@@ -132,6 +132,39 @@ object SheetFormat {
         width(5, 1, 2, 130), width(5, 2, 3, 180), width(5, 7, 8, 260), width(5, 8, 9, 400)
     ))
 
+    /** Лист «Путешествия» (id 6) */
+    fun tripsSheet(): JSONArray = JSONArray(listOf(
+        JSONObject().put("addSheet", JSONObject().put("properties", JSONObject().put("sheetId", 6).put("title", SheetRows.TRIPS)
+            .put("gridProperties", JSONObject().put("columnCount", 10).put("frozenRowCount", 0)))),
+        hideId(6),
+        numFmt(range(6, 1, 60, 4, 6), "DATE", "dd.mm.yyyy"),
+        width(6, 1, 2, 230), width(6, 2, 10, 120)
+    ))
+
+    /** Выделение заголовков таблиц поездок — при каждой записи (их место меняется) */
+    fun tripsFormat(t: TripSheet): JSONArray {
+        val r = ArrayList<JSONObject>()
+        r += JSONObject().put("repeatCell", JSONObject().put("range", range(6, 0, 2000, 0, 10))
+            .put("cell", JSONObject().put("userEnteredFormat", JSONObject()))
+            .put("fields", "userEnteredFormat(backgroundColor,textFormat)"))
+        t.headRows.forEach { r += header(6, it, 1, 10) }
+        t.titleRows.forEach { row ->
+            r += JSONObject().put("repeatCell", JSONObject().put("range", range(6, row, row + 1, 1, 2))
+                .put("cell", JSONObject().put("userEnteredFormat", JSONObject().put("textFormat",
+                    JSONObject().put("bold", true).put("fontSize", 14).put("foregroundColor", rgb(0x2C4A3F)))))
+                .put("fields", "userEnteredFormat.textFormat"))
+        }
+        t.totalRows.forEach { row ->
+            r += JSONObject().put("repeatCell", JSONObject().put("range", range(6, row, row + 1, 1, 6))
+                .put("cell", JSONObject().put("userEnteredFormat", JSONObject()
+                    .put("backgroundColor", rgb(0xF2E6C4)).put("textFormat", JSONObject().put("bold", true))))
+                .put("fields", "userEnteredFormat(backgroundColor,textFormat)"))
+        }
+        // числа с разделителем тысяч
+        r += numFmt(range(6, 1, 2000, 7, 10), "NUMBER", "#,##0")
+        return JSONArray(r)
+    }
+
     /** Значения листа «Дашборд»: диапазон → строки */
     fun dashboardValues(d: DashData, base: String, now: Long, tz: TimeZone): List<Pair<String, List<List<Any>>>> {
         val dash = "'${SheetRows.DASH}'"

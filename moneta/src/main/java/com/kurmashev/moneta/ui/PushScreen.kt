@@ -55,8 +55,8 @@ fun PushScreen(onBack: () -> Unit) {
 
     val inbox by remember { dao.pushInbox() }.collectAsState(emptyList())
     val rules by remember { dao.sourceRules() }.collectAsState(emptyList())
-    val accounts by remember { dao.accounts() }.collectAsState(emptyList())
-    val cats by remember { dao.categories() }.collectAsState(emptyList())
+    val accounts by Store.accounts.collectAsState()
+    val cats by Store.categories.collectAsState()
     var editRule by remember { mutableStateOf<SourceRuleEntity?>(null) }
 
     Column(Modifier.fillMaxSize()) {

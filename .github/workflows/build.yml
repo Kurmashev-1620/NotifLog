@@ -21,7 +21,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Tests + build APKs
-        run: chmod +x gradlew && ./gradlew :finapp:testDebugUnitTest :moneta:testDebugUnitTest assembleDebug
+        run: chmod +x gradlew && ./gradlew :finapp:testDebugUnitTest :moneta:testDebugUnitTest :app:assembleDebug :finapp:assembleDebug :moneta:assembleRelease
 
       - uses: actions/upload-artifact@v4
         with:
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Moneta-apk
-          path: moneta/build/outputs/apk/debug/moneta-debug.apk
+          path: moneta/build/outputs/apk/release/moneta-release.apk
 
       # Готовый .apk в «Releases» — приложение само находит его и обновляется
       - name: Publish Moneta release
@@ -46,7 +46,7 @@ jobs:
         run: |
           VC=$((GITHUB_RUN_NUMBER + 100))
           VN=$(grep -oP 'versionName = "\K[^"]+' moneta/build.gradle.kts)
-          cp moneta/build/outputs/apk/debug/moneta-debug.apk moneta.apk
+          cp moneta/build/outputs/apk/release/moneta-release.apk moneta.apk
           git log -1 --pretty=%B | grep -v -e '^Co-Authored-By' -e '^Claude-Session' > notes.txt
           gh release create "moneta-$VC" moneta.apk --title "Moneta $VN (сборка $VC)" --notes-file notes.txt --latest
           # храним только 5 последних сборок

@@ -66,7 +66,7 @@ fun ScanScreen() {
     var state by remember { mutableStateOf<ScanState>(ScanState.Idle) }
     var key by remember { mutableStateOf(prefs.geminiKey) }
     var settings by remember { mutableStateOf(false) }
-    val cats by remember { dao.categories() }.collectAsState(emptyList())
+    val cats by Store.categories.collectAsState()
     val receipts by remember { dao.receipts() }.collectAsState(emptyList())
 
     fun runAi(jpeg: ByteArray) {
@@ -273,7 +273,7 @@ private fun ReviewReceipt(
     val prefs = MonetaApp.instance.prefs
     val base = prefs.baseCurrency
     val scope = rememberCoroutineScope()
-    val accounts by remember { dao.accounts() }.collectAsState(emptyList())
+    val accounts by Store.accounts.collectAsState()
     val expenseCats = cats.filter { it.type == OpType.EXPENSE && it.parentId == null }
 
     var store by remember { mutableStateOf(data.store) }

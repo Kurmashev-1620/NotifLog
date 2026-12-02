@@ -43,19 +43,19 @@ data class CatSlice(val category: CategoryEntity, val sum: Double, val share: Do
 fun rememberTotal(): Pair<Double, List<String>> {
     val dao = MonetaApp.dao
     val base = MonetaApp.instance.prefs.baseCurrency
-    val accounts by remember { dao.accounts() }.collectAsState(emptyList())
-    val ops by remember { dao.allOperations() }.collectAsState(emptyList())
-    val transfers by remember { dao.transfers() }.collectAsState(emptyList())
-    val rates by remember { dao.latestRates() }.collectAsState(emptyList())
-    val bal = balances(accounts, ops, transfers)
-    var total = 0.0
-    val missing = ArrayList<String>()
-    accounts.filter { !it.hidden }.forEach { a ->
-        val b = bal[a.id] ?: 0.0
-        val v = Rates.convertLatest(rates, b, a.currency, base)
-        if (v != null) total += v else if (b != 0.0) missing.add(a.currency)
+    val accounts by Store.accounts.collectAsState()
+    val rates by Store.rates.collectAsState()
+    val bal by Store.balances.collectAsState()
+    return remember(accounts, rates, bal, base) {
+        var total = 0.0
+        val missing = ArrayList<String>()
+        accounts.filter { !it.hidden }.forEach { a ->
+            val b = bal[a.id] ?: 0.0
+            val v = Rates.convertLatest(rates, b, a.currency, base)
+            if (v != null) total += v else if (b != 0.0) missing.add(a.currency)
+        }
+        total to missing.distinct()
     }
-    return total to missing.distinct()
 }
 
 @Composable
@@ -69,8 +69,9 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
     var curFilter by rememberSaveable { mutableStateOf<String?>(null) }
     val r = remember(ptype, offset) { range(ptype, offset) }
 
-    val periodOps by remember(r) { dao.operations(r.from, r.to) }.collectAsState(emptyList())
-    val cats by remember { dao.categories() }.collectAsState(emptyList())
+    val allOpsInMem by Store.ops.collectAsState()
+    val periodOps = remember(allOpsInMem, r) { allOpsInMem.filter { it.date >= r.from && it.date < r.to } }
+    val cats by Store.categories.collectAsState()
     val (total, missing) = rememberTotal()
     val inbox by remember { dao.pushInbox() }.collectAsState(emptyList())
 
@@ -94,7 +95,7 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
     val activeTrip = MonetaApp.instance.prefs.activeTripId
     val tripOps by remember(activeTrip) { if (activeTrip.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList<OperationEntity>()) else dao.tripOps(activeTrip) }
         .collectAsState(emptyList())
-    val trips by remember { dao.trips() }.collectAsState(emptyList())
+    val trips by Store.trips.collectAsState()
     val trip = trips.firstOrNull { it.id == activeTrip && it.end == null }
     val slices = byCat.mapNotNull { (id, s) ->
         cats.firstOrNull { it.id == id }?.let { CatSlice(it, s, if (periodSum > 0) s / periodSum else 0.0) }

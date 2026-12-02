@@ -38,16 +38,18 @@ fun ScreenTitle(text: String) {
 @Composable
 fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}) {
     val dao = MonetaApp.dao
-    val ops by remember { dao.allOperations() }.collectAsState(emptyList())
-    val cats by remember { dao.categories() }.collectAsState(emptyList())
-    val accounts by remember { dao.accounts() }.collectAsState(emptyList())
+    val ops by Store.ops.collectAsState()
+    val cats by Store.categories.collectAsState()
+    val accounts by Store.accounts.collectAsState()
     val catMap = cats.associateBy { it.id }
     val accMap = accounts.associateBy { it.id }
-    val transfers by remember { dao.transfers() }.collectAsState(emptyList())
+    val transfers by Store.transfers.collectAsState()
     // Переводы идут в общей ленте нейтральной строкой; в итоги дня не входят
-    val days = (ops.map { startOfDay(it.date) to (it as Any) } + transfers.map { startOfDay(it.date) to (it as Any) })
-        .groupBy({ it.first }, { it.second }).toSortedMap(compareByDescending { it })
-        .mapValues { (_, v) -> v.sortedByDescending { if (it is OperationEntity) it.date else (it as TransferEntity).date } }
+    val days = remember(ops, transfers) {
+        (ops.map { startOfDay(it.date) to (it as Any) } + transfers.map { startOfDay(it.date) to (it as Any) })
+            .groupBy({ it.first }, { it.second }).toSortedMap(compareByDescending { it })
+            .mapValues { (_, v) -> v.sortedByDescending { if (it is OperationEntity) it.date else (it as TransferEntity).date } }
+    }
 
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("Операции")
@@ -85,10 +87,10 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
 fun AccountsScreen(onTransfer: () -> Unit = {}) {
     val dao = MonetaApp.dao
     val base = MonetaApp.instance.prefs.baseCurrency
-    val accounts by remember { dao.accounts() }.collectAsState(emptyList())
-    val ops by remember { dao.allOperations() }.collectAsState(emptyList())
-    val transfers by remember { dao.transfers() }.collectAsState(emptyList())
-    val bal = balances(accounts, ops, transfers)
+    val accounts by Store.accounts.collectAsState()
+    val ops by Store.ops.collectAsState()
+    val transfers by Store.transfers.collectAsState()
+    val bal by Store.balances.collectAsState()
     val total = rememberTotal()
     var dialog by remember { mutableStateOf<AccountEntity?>(null) }
     var newAcc by remember { mutableStateOf(false) }
