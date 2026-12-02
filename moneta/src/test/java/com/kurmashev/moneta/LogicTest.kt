@@ -108,3 +108,23 @@ class TripTablesTest {
         org.junit.Assert.assertEquals("Жильё", s.rows[s.headRows[1] + 1][1])
     }
 }
+
+class BudgetTest {
+    @org.junit.Test fun monthAndTripBudgets() {
+        val now = java.util.Calendar.getInstance()
+        val food = com.kurmashev.moneta.data.CategoryEntity(id = "food", name = "Еда", type = "EXPENSE", icon = "cart", color = 0)
+        val cafe = com.kurmashev.moneta.data.CategoryEntity(id = "cafe", name = "Кафе", type = "EXPENSE", icon = "cafe", color = 0, parentId = "food")
+        fun op(cat: String, v: Double, cur: String = "KZT", trip: String? = null) = com.kurmashev.moneta.data.OperationEntity(
+            type = "EXPENSE", amount = if (cur == "THB") v / 15 else v, currency = cur, amountBase = v, accountId = "a",
+            categoryId = cat, date = now.timeInMillis, tripId = trip)
+        val ops = listOf(op("food", 1000.0), op("cafe", 500.0), op("other", 200.0), op("cafe", 1500.0, "THB", "t"))
+        val cats = listOf(food, cafe)
+        val b = com.kurmashev.moneta.data.BudgetEntity(categoryId = "food", amount = 4000.0, currency = "KZT")
+        org.junit.Assert.assertEquals(3000.0, com.kurmashev.moneta.data.Budgets.spent(b, ops, cats, emptyList(), "KZT", now), 0.01)
+        val all = com.kurmashev.moneta.data.BudgetEntity(amount = 5000.0, currency = "KZT")
+        org.junit.Assert.assertEquals(3200.0, com.kurmashev.moneta.data.Budgets.spent(all, ops, cats, emptyList(), "KZT", now), 0.01)
+        // бюджет поездки в батах: трата в батах берётся как есть
+        val trip = com.kurmashev.moneta.data.BudgetEntity(tripId = "t", amount = 300.0, currency = "THB")
+        org.junit.Assert.assertEquals(100.0, com.kurmashev.moneta.data.Budgets.spent(trip, ops, cats, emptyList(), "KZT", now), 0.01)
+    }
+}

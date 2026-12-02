@@ -118,6 +118,11 @@ private fun TripDetail(
     val accounts by Store.accounts.collectAsState()
     var confirmEnd by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var budgetEdit by remember { mutableStateOf(false) }
+    val budgets by Store.budgets.collectAsState()
+    val rates by Store.rates.collectAsState()
+    val tb = budgets.firstOrNull { it.tripId == t.id && it.categoryId == null }
+    val tbSpent = tb?.let { Budgets.spent(it, ops, cats, rates, base) }
     val exp = ops.filter { it.type == OpType.EXPENSE }
     val total = exp.sumOf { it.amountBase }
     val local = exp.filter { it.currency == t.currency }.sumOf { it.amount }
@@ -155,6 +160,24 @@ private fun TripDetail(
                     Text("Завершить поездку", color = C.Text)
                 }
             }
+            item {
+                Column(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(16.dp)).background(C.Card)
+                    .clickable { budgetEdit = true }.padding(14.dp)) {
+                    if (tb == null) Text("+ Бюджет поездки (в ${symbol(t.currency)})", color = C.Mint)
+                    else {
+                        Row {
+                            Text("Бюджет поездки", color = C.Text, modifier = Modifier.weight(1f))
+                            Text("${money(tbSpent!!, tb.currency)} из ${moneyShort(tb.amount, tb.currency)}", color = C.Text, fontSize = 14.sp)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        BudgetBar(tbSpent!! / tb.amount)
+                        Spacer(Modifier.height(4.dp))
+                        val left = tb.amount - tbSpent
+                        Text(if (left >= 0) "осталось ${money(left, tb.currency)}" else "превышен на ${money(-left, tb.currency)}",
+                            color = if (left >= 0) C.Dim else C.Expense, fontSize = 12.sp)
+                    }
+                }
+            }
             if (byCat.isNotEmpty()) item { Text("По категориям", color = C.Dim, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) }
             items(byCat, key = { "c" + it.key }) { (id, s) ->
                 val c = catMap[id]
@@ -178,6 +201,8 @@ private fun TripDetail(
         }
     }
 
+    if (budgetEdit) BudgetDialog("Бюджет: ${t.name}", tb, t.currency, ops.filter { it.type == OpType.EXPENSE && it.currency == t.currency }.sumOf { it.amount },
+        onClose = { budgetEdit = false }) { v -> BudgetEntity(tripId = t.id, amount = v, currency = t.currency) }
     if (confirmEnd) AlertDialog(
         onDismissRequest = { confirmEnd = false }, containerColor = C.Card,
         title = { Text("Завершить «${t.name}»?", color = C.Text) },

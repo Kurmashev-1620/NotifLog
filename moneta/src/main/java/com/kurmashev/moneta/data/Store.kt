@@ -23,6 +23,7 @@ object Store {
     val categories: StateFlow<List<CategoryEntity>> by lazy { dao.categories().stateIn(scope, SharingStarted.Eagerly, emptyList()) }
     val transfers: StateFlow<List<TransferEntity>> by lazy { dao.transfers().stateIn(scope, SharingStarted.Eagerly, emptyList()) }
     val rates: StateFlow<List<RateEntity>> by lazy { dao.latestRates().stateIn(scope, SharingStarted.Eagerly, emptyList()) }
+    val budgets: StateFlow<List<BudgetEntity>> by lazy { dao.budgets().stateIn(scope, SharingStarted.Eagerly, emptyList()) }
     val trips: StateFlow<List<TripEntity>> by lazy { dao.trips().stateIn(scope, SharingStarted.Eagerly, emptyList()) }
 
     /** Баланс каждого счёта в его валюте */
@@ -31,5 +32,9 @@ object Store {
     }
 
     /** Прогрев при запуске приложения — к первому экрану данные уже в памяти */
-    fun warmUp() { ops; accounts; categories; transfers; rates; trips; balances }
+    fun warmUp() {
+        ops; accounts; categories; transfers; rates; trips; balances; budgets
+        BudgetWatcher.start(scope)
+        com.kurmashev.moneta.widget.MonetaWidget.watch(scope)
+    }
 }

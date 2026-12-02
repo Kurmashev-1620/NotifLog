@@ -176,6 +176,23 @@ interface MonetaDao {
 
     @Query("UPDATE operations SET tripId = NULL, updatedAt = :now WHERE tripId = :tripId")
     suspend fun detachTrip(tripId: String, now: Long = System.currentTimeMillis())
+
+    // ---- Бюджеты ----
+    @Query("SELECT * FROM budgets WHERE deleted = 0")
+    fun budgets(): Flow<List<BudgetEntity>>
+
+    @Upsert
+    suspend fun upsertBudget(b: BudgetEntity)
+}
+
+/** v5 → v6: бюджеты */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `budgets` (`id` TEXT NOT NULL, `categoryId` TEXT, `tripId` TEXT, `amount` REAL NOT NULL, " +
+                "`currency` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+        )
+    }
 }
 
 /** v4 → v5: путешествия */
@@ -239,8 +256,8 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 
 @Database(
     entities = [AccountEntity::class, CategoryEntity::class, OperationEntity::class, TransferEntity::class, RateEntity::class,
-        PushItemEntity::class, SourceRuleEntity::class, MerchantRuleEntity::class, ReceiptEntity::class, TripEntity::class],
-    version = 5,
+        PushItemEntity::class, SourceRuleEntity::class, MerchantRuleEntity::class, ReceiptEntity::class, TripEntity::class, BudgetEntity::class],
+    version = 6,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -249,7 +266,7 @@ abstract class AppDb : RoomDatabase() {
     companion object {
         fun build(ctx: Context): AppDb =
             Room.databaseBuilder(ctx, AppDb::class.java, "moneta.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

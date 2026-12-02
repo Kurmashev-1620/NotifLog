@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="14dp" android:background="@drawable/widget_bg">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Сегодня" android:textColor="#FF97A29D" android:textSize="12sp" />
+            <TextView android:id="@+id/w_today" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="0" android:textColor="#FFEDEFE9" android:textSize="22sp" android:textStyle="bold" android:maxLines="1" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:orientation="vertical" android:gravity="end">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="За месяц" android:textColor="#FF97A29D" android:textSize="12sp" />
+            <TextView android:id="@+id/w_month" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="0" android:textColor="#FFEDEFE9" android:textSize="16sp" android:maxLines="1" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView android:id="@+id/w_budget" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:textColor="#FF97A29D" android:textSize="12sp" android:maxLines="1"
+        android:visibility="gone" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:orientation="horizontal">
+        <TextView android:id="@+id/w_expense" android:layout_width="0dp" android:layout_weight="1.4" android:layout_height="40dp"
+            android:background="@drawable/widget_btn_main" android:gravity="center" android:text="− Расход"
+            android:textColor="#FF1B1B1B" android:textSize="14sp" android:textStyle="bold" />
+        <TextView android:id="@+id/w_income" android:layout_width="0dp" android:layout_weight="1" android:layout_height="40dp"
+            android:layout_marginStart="6dp" android:background="@drawable/widget_btn" android:gravity="center"
+            android:text="+ Доход" android:textColor="#FF6FD39B" android:textSize="14sp" />
+        <TextView android:id="@+id/w_scan" android:layout_width="0dp" android:layout_weight="0.8" android:layout_height="40dp"
+            android:layout_marginStart="6dp" android:background="@drawable/widget_btn" android:gravity="center"
+            android:text="Чек" android:textColor="#FFEDEFE9" android:textSize="14sp" />
+    </LinearLayout>
+</LinearLayout>

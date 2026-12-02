@@ -169,3 +169,20 @@ data class TripEntity(
     val updatedAt: Long = System.currentTimeMillis(),
     val deleted: Boolean = false
 )
+
+// ======================= Бюджеты =======================
+
+/**
+ * Лимит трат. tripId = null — на месяц (categoryId = null — на все расходы месяца);
+ * tripId задан — на всю поездку, в валюте поездки.
+ */
+@Entity(tableName = "budgets")
+data class BudgetEntity(
+    @PrimaryKey val id: String = newId(),
+    val categoryId: String? = null,
+    val tripId: String? = null,
+    val amount: Double,
+    val currency: String,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deleted: Boolean = false
+)

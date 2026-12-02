@@ -92,6 +92,11 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
             .sortedWith(compareBy<Pair<String?, Double>> { it.first == null }.thenByDescending { it.second })
     }
     val expanded = remember { mutableStateListOf<String>() }
+    // Бюджеты показываем для текущего месяца без фильтра валюты
+    val allBudgets by Store.budgets.collectAsState()
+    val mb = if (expense && ptype == PeriodType.MONTH && offset == 0 && filter == null) allBudgets.filter { it.tripId == null } else emptyList()
+    val totalBudget = mb.firstOrNull { it.categoryId == null }
+    val catBudget = mb.filter { it.categoryId != null }.associateBy { it.categoryId!! }
     val activeTrip = MonetaApp.instance.prefs.activeTripId
     val tripOps by remember(activeTrip) { if (activeTrip.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList<OperationEntity>()) else dao.tripOps(activeTrip) }
         .collectAsState(emptyList())
@@ -145,6 +150,18 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                         if (slices.isEmpty()) Text("нет операций", color = C.Dim, fontSize = 12.sp)
                         else if (filter != null) Text("только ${symbol(filter)}", color = C.Dim, fontSize = 12.sp)
                     }
+                    if (totalBudget != null) {
+                        val ratio = periodSum / totalBudget.amount
+                        Column(Modifier.padding(horizontal = 18.dp).padding(top = 12.dp)) {
+                            BudgetBar(ratio)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                (if (ratio <= 1) "бюджет ${moneyShort(totalBudget.amount, base)} · осталось ${money(totalBudget.amount - periodSum, base)}"
+                                else "бюджет ${moneyShort(totalBudget.amount, base)} превышен на ${money(periodSum - totalBudget.amount, base)}"),
+                                color = if (ratio > 1) C.Expense else C.Dim, fontSize = 12.sp
+                            )
+                        }
+                    }
                 }
             }
             if (trip != null) item {
@@ -181,7 +198,7 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                 val parts = subBreak[s.category.id].orEmpty()
                 val canExpand = parts.any { it.first != null }
                 val open = s.category.id in expanded
-                CategoryRow(s, shownCur, Modifier.offset(y = (-24).dp), canExpand, open,
+                CategoryRow(s, shownCur, Modifier.offset(y = (-24).dp), canExpand, open, catBudget[s.category.id]?.amount,
                     onToggle = { if (open) expanded.remove(s.category.id) else expanded.add(s.category.id) },
                     subs = if (open) parts.map { (cid, sum) -> (cid?.let { id -> cats.firstOrNull { it.id == id }?.name } ?: "Без подкатегории") to sum } else emptyList()
                 ) {
@@ -303,7 +320,7 @@ fun StackedBar(slices: List<CatSlice>, modifier: Modifier = Modifier) {
 
 @Composable
 private fun CategoryRow(
-    s: CatSlice, cur: String, modifier: Modifier, canExpand: Boolean, open: Boolean, onToggle: () -> Unit,
+    s: CatSlice, cur: String, modifier: Modifier, canExpand: Boolean, open: Boolean, budget: Double?, onToggle: () -> Unit,
     subs: List<Pair<String, Double>>, onClick: () -> Unit
 ) {
     Column(modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.Card)) {
@@ -314,7 +331,10 @@ private fun CategoryRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${Math.round(s.share * 100)}%", color = C.Dim, fontSize = 15.sp)
             Spacer(Modifier.width(10.dp))
-            Text(money(s.sum, cur), color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Column(horizontalAlignment = Alignment.End) {
+                Text(money(s.sum, cur), color = if (budget != null && s.sum > budget) C.Expense else C.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                if (budget != null) Text("из ${moneyShort(budget, cur)}", color = C.Dim, fontSize = 12.sp)
+            }
             if (canExpand) {
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.size(30.dp).clip(CircleShape).background(C.Header).clickable(onClick = onToggle), contentAlignment = Alignment.Center) {
@@ -322,6 +342,7 @@ private fun CategoryRow(
                 }
             } else Spacer(Modifier.width(36.dp))
         }
+        if (budget != null) BudgetBar(s.sum / budget, Modifier.padding(start = 68.dp, end = 14.dp, bottom = 10.dp), height = 4)
         if (subs.isNotEmpty()) Column(Modifier.fillMaxWidth().background(C.CardHi).padding(vertical = 4.dp)) {
             subs.forEach { (name, sum) ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

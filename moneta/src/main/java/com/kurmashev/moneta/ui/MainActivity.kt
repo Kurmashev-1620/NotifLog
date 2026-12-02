@@ -43,6 +43,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** Куда перейти по нажатию на виджет или уведомление (add/EXPENSE, scan, budgets…) */
+        val pendingRoute = mutableStateOf<String?>(null)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("route")?.let { pendingRoute.value = it }
+    }
+
     // Синхронизация с Google при открытии и при сворачивании приложения
     override fun onStart() {
         super.onStart()
@@ -80,6 +90,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        intent?.getStringExtra("route")?.let { pendingRoute.value = it }
         watchSheet()
         setContent {
             MonetaTheme {
@@ -122,6 +133,15 @@ fun AppRoot() {
     val appCtx = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { checkUpdate(appCtx, manual = false) }
     UpdateDialog()
+    // Переход с виджета или из уведомления
+    val pr = MainActivity.pendingRoute.value
+    LaunchedEffect(pr) {
+        if (pr != null) {
+            MainActivity.pendingRoute.value = null
+            if (pr == "home") nav.popBackStack("home", false)
+            else nav.navigate(pr) { launchSingleTop = true }
+        }
+    }
 
     Scaffold(
         containerColor = C.Bg,
@@ -204,7 +224,9 @@ fun AppRoot() {
             composable("more") {
                 MoreScreen(onImport = { nav.navigate("import") }, onGoogle = { nav.navigate("google") }, onPush = { nav.navigate("push") },
                     onCategories = { nav.navigate("categories/EXPENSE") }, onTrip = { nav.navigate("trip") },
-                    onAppearance = { nav.navigate("appearance") })
+                    onAppearance = { nav.navigate("appearance") }, onBudgets = { nav.navigate("budgets") })
+            }
+            composable("budgets") { BudgetsScreen { nav.popBackStack() }
             }
             composable("appearance") { AppearanceScreen { nav.popBackStack() }
             }
