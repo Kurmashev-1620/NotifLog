@@ -1,0 +1,283 @@
+package com.kurmashev.moneta.ui
+
+import android.app.DatePickerDialog
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kurmashev.moneta.MonetaApp
+import com.kurmashev.moneta.data.*
+import kotlinx.coroutines.launch
+import java.util.Calendar
+
+/** Ключ, которым операция-комиссия привязана к своему переводу */
+fun feeKey(transferId: String) = "fee:$transferId"
+
+/**
+ * Перевод между своими счетами. В доходы и расходы не входит — только меняет балансы.
+ * Разные валюты: зачисленная сумма считается по курсу дня, её можно поправить.
+ * Комиссия (необязательно) — отдельный расход в категорию «Комиссии» с того же счёта.
+ */
+@Composable
+fun TransferScreen(editId: String?, onType: (String) -> Unit, onDone: () -> Unit) {
+    val dao = MonetaApp.dao
+    val prefs = MonetaApp.instance.prefs
+    val base = prefs.baseCurrency
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val accounts by remember { dao.accounts() }.collectAsState(emptyList())
+
+    var editing by remember { mutableStateOf<TransferEntity?>(null) }
+    var feeOp by remember { mutableStateOf<OperationEntity?>(null) }
+    var fromId by remember { mutableStateOf(prefs.lastAccountId) }
+    var toId by remember { mutableStateOf("") }
+    var expr by remember { mutableStateOf("") }
+    var toText by remember { mutableStateOf("") }
+    var toEdited by remember { mutableStateOf(false) }
+    var feeText by remember { mutableStateOf("") }
+    var showFee by remember { mutableStateOf(false) }
+    var comment by remember { mutableStateOf("") }
+    var date by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var rate by remember { mutableStateOf<Double?>(null) }
+    var menu by remember { mutableStateOf(0) } // 1 — «откуда», 2 — «куда»
+
+    LaunchedEffect(editId) {
+        if (editId != null) {
+            dao.transfersOnce().firstOrNull { it.id == editId }?.let { t ->
+                editing = t; fromId = t.fromAccountId; toId = t.toAccountId; date = t.date; comment = t.comment
+                expr = money(t.fromAmount).replace(" ", "")
+                toText = money(t.toAmount).replace(" ", ""); toEdited = true
+            }
+            dao.operationsOnce().firstOrNull { it.importKey == feeKey(editId) }?.let {
+                feeOp = it; feeText = money(it.amount).replace(" ", ""); showFee = true
+            }
+        }
+    }
+
+    val from = accounts.firstOrNull { it.id == fromId } ?: accounts.firstOrNull()
+    val to = accounts.firstOrNull { it.id == toId && it.id != from?.id }
+        ?: if (editId == null) accounts.firstOrNull { it.id != from?.id } else null
+    val fromCur = from?.currency ?: base
+    val toCur = to?.currency ?: fromCur
+    val cross = fromCur != toCur
+    val amount = evalExpr(expr)
+
+    // Курс дня между валютами счетов
+    LaunchedEffect(fromCur, toCur, date) {
+        rate = if (cross) Rates.rate(dao, date, fromCur, toCur) else 1.0
+    }
+    // Зачисленная сумма подставляется сама, пока её не поправили руками
+    LaunchedEffect(amount, rate, cross) {
+        if (cross && !toEdited) toText = if (amount != null && rate != null) money(amount * rate!!).replace(" ", "") else ""
+    }
+
+    fun save() {
+        val f = from ?: return
+        val t = to ?: run { Toast.makeText(ctx, "Нужен второй счёт — создайте его во вкладке «Счета»", Toast.LENGTH_LONG).show(); return }
+        if (amount == null || amount <= 0) { Toast.makeText(ctx, "Введите сумму", Toast.LENGTH_SHORT).show(); return }
+        val toAmount = if (cross) evalExpr(toText)?.takeIf { it > 0 }
+            ?: run { Toast.makeText(ctx, "Сколько зачислено на «${t.name}»?", Toast.LENGTH_SHORT).show(); return }
+        else amount
+        val fee = if (showFee) evalExpr(feeText)?.takeIf { it > 0 } ?: 0.0 else 0.0
+        scope.launch {
+            val tr = (editing ?: TransferEntity(fromAccountId = f.id, toAccountId = t.id, fromAmount = 0.0, toAmount = 0.0, date = date))
+                .copy(fromAccountId = f.id, toAccountId = t.id, fromAmount = amount, toAmount = toAmount, date = date,
+                    comment = comment.trim(), updatedAt = System.currentTimeMillis())
+            dao.upsertTransfer(tr)
+            val old = feeOp
+            if (fee > 0) {
+                val cat = feeCategory()
+                val r = if (fromCur == base) 1.0 else Rates.rate(dao, date, fromCur, base) ?: 1.0
+                dao.upsertOperation(
+                    (old ?: OperationEntity(type = OpType.EXPENSE, amount = 0.0, currency = fromCur, amountBase = 0.0,
+                        accountId = f.id, categoryId = cat.id, date = date, importKey = feeKey(tr.id)))
+                        .copy(amount = fee, currency = fromCur, amountBase = fee * r, rate = r, accountId = f.id,
+                            date = date, comment = "Комиссия за перевод → ${t.name}", updatedAt = System.currentTimeMillis())
+                )
+            } else if (old != null) dao.deleteOperation(old.id)
+            prefs.lastAccountId = f.id
+            onDone()
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(C.Bg).systemBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onDone) { Icon(Icons.Filled.Close, "Закрыть", tint = C.Text) }
+            Row(Modifier.clip(RoundedCornerShape(12.dp)).background(C.Card)) {
+                if (editing == null) {
+                    TypeChip("Расход", false) { onType(OpType.EXPENSE) }
+                    TypeChip("Доход", false) { onType(OpType.INCOME) }
+                }
+                TypeChip("Перевод", true) {}
+            }
+            Spacer(Modifier.weight(1f))
+            if (editing != null) IconButton({
+                scope.launch {
+                    dao.upsertTransfer(editing!!.copy(deleted = true, updatedAt = System.currentTimeMillis()))
+                    feeOp?.let { dao.deleteOperation(it.id) }
+                    onDone()
+                }
+            }) { Icon(Icons.Filled.DeleteOutline, "Удалить", tint = C.Expense) }
+        }
+
+        // ---- Откуда → Куда ----
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            AccountPick("Откуда", from, menu == 1, { menu = 1 }, { menu = 0 }, accounts.filter { it.id != to?.id }) {
+                fromId = it.id; toEdited = false
+            }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                IconButton({
+                    val a = from?.id; val b = to?.id
+                    if (a != null && b != null) { fromId = b; toId = a; toEdited = false }
+                }, Modifier.padding(vertical = 2.dp).clip(CircleShape).background(C.CardHi)) {
+                    Icon(Icons.Filled.SwapVert, "Поменять местами", tint = C.Gold)
+                }
+            }
+            AccountPick("Куда", to, menu == 2, { menu = 2 }, { menu = 0 }, accounts.filter { it.id != from?.id }) {
+                toId = it.id; toEdited = false
+            }
+            if (accounts.size < 2) Text("Для перевода нужно хотя бы два счёта", color = C.Dim, fontSize = 13.sp,
+                modifier = Modifier.padding(top = 8.dp))
+        }
+        Spacer(Modifier.weight(1f))
+
+        // ---- Суммы, комиссия, комментарий, дата ----
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.Card).padding(12.dp)) {
+            Text(
+                (if (expr.isEmpty()) "0" else expr) + " " + symbol(fromCur),
+                color = C.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End, maxLines = 1
+            )
+            if (cross) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Зачислится", color = C.Dim, fontSize = 14.sp)
+                    Spacer(Modifier.width(8.dp))
+                    BasicField(toText, { toText = it; toEdited = true }, "сумма", Modifier.weight(1f))
+                    Text(" ${symbol(toCur)}", color = C.Text, fontSize = 16.sp)
+                }
+                val a = amount; val b = evalExpr(toText)
+                val shown = if (a != null && b != null && a > 0) b / a else rate
+                Text(
+                    (if (shown != null) "1 ${symbol(fromCur)} = ${Rates.format(shown)} ${symbol(toCur)}" else "курс не найден — впишите сумму") +
+                        if (toEdited) "  · ваша сумма" else "  · по курсу дня",
+                    color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+                )
+            }
+            if (showFee) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Комиссия", color = C.Dim, fontSize = 14.sp)
+                Spacer(Modifier.width(8.dp))
+                BasicField(feeText, { feeText = it }, "0", Modifier.weight(1f))
+                Text(" ${symbol(fromCur)}", color = C.Text, fontSize = 16.sp)
+                IconButton({ showFee = false; feeText = "" }) { Icon(Icons.Filled.Close, "Без комиссии", tint = C.Dim) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicField(comment, { comment = it }, "Комментарий", Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                val cal = Calendar.getInstance().apply { timeInMillis = date }
+                AssistChip(
+                    onClick = {
+                        DatePickerDialog(ctx, { _, y, m, d ->
+                            date = Calendar.getInstance().apply { timeInMillis = date; set(y, m, d) }.timeInMillis
+                        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+                    },
+                    label = { Text(dayTitle(date).substringBefore(","), color = C.Text) },
+                    leadingIcon = { Icon(Icons.Filled.CalendarMonth, null, tint = C.Mint) }
+                )
+            }
+            if (!showFee) Text(
+                "+ комиссия", color = C.Dim, fontSize = 13.sp,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { showFee = true }.padding(horizontal = 6.dp, vertical = 6.dp)
+            )
+            Spacer(Modifier.height(4.dp))
+            Keypad(
+                onKey = { k ->
+                    expr = when (k) {
+                        "⌫" -> expr.dropLast(1)
+                        "+", "−" -> if (expr.isEmpty() || expr.last() in "+−") expr else expr + k
+                        "," -> if (expr.takeLastWhile { it !in "+−" }.contains(',')) expr else expr + if (expr.isEmpty() || expr.last() in "+−") "0," else ","
+                        else -> if (expr.length < 18) expr + k else expr
+                    }
+                },
+                onSave = { save() }
+            )
+        }
+    }
+}
+
+/** Категория «Комиссии» — создаём, если её ещё нет */
+private suspend fun feeCategory(): CategoryEntity {
+    val dao = MonetaApp.dao
+    val cats = dao.categoriesOnce()
+    cats.firstOrNull { it.type == OpType.EXPENSE && it.name.trim().lowercase() in listOf("комиссии", "комиссия", "комиссии банка") }
+        ?.let { return it }
+    val c = CategoryEntity(name = "Комиссии", type = OpType.EXPENSE, icon = "fee", color = 0xFF9AA5A0,
+        sort = (cats.maxOfOrNull { it.sort } ?: 0) + 1)
+    dao.upsertCategory(c)
+    return c
+}
+
+@Composable
+private fun AccountPick(
+    label: String, acc: AccountEntity?, open: Boolean, onOpen: () -> Unit, onClose: () -> Unit,
+    options: List<AccountEntity>, onPick: (AccountEntity) -> Unit
+) {
+    Box {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.Card).clickable(onClick = onOpen).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CatIcon(acc?.icon ?: "wallet", acc?.color ?: 0xFF2C4A3F, 40)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(label, color = C.Dim, fontSize = 12.sp)
+                Text(acc?.name ?: "Выберите счёт", color = C.Text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(acc?.currency?.let { symbol(it) } ?: "", color = C.Dim, fontSize = 16.sp)
+            Icon(Icons.Filled.ArrowDropDown, null, tint = C.Dim)
+        }
+        DropdownMenu(open, onClose) {
+            options.forEach { a ->
+                DropdownMenuItem(text = { Text("${a.name} · ${symbol(a.currency)}") }, onClick = { onPick(a); onClose() })
+            }
+        }
+    }
+}
+
+/** Строка перевода в ленте операций — нейтральная, без «+» и «−» */
+@Composable
+fun TransferRow(t: TransferEntity, accs: Map<String, AccountEntity>, onClick: () -> Unit) {
+    val f = accs[t.fromAccountId]; val to = accs[t.toAccountId]
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(16.dp))
+            .background(C.Card).clickable(onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CatIcon("transfer", 0xFF56635D, 40)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("${f?.name ?: "?"} → ${to?.name ?: "?"}", color = C.Text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOf("Перевод", t.comment).filter { it.isNotBlank() }.joinToString(" · "),
+                color = C.Dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            val fc = f?.currency ?: ""; val tc = to?.currency ?: fc
+            Text(money(t.fromAmount, fc), color = C.Dim, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            if (fc != tc) Text("→ ${money(t.toAmount, tc)}", color = C.Dim, fontSize = 12.sp)
+        }
+    }
+}

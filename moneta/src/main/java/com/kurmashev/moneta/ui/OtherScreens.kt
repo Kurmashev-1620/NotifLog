@@ -36,23 +36,28 @@ fun ScreenTitle(text: String) {
 // ======================= Операции (лента по дням) =======================
 
 @Composable
-fun OperationsScreen(onEdit: (String) -> Unit) {
+fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}) {
     val dao = MonetaApp.dao
     val ops by remember { dao.allOperations() }.collectAsState(emptyList())
     val cats by remember { dao.categories() }.collectAsState(emptyList())
     val accounts by remember { dao.accounts() }.collectAsState(emptyList())
     val catMap = cats.associateBy { it.id }
     val accMap = accounts.associateBy { it.id }
-    val days = ops.groupBy { startOfDay(it.date) }.toSortedMap(compareByDescending { it })
+    val transfers by remember { dao.transfers() }.collectAsState(emptyList())
+    // Переводы идут в общей ленте нейтральной строкой; в итоги дня не входят
+    val days = (ops.map { startOfDay(it.date) to (it as Any) } + transfers.map { startOfDay(it.date) to (it as Any) })
+        .groupBy({ it.first }, { it.second }).toSortedMap(compareByDescending { it })
+        .mapValues { (_, v) -> v.sortedByDescending { if (it is OperationEntity) it.date else (it as TransferEntity).date } }
 
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("Операции")
-        if (ops.isEmpty()) {
+        if (ops.isEmpty() && transfers.isEmpty()) {
             Empty("Операций пока нет", "Нажмите «+» на главной, чтобы добавить первую")
             return@Column
         }
         LazyColumn(contentPadding = PaddingValues(12.dp)) {
-            days.forEach { (day, list) ->
+            days.forEach { (day, all) ->
+                val list = all.filterIsInstance<OperationEntity>()
                 item(key = "d$day") {
                     val exp = list.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase }
                     val inc = list.filter { it.type == OpType.INCOME }.sumOf { it.amountBase }
@@ -63,9 +68,11 @@ fun OperationsScreen(onEdit: (String) -> Unit) {
                         if (exp > 0) Text("−${money(exp, base)}", color = C.Expense, fontSize = 13.sp)
                     }
                 }
-                items(list, key = { it.id }) { o ->
-                    val sub = listOfNotNull(accMap[o.accountId]?.name, o.comment.ifBlank { null }).joinToString(" · ")
-                    OpRow(o, catMap[o.categoryId], sub) { onEdit(o.id) }
+                items(all, key = { if (it is OperationEntity) it.id else "t" + (it as TransferEntity).id }) { x ->
+                    if (x is OperationEntity) {
+                        val sub = listOfNotNull(accMap[x.accountId]?.name, x.comment.ifBlank { null }).joinToString(" · ")
+                        OpRow(x, catMap[x.categoryId], sub) { onEdit(x.id) }
+                    } else if (x is TransferEntity) TransferRow(x, accMap) { onTransfer(x.id) }
                 }
             }
         }
@@ -75,7 +82,7 @@ fun OperationsScreen(onEdit: (String) -> Unit) {
 // ======================= Счета =======================
 
 @Composable
-fun AccountsScreen() {
+fun AccountsScreen(onTransfer: () -> Unit = {}) {
     val dao = MonetaApp.dao
     val base = MonetaApp.instance.prefs.baseCurrency
     val accounts by remember { dao.accounts() }.collectAsState(emptyList())
@@ -115,10 +122,19 @@ fun AccountsScreen() {
                 }
             }
         }
-        FloatingActionButton(
-            onClick = { newAcc = true }, containerColor = C.Gold, contentColor = Color(0xFF1B1B1B), shape = CircleShape,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).size(60.dp)
-        ) { Icon(Icons.Filled.Add, "Новый счёт") }
+        Row(
+            Modifier.align(Alignment.BottomEnd).padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (accounts.size >= 2) ExtendedFloatingActionButton(
+                onClick = onTransfer, containerColor = C.CardHi, contentColor = C.Text, shape = RoundedCornerShape(30.dp),
+                icon = { Icon(Icons.Filled.SwapHoriz, null, tint = C.Gold) }, text = { Text("Перевести") }
+            )
+            FloatingActionButton(
+                onClick = { newAcc = true }, containerColor = C.Gold, contentColor = Color(0xFF1B1B1B), shape = CircleShape,
+                modifier = Modifier.size(60.dp)
+            ) { Icon(Icons.Filled.Add, "Новый счёт") }
+        }
     }
 
     if (newAcc) AccountDialog(null, base) { newAcc = false }
@@ -220,7 +236,7 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit) {
                 onGoogle)
             MoreRow(Icons.Filled.NotificationsActive, "Уведомления банков",
                 if (hasPushAccess(ctx)) "включено — траты и доходы записываются сами" else "выключено — нажмите, чтобы включить", onPush)
-            MoreRow(Icons.Filled.Info, "О приложении", "Moneta 0.6.1") {}
+            MoreRow(Icons.Filled.Info, "О приложении", "Moneta 0.7") {}
         }
     }
     if (pick) AlertDialog(

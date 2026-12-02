@@ -180,14 +180,24 @@ fun AppRoot() {
             composable("import") { ImportScreen(onBack = { nav.popBackStack() }) }
             composable("google") { GoogleScreen(onBack = { nav.popBackStack() }) }
             composable("push") { PushScreen(onBack = { nav.popBackStack() }) }
-            composable("ops") { OperationsScreen(onEdit = { id -> nav.navigate("edit/$id") }) }
+            composable("ops") {
+                OperationsScreen(onEdit = { id -> nav.navigate("edit/$id") }, onTransfer = { id -> nav.navigate("transfer/$id") })
+            }
             composable("scan") { ScanScreen() }
-            composable("accounts") { AccountsScreen() }
+            composable("accounts") { AccountsScreen(onTransfer = { nav.navigate("transfer/new") }) }
             composable("more") {
                 MoreScreen(onImport = { nav.navigate("import") }, onGoogle = { nav.navigate("google") }, onPush = { nav.navigate("push") })
             }
             composable("add/{type}", arguments = listOf(navArgument("type") { type = NavType.StringType })) {
-                AddScreen(initialType = it.arguments?.getString("type") ?: "EXPENSE", editId = null, onDone = { nav.popBackStack() })
+                val t = it.arguments?.getString("type") ?: "EXPENSE"
+                if (t == "TRANSFER") TransferScreen(null, onType = { ty -> nav.navigate("add/$ty") { popUpTo("add/{type}") { inclusive = true } } }) { nav.popBackStack() }
+                else AddScreen(initialType = t, editId = null,
+                    onTransfer = { nav.navigate("transfer/new") { popUpTo("add/{type}") { inclusive = true } } },
+                    onDone = { nav.popBackStack() })
+            }
+            composable("transfer/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
+                val id = it.arguments?.getString("id")?.takeIf { x -> x != "new" }
+                TransferScreen(id, onType = { ty -> nav.navigate("add/$ty") { popUpTo("transfer/{id}") { inclusive = true } } }) { nav.popBackStack() }
             }
             composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
                 AddScreen(initialType = "EXPENSE", editId = it.arguments?.getString("id"), onDone = { nav.popBackStack() })

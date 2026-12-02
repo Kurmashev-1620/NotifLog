@@ -80,6 +80,8 @@ val ICONS: Map<String, ImageVector> = linkedMapOf(
     "card" to Icons.Filled.CreditCard,
     "invest" to Icons.Filled.Insights,
     "crypto" to Icons.Filled.Paid,
+    "transfer" to Icons.Filled.SwapHoriz,
+    "fee" to Icons.Filled.Percent,
     "other" to Icons.Filled.MoreHoriz
 )
 

@@ -33,7 +33,7 @@ import java.util.Calendar
 
 /** Добавление и редактирование операции: сетка категорий + калькулятор */
 @Composable
-fun AddScreen(initialType: String, editId: String?, onDone: () -> Unit) {
+fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {}, onDone: () -> Unit) {
     val dao = MonetaApp.dao
     val prefs = MonetaApp.instance.prefs
     val base = prefs.baseCurrency
@@ -117,6 +117,7 @@ fun AddScreen(initialType: String, editId: String?, onDone: () -> Unit) {
             Row(Modifier.clip(RoundedCornerShape(12.dp)).background(C.Card)) {
                 TypeChip("Расход", type == OpType.EXPENSE) { type = OpType.EXPENSE; categoryId = null }
                 TypeChip("Доход", type == OpType.INCOME) { type = OpType.INCOME; categoryId = null }
+                if (editId == null) TypeChip("Перевод", false, onTransfer)
             }
             Spacer(Modifier.weight(1f))
             if (editing != null) IconButton({
@@ -214,7 +215,7 @@ fun AddScreen(initialType: String, editId: String?, onDone: () -> Unit) {
 }
 
 @Composable
-private fun TypeChip(text: String, selected: Boolean, onClick: () -> Unit) {
+fun TypeChip(text: String, selected: Boolean, onClick: () -> Unit) {
     Text(
         text, color = if (selected) Color(0xFF1B1B1B) else C.Dim, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (selected) C.Gold else Color.Transparent)
@@ -236,7 +237,7 @@ fun BasicField(value: String, onChange: (String) -> Unit, hint: String, modifier
 }
 
 @Composable
-private fun Keypad(onKey: (String) -> Unit, onSave: () -> Unit) {
+fun Keypad(onKey: (String) -> Unit, onSave: () -> Unit) {
     val rows = listOf(
         listOf("7", "8", "9", "⌫"),
         listOf("4", "5", "6", "+"),
