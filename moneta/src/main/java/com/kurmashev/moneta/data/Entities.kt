@@ -73,7 +73,7 @@ data class OperationEntity(
     val deleted: Boolean = false,
     @ColumnInfo(defaultValue = "0")
     val rateManual: Boolean = false,  // курс введён вручную или взят из импорта — не перезаписывать
-    val importKey: String? = null     // ключ строки из импорта — чтобы не добавить её второй раз,
+    val importKey: String? = null,    // ключ строки из импорта — чтобы не добавить её второй раз
     val tripId: String? = null        // поездка (режим путешествия)
 )
 
