@@ -31,21 +31,41 @@ object Updater {
     fun currentName(ctx: Context): String =
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
 
-    /** Свежая сборка на GitHub, если она новее установленной; иначе null */
+    private const val LATEST = "https://github.com/Kurmashev-1620/NotifLog/releases/latest"
+    private const val DOWNLOAD = "https://github.com/Kurmashev-1620/NotifLog/releases/download"
+
+    /**
+     * Свежая сборка на GitHub, если она новее установленной; иначе null.
+     * Номер берём из переадресации страницы «latest» — у неё нет лимита запросов
+     * (у API GitHub лимит 60 запросов в час на IP, а у мобильных операторов один IP на тысячи людей).
+     * Ошибка сети — исключение, чтобы не писать «у вас последняя версия», когда проверить не удалось.
+     */
     suspend fun check(ctx: Context): Release? = withContext(Dispatchers.IO) {
-        val c = URL(API).openConnection() as HttpURLConnection
+        val c = URL(LATEST).openConnection() as HttpURLConnection
+        val tag: String
         try {
+            c.instanceFollowRedirects = false
             c.connectTimeout = 10_000; c.readTimeout = 15_000
-            c.setRequestProperty("Accept", "application/vnd.github+json")
-            if (c.responseCode != 200) return@withContext null
-            val o = JSONObject(c.inputStream.bufferedReader().readText())
-            val code = o.optString("tag_name").removePrefix("moneta-").toIntOrNull() ?: return@withContext null
-            val assets = o.optJSONArray("assets") ?: return@withContext null
-            val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
-                .firstOrNull { it.optString("name").endsWith(".apk") } ?: return@withContext null
-            val r = Release(code, o.optString("name"), o.optString("body").trim(), apk.getString("browser_download_url"), apk.optLong("size"))
-            if (r.code > currentCode(ctx)) r else null
+            val code = c.responseCode
+            val loc = c.getHeaderField("Location") ?: throw RuntimeException("GitHub ответил $code")
+            tag = loc.substringAfterLast("/tag/", "").substringBefore("?")
         } finally { c.disconnect() }
+        val num = tag.removePrefix("moneta-").toIntOrNull() ?: throw RuntimeException("Не понял номер сборки: $tag")
+        if (num <= currentCode(ctx)) return@withContext null
+        // Название и «что нового» — из API, если он доступен; без них тоже обновимся
+        var title = "Moneta, сборка $num"; var notes = ""; var size = 0L
+        try {
+            val a = URL("https://api.github.com/repos/Kurmashev-1620/NotifLog/releases/tags/$tag").openConnection() as HttpURLConnection
+            a.connectTimeout = 8_000; a.readTimeout = 10_000
+            a.setRequestProperty("Accept", "application/vnd.github+json")
+            if (a.responseCode == 200) {
+                val o = JSONObject(a.inputStream.bufferedReader().readText())
+                title = o.optString("name", title); notes = o.optString("body").trim()
+                size = o.optJSONArray("assets")?.optJSONObject(0)?.optLong("size") ?: 0L
+            }
+            a.disconnect()
+        } catch (_: Exception) {}
+        Release(num, title, notes, "$DOWNLOAD/$tag/moneta.apk", size)
     }
 
     /** Скачивает .apk в кэш, сообщая прогресс 0..1 */

@@ -21,9 +21,13 @@ object UpdateState {
 
 /** Проверка при запуске и по кнопке «Проверить обновления» */
 suspend fun checkUpdate(ctx: android.content.Context, manual: Boolean) {
-    val r = try { Updater.check(ctx) } catch (_: Exception) { null }
-    if (r != null) UpdateState.release = r
-    else if (manual) Toast.makeText(ctx, "У вас последняя версия", Toast.LENGTH_SHORT).show()
+    try {
+        val r = Updater.check(ctx)
+        if (r != null) UpdateState.release = r
+        else if (manual) Toast.makeText(ctx, "У вас последняя версия", Toast.LENGTH_SHORT).show()
+    } catch (e: Exception) {
+        if (manual) Toast.makeText(ctx, "Не удалось проверить: ${e.message ?: "нет связи"}", Toast.LENGTH_LONG).show()
+    }
 }
 
 @Composable
