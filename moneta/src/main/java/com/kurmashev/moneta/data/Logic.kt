@@ -148,28 +148,55 @@ fun balances(
 // ---------------- Калькулятор ----------------
 
 /** «1000+250-50» → 1200. Поддерживает + и −, запятую и точку. */
-fun evalExpr(expr: String): Double? {
-    if (expr.isBlank()) return null
-    var total = 0.0
-    var sign = 1.0
-    val num = StringBuilder()
-    fun flush(): Boolean {
-        if (num.isEmpty()) return true
-        val v = num.toString().replace(',', '.').toDoubleOrNull() ?: return false
-        total += sign * v
-        num.clear()
-        return true
-    }
-    for (ch in expr) {
-        when (ch) {
-            '+' -> { if (!flush()) return null; sign = 1.0 }
-            '-', '−' -> { if (!flush()) return null; sign = -1.0 }
-            ' ' -> {}
-            else -> num.append(ch)
+fun evalExpr(expr: String): Double? = calc(expr)?.let { Math.round(it * 100) / 100.0 }
+
+/** Есть ли в строке действия (тогда под суммой показываем «= результат») */
+fun isExpression(s: String) = s.trim().drop(1).any { it in "+-−*/×÷()" }
+
+/**
+ * Калькулятор: + − × ÷ и скобки, запятая или точка. «(1500+200)×3» → 5100.
+ * Незакрытые скобки закрываются сами, лишний знак в конце отбрасывается — удобно для «живого» ответа.
+ */
+fun calc(expr: String): Double? {
+    var s = expr.filterNot { it.isWhitespace() || it == '\u00A0' || it == '\u202F' }
+        .replace('×', '*').replace('÷', '/').replace('−', '-').replace(',', '.')
+    while (s.isNotEmpty() && s.last() in "+-*/(") s = s.dropLast(1)
+    if (s.isEmpty()) return null
+    s += ")".repeat(maxOf(0, s.count { it == '(' } - s.count { it == ')' }))
+    var i = 0
+    fun peek() = if (i < s.length) s[i] else '\u0000'
+    fun expression(): Double? {
+        fun factor(): Double? {
+            return when {
+                peek() == '-' -> { i++; factor()?.let { -it } }
+                peek() == '+' -> { i++; factor() }
+                peek() == '(' -> { i++; val v = expression(); if (peek() != ')') return null; i++; v }
+                else -> {
+                    val st = i
+                    while (peek().isDigit() || peek() == '.') i++
+                    s.substring(st, i).toDoubleOrNull()
+                }
+            }
         }
+        fun term(): Double? {
+            var v = factor() ?: return null
+            while (peek() == '*' || peek() == '/') {
+                val op = s[i++]
+                val r = factor() ?: return null
+                v = if (op == '*') v * r else { if (r == 0.0) return null; v / r }
+            }
+            return v
+        }
+        var v = term() ?: return null
+        while (peek() == '+' || peek() == '-') {
+            val op = s[i++]
+            val r = term() ?: return null
+            v = if (op == '+') v + r else v - r
+        }
+        return v
     }
-    if (!flush()) return null
-    return Math.round(total * 100) / 100.0
+    val v = expression() ?: return null
+    return if (i == s.length && !v.isNaN() && !v.isInfinite()) v else null
 }
 
 // ---------------- Подкатегории ----------------

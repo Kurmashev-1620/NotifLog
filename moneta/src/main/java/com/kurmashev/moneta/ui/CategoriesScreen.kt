@@ -4,6 +4,9 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -61,6 +64,25 @@ fun CategoriesScreen(initialType: String = OpType.EXPENSE, onBack: () -> Unit) {
             }
             Text("В окне добавления частые категории сами встают первыми",
                 color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            // Теги из старого приложения можно один раз превратить в подкатегории
+            val ctx = LocalContext.current
+            val scope = rememberCoroutineScope()
+            var tagged by remember { mutableIntStateOf(0) }
+            LaunchedEffect(usage) { tagged = TagsToSubs.pending(dao) }
+            if (tagged > 0) Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(C.CardHi).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("У $tagged операций из импорта есть теги. Сделать из тегов подкатегории?",
+                    color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                TextButton({
+                    scope.launch {
+                        val n = TagsToSubs.run(dao); tagged = 0
+                        Toast.makeText(ctx, "Готово: перенесено операций — $n", Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Сделать", color = C.Gold) }
+            }
             LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp)) {
                 roots.forEach { r ->
                     val kids = typeCats.filter { it.parentId == r.id }.sortedWith(compareBy<CategoryEntity> { it.sort }.thenBy { it.name })
@@ -106,9 +128,9 @@ private fun CatLine(c: CategoryEntity, count: Int, size: Int, modifier: Modifier
 }
 
 @Composable
-private fun CategoryDialog(
+fun CategoryDialog(
     cat: CategoryEntity?, type: String, presetParent: String?, cats: List<CategoryEntity>, counts: Map<String, Int>,
-    onClose: () -> Unit
+    onSaved: (CategoryEntity) -> Unit = {}, onClose: () -> Unit
 ) {
     val ctx = LocalContext.current
     val dao = MonetaApp.dao
@@ -119,6 +141,9 @@ private fun CategoryDialog(
     var parentId by remember { mutableStateOf(presetParent) }
     var parentMenu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    // Подкатегории можно задать сразу при создании категории
+    val newSubs = remember { mutableStateListOf<String>() }
+    var subText by remember { mutableStateOf("") }
 
     val hasKids = cat != null && cats.any { it.parentId == cat.id }
     val parents = cats.filter { it.type == type && it.parentId == null && it.id != cat?.id }
@@ -131,7 +156,7 @@ private fun CategoryDialog(
             Text(when { cat != null -> "Категория"; parent != null -> "Подкатегория"; else -> "Новая категория" }, color = C.Text)
         },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CatIcon(iconKey, color, 44)
                     Spacer(Modifier.width(10.dp))
@@ -149,6 +174,30 @@ private fun CategoryDialog(
                         parents.forEach { p ->
                             DropdownMenuItem(text = { Text("Внутри: ${p.name}") }, onClick = { parentId = p.id; parentMenu = false })
                         }
+                    }
+                }
+                // Подкатегории (только у категории верхнего уровня)
+                if (parentId == null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("Подкатегории", color = C.Dim, fontSize = 12.sp)
+                    val existing = if (cat == null) emptyList() else cats.filter { it.parentId == cat.id }.map { it.name }
+                    if (existing.isNotEmpty() || newSubs.isNotEmpty()) Row(
+                        Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        existing.forEach { Text(it, color = C.Text, fontSize = 13.sp,
+                            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(C.CardHi).padding(horizontal = 10.dp, vertical = 6.dp)) }
+                        newSubs.forEach { n -> Text("$n  ✕", color = Color(0xFF1B1B1B), fontSize = 13.sp,
+                            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(C.Mint).clickable { newSubs.remove(n) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)) }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        BasicField(subText, { subText = it }, "Например: Такси", Modifier.weight(1f))
+                        IconButton({
+                            val n = subText.trim()
+                            if (n.isNotEmpty() && newSubs.none { it.equals(n, true) } && existing.none { it.equals(n, true) }) newSubs.add(n)
+                            subText = ""
+                        }) { Icon(Icons.Filled.AddCircle, "Добавить подкатегорию", tint = C.Mint) }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -183,12 +232,18 @@ private fun CategoryDialog(
                     Toast.makeText(ctx, "Такая категория уже есть", Toast.LENGTH_SHORT).show(); return@TextButton
                 }
                 scope.launch {
-                    dao.upsertCategory(
-                        (cat ?: CategoryEntity(name = n, type = type, icon = iconKey, color = color,
-                            sort = (cats.maxOfOrNull { it.sort } ?: 0) + 1))
-                            .copy(name = n, icon = iconKey, color = color, parentId = if (hasKids) null else parentId,
-                                updatedAt = System.currentTimeMillis())
-                    )
+                    val saved = (cat ?: CategoryEntity(name = n, type = type, icon = iconKey, color = color,
+                        sort = (cats.maxOfOrNull { it.sort } ?: 0) + 1))
+                        .copy(name = n, icon = iconKey, color = color, parentId = if (hasKids) null else parentId,
+                            updatedAt = System.currentTimeMillis())
+                    dao.upsertCategory(saved)
+                    // недописанная подкатегория в поле — тоже сохраняем
+                    val pending = (newSubs + listOfNotNull(subText.trim().ifEmpty { null })).distinctBy { it.lowercase() }
+                    if (saved.parentId == null) pending.forEachIndexed { i, sn ->
+                        dao.upsertCategory(CategoryEntity(name = sn, type = type, icon = iconKey, color = color,
+                            parentId = saved.id, sort = i))
+                    }
+                    onSaved(saved)
                     onClose()
                 }
             }) { Text("Сохранить", color = C.Gold) }

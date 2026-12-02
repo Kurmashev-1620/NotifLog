@@ -69,3 +69,22 @@ class SubcategoryTest {
         org.junit.Assert.assertEquals("transport › taxi", com.kurmashev.moneta.data.fullName(cats[2], cats))
     }
 }
+
+class CalcTest {
+    private fun eq(e: Double, s: String) = org.junit.Assert.assertEquals(e, com.kurmashev.moneta.data.calc(s)!!, 1e-9)
+    @org.junit.Test fun basics() {
+        eq(1200.0, "1000+250−50")
+        eq(5100.0, "(1500+200)×3")
+        eq(5100.0, "(1500+200)*3")
+        eq(2.5, "5÷2")
+        eq(1234.5, "1 234,5")
+        eq(7.0, "1+2*3")
+        eq(9.0, "(1+2)*3")
+        eq(-4.0, "-(2+2)")
+        eq(30.0, "(10+5)×2+")     // лишний знак в конце
+        eq(15.0, "(10+5")         // незакрытая скобка
+        org.junit.Assert.assertNull(com.kurmashev.moneta.data.calc("5/0"))
+        org.junit.Assert.assertNull(com.kurmashev.moneta.data.calc("abc"))
+        org.junit.Assert.assertEquals(1200.0, com.kurmashev.moneta.data.evalExpr("1000+250-50")!!, 0.0)
+    }
+}

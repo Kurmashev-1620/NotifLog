@@ -5,14 +5,19 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items as rowItems
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items as listItems
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -20,20 +25,33 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.kurmashev.moneta.MonetaApp
 import com.kurmashev.moneta.data.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
-/** Добавление и редактирование операции: сетка категорий + калькулятор */
+/*
+ * Добавление и редактирование операции — одна прокручиваемая форма:
+ * сумма (можно считать прямо в строке или в калькуляторе) → счёт → категория → подкатегория → дата → комментарий.
+ */
 @Composable
 fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {}, onCategories: () -> Unit = {}, onDone: () -> Unit) {
     val dao = MonetaApp.dao
@@ -44,6 +62,9 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
 
     val cats by remember { dao.categories() }.collectAsState(emptyList())
     val accounts by remember { dao.accounts() }.collectAsState(emptyList())
+    val allOps by remember { dao.allOperations() }.collectAsState(emptyList())
+    val transfers by remember { dao.transfers() }.collectAsState(emptyList())
+    val bal = balances(accounts, allOps, transfers)
 
     var type by remember { mutableStateOf(initialType) }
     var categoryId by remember { mutableStateOf<String?>(null) }
@@ -52,11 +73,14 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
     var date by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var comment by remember { mutableStateOf("") }
     var rateText by remember { mutableStateOf("") }
-    var rateEdited by remember { mutableStateOf(false) }  // курс введён вручную — не подставлять автоматически
+    var rateEdited by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<OperationEntity?>(null) }
-    var accMenu by remember { mutableStateOf(false) }
+    var accDialog by remember { mutableStateOf(false) }
+    var calcOpen by remember { mutableStateOf(false) }
+    var allCats by remember { mutableStateOf(false) }
+    var subSearch by remember { mutableStateOf<String?>(null) }   // null — поиск закрыт
+    val amountFocus = remember { FocusRequester() }
 
-    // Загружаем операцию для редактирования
     LaunchedEffect(editId) {
         if (editId != null) {
             dao.allOperations().first().firstOrNull { it.id == editId }?.let { o ->
@@ -65,33 +89,38 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
                 if (o.currency != base) rateText = Rates.format(o.rate)
                 rateEdited = o.rateManual
             }
-        }
+        } else try { amountFocus.requestFocus() } catch (_: Exception) {}
     }
+
+    // Частота категорий за 2 месяца
+    var usage by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    LaunchedEffect(Unit) { usage = dao.usage(System.currentTimeMillis() - 60L * 86_400_000).associate { it.id to it.n } }
 
     val account = accounts.firstOrNull { it.id == accountId } ?: accounts.firstOrNull()
     val accCur = account?.currency ?: base
     val needRate = accCur != base
-    // Частые категории за 2 месяца — первыми
-    var usage by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    LaunchedEffect(Unit) {
-        usage = dao.usage(System.currentTimeMillis() - 60L * 86_400_000).associate { it.id to it.n }
-    }
-    val typeCats = orderByUsage(cats.filter { it.type == type }, usage)
+    val amount = evalExpr(expr)
     val root = rootMap(cats)
     val selRoot = categoryId?.let { root[it] ?: it }
-    val subCats = cats.filter { it.parentId != null && it.parentId == selRoot }
+    val ordered = orderByUsage(cats.filter { it.type == type }, usage)
+    // На форме — 7 частых; выбранная всегда видна (первой)
+    val selCat = cats.firstOrNull { it.id == selRoot }
+    val quick = (listOfNotNull(selCat) + ordered.filter { it.id != selRoot }).take(7)
+    val subs = cats.filter { it.parentId != null && it.parentId == selRoot }
         .sortedWith(compareByDescending<CategoryEntity> { usage[it.id] ?: 0 }.thenBy { it.sort }.thenBy { it.name })
 
-    // Курс на день операции подставляется сам (если не введён вручную)
     LaunchedEffect(accCur, date, editing) {
         if (needRate && !rateEdited && (editId == null || editing != null)) {
-            val r = Rates.rate(dao, date, accCur, base)
-            if (r != null && !rateEdited) rateText = Rates.format(r)
+            Rates.rate(dao, date, accCur, base)?.let { if (!rateEdited) rateText = Rates.format(it) }
         }
     }
 
+    // Последняя дата, на которую что-то записывали (если не сегодня и не вчера)
+    val today = startOfDay(System.currentTimeMillis())
+    val yesterday = today - 86_400_000L
+    val lastDay = allOps.firstOrNull { startOfDay(it.date) < yesterday }?.let { startOfDay(it.date) }
+
     fun save() {
-        val amount = evalExpr(expr)
         when {
             amount == null || amount <= 0 -> { Toast.makeText(ctx, "Введите сумму", Toast.LENGTH_SHORT).show(); return }
             categoryId == null -> { Toast.makeText(ctx, "Выберите категорию", Toast.LENGTH_SHORT).show(); return }
@@ -110,7 +139,6 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
             rateManual = needRate && rateEdited, updatedAt = System.currentTimeMillis()
         )
         scope.launch {
-            // Исправили категорию у операции из уведомления — запоминаем для этого магазина
             val e = editing
             if (e != null && e.source == Source.PUSH && e.categoryId != op.categoryId && op.comment.isNotBlank()) {
                 dao.upsertMerchantRule(MerchantRuleEntity(op.comment.trim().lowercase(), op.type, op.categoryId))
@@ -121,126 +149,385 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
         }
     }
 
-    Column(Modifier.fillMaxSize().background(C.Bg).systemBarsPadding()) {
-        // ---- Верх: назад, тип, счёт ----
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onDone) { Icon(Icons.Filled.Close, "Закрыть", tint = C.Text) }
-            Row(Modifier.clip(RoundedCornerShape(12.dp)).background(C.Card)) {
-                TypeChip("Расход", type == OpType.EXPENSE) { type = OpType.EXPENSE; categoryId = null }
-                TypeChip("Доход", type == OpType.INCOME) { type = OpType.INCOME; categoryId = null }
-                if (editId == null) TypeChip("Перевод", false, onTransfer)
+    fun setDay(dayStart: Long) {
+        // время оставляем текущее — чтобы порядок за день был естественным
+        val now = Calendar.getInstance()
+        date = Calendar.getInstance().apply {
+            timeInMillis = dayStart
+            set(Calendar.HOUR_OF_DAY, now.get(Calendar.HOUR_OF_DAY)); set(Calendar.MINUTE, now.get(Calendar.MINUTE))
+        }.timeInMillis
+    }
+
+    if (allCats) {
+        CategoryPicker(type, cats, usage, selRoot, onBack = { allCats = false }) { c -> categoryId = c.id; allCats = false }
+        return
+    }
+
+    Box(Modifier.fillMaxSize().background(C.Bg)) {
+        Column(Modifier.fillMaxSize()) {
+            // ---- Шапка: назад, заголовок, вкладки ----
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+                    .background(C.Header).statusBarsPadding()
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onDone) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
+                    Text(if (editing != null) "Изменение операции" else "Новая операция", color = C.Text,
+                        fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    if (editing != null) IconButton({
+                        scope.launch { dao.deleteOperation(editing!!.id); onDone() }
+                    }) { Icon(Icons.Filled.DeleteOutline, "Удалить", tint = C.Expense) }
+                }
+                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    HeadTab("РАСХОД", type == OpType.EXPENSE) { if (type != OpType.EXPENSE) { type = OpType.EXPENSE; categoryId = null } }
+                    HeadTab("ДОХОД", type == OpType.INCOME) { if (type != OpType.INCOME) { type = OpType.INCOME; categoryId = null } }
+                    if (editId == null) HeadTab("ПЕРЕВОД", false, onTransfer)
+                }
             }
-            Spacer(Modifier.weight(1f))
-            if (editing != null) IconButton({
-                scope.launch { dao.deleteOperation(editing!!.id); onDone() }
-            }) { Icon(Icons.Filled.DeleteOutline, "Удалить", tint = C.Expense) }
+
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).imePadding()
+                    .padding(horizontal = 16.dp).padding(bottom = 96.dp)
+            ) {
+                // ---- Сумма: можно писать «1500*3+200», ответ виден сразу ----
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val color = if (type == OpType.EXPENSE) C.Expense else C.Income
+                    BasicTextField(
+                        value = expr,
+                        onValueChange = { v -> expr = v.filter { it.isDigit() || it in ".,+-−*/×÷() " }.take(40) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        textStyle = TextStyle(color = color, fontSize = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End),
+                        cursorBrush = SolidColor(C.Gold),
+                        modifier = Modifier.weight(1f).focusRequester(amountFocus),
+                        decorationBox = { inner ->
+                            Box(contentAlignment = Alignment.CenterEnd) {
+                                if (expr.isEmpty()) Text("0", color = C.Dim, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                                inner()
+                            }
+                        }
+                    )
+                    Text(" ${symbol(accCur)}", color = C.Mint, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.width(6.dp))
+                    IconButton({ calcOpen = true }) { Icon(Icons.Filled.Calculate, "Калькулятор", tint = C.Gold, modifier = Modifier.size(30.dp)) }
+                }
+                HorizontalDivider(color = if (expr.isNotEmpty() && amount == null) C.Expense else C.CardHi, thickness = 2.dp)
+                when {
+                    expr.isNotEmpty() && amount == null -> Text("Проверьте сумму", color = C.Expense, fontSize = 13.sp)
+                    isExpression(expr) && amount != null -> Text("= ${money(amount, accCur)}", color = C.Gold, fontSize = 15.sp,
+                        modifier = Modifier.fillMaxWidth().clickable { expr = money(amount).replace(" ", "") }, textAlign = TextAlign.End)
+                }
+                if (needRate) {
+                    val rate = rateText.replace(',', '.').toDoubleOrNull()
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                        Text("Курс 1 ${symbol(accCur)} =", color = C.Dim, fontSize = 13.sp)
+                        BasicField(rateText, { rateText = it; rateEdited = true }, "курс", Modifier.width(110.dp))
+                        Text(symbol(base) + if (amount != null && rate != null) "  → ${money(amount * rate, base)}" else "",
+                            color = C.Dim, fontSize = 13.sp)
+                    }
+                }
+
+                // ---- Счёт ----
+                Label("Счёт")
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).clickable { accDialog = true }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CatIcon(account?.icon ?: "wallet", account?.color ?: 0xFF2C4A3F, 32)
+                    Spacer(Modifier.width(10.dp))
+                    Text(account?.name ?: "—", color = C.Mint, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                    if (account != null) Text(money(bal[account.id] ?: 0.0, account.currency), color = C.Dim, fontSize = 14.sp)
+                    Icon(Icons.Filled.ArrowDropDown, null, tint = C.Dim)
+                }
+
+                // ---- Категория: 7 частых + «Ещё» ----
+                Label("Категория")
+                quick.plus(listOf(null)).chunked(4).forEach { row ->
+                    Row(Modifier.fillMaxWidth()) {
+                        row.forEach { c ->
+                            Box(Modifier.weight(1f)) {
+                                if (c == null) CatCell("Ещё", "other", 0xFF56635D, false) { allCats = true }
+                                else CatCell(c.name, c.icon, c.color, c.id == selRoot) {
+                                    if (c.id != selRoot) { categoryId = c.id; subSearch = null }
+                                }
+                            }
+                        }
+                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+
+                // ---- Подкатегория выбранной категории + поиск / добавление ----
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Label("Подкатегория", Modifier.weight(1f))
+                    if (selRoot != null) IconButton({ subSearch = if (subSearch == null) "" else null }) {
+                        Icon(if (subSearch == null) Icons.Filled.Search else Icons.Filled.Close, "Поиск", tint = C.Mint)
+                    }
+                }
+                if (selRoot == null) Text("Выберите категорию — здесь появятся её подкатегории", color = C.Dim, fontSize = 13.sp)
+                else {
+                    val q = subSearch?.trim().orEmpty()
+                    if (subSearch != null) BasicField(subSearch!!, { subSearch = it }, "Найти или добавить, например «Витамины»",
+                        Modifier.fillMaxWidth())
+                    val shown = if (q.isEmpty()) subs else subs.filter { it.name.contains(q, true) }
+                    // совпадения в других категориях того же типа — можно выбрать сразу
+                    val elsewhere = if (q.isEmpty()) emptyList() else cats.filter {
+                        it.type == type && it.parentId != null && it.parentId != selRoot && it.name.contains(q, true)
+                    }
+                    val chips = shown.map { it to it.name } + elsewhere.map { it to fullName(it, cats) }
+                    val exact = (subs + elsewhere).any { it.name.equals(q, true) }
+                    if (chips.isEmpty() && q.isEmpty())
+                        Text("Подкатегорий пока нет — нажмите 🔍 и впишите название, чтобы добавить", color = C.Dim, fontSize = 13.sp)
+                    // две строки, листаются вбок
+                    val rows = listOf(chips.filterIndexed { i, _ -> i % 2 == 0 }, chips.filterIndexed { i, _ -> i % 2 == 1 })
+                    Column(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp)) {
+                        rows.forEach { r ->
+                            if (r.isNotEmpty()) Row(Modifier.padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                r.forEach { (c, label) ->
+                                    Pill(label, c.id == categoryId) {
+                                        categoryId = if (c.id == categoryId) selRoot else c.id
+                                        subSearch = null
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (q.isNotEmpty() && !exact) Pill("+ Добавить «$q»", false, accent = true) {
+                        val parent = cats.firstOrNull { it.id == selRoot } ?: return@Pill
+                        scope.launch {
+                            val sc = CategoryEntity(name = q.replaceFirstChar { it.uppercase() }, type = type, icon = parent.icon,
+                                color = parent.color, parentId = parent.id)
+                            dao.upsertCategory(sc)
+                            categoryId = sc.id; subSearch = null
+                        }
+                    }
+                }
+
+                // ---- Дата: сегодня / вчера / последняя / календарь ----
+                Label("Дата")
+                val day = startOfDay(date)
+                val f = SimpleDateFormat("dd.MM", Locale("ru"))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DateChip(f.format(Date(today)), "сегодня", day == today) { setDay(today) }
+                    DateChip(f.format(Date(yesterday)), "вчера", day == yesterday) { setDay(yesterday) }
+                    if (lastDay != null) DateChip(f.format(Date(lastDay)), "последняя", day == lastDay) { setDay(lastDay) }
+                    val custom = day != today && day != yesterday && day != lastDay
+                    if (custom) DateChip(f.format(Date(day)), "выбрано", true) {}
+                    Spacer(Modifier.weight(1f))
+                    IconButton({
+                        val cal = Calendar.getInstance().apply { timeInMillis = date }
+                        DatePickerDialog(ctx, { _, y, m, d ->
+                            setDay(Calendar.getInstance().apply { clear(); set(y, m, d) }.timeInMillis)
+                        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+                    }) { Icon(Icons.Filled.CalendarMonth, "Календарь", tint = C.Mint, modifier = Modifier.size(30.dp)) }
+                }
+
+                // ---- Комментарий ----
+                Label("Комментарий")
+                BasicField(comment, { comment = it }, "Магазин, заметка…", Modifier.fillMaxWidth())
+            }
         }
-        Box(Modifier.padding(horizontal = 16.dp)) {
+
+        // ---- Кнопка сохранения ----
+        val ready = amount != null && amount > 0 && categoryId != null
+        Button(
+            onClick = { save() },
+            colors = ButtonDefaults.buttonColors(containerColor = if (ready) C.Gold else C.Gold.copy(alpha = 0.45f), contentColor = Color(0xFF1B1B1B)),
+            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
+                .padding(horizontal = 40.dp, vertical = 14.dp).fillMaxWidth().height(54.dp)
+        ) { Text(if (editing != null) "Сохранить" else "Добавить", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
+    }
+
+    if (accDialog) AlertDialog(
+        onDismissRequest = { accDialog = false }, containerColor = C.Card,
+        title = { Text("Выберите счёт", color = C.Text) },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                listItems(accounts, key = { it.id }) { a ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .clickable { accountId = a.id; rateEdited = false; accDialog = false }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(a.id == account?.id, { accountId = a.id; rateEdited = false; accDialog = false },
+                            colors = RadioButtonDefaults.colors(selectedColor = C.Mint))
+                        CatIcon(a.icon, a.color, 36)
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(a.name, color = C.Text, fontSize = 16.sp)
+                            Text(money(bal[a.id] ?: 0.0, a.currency), color = C.Dim, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ accDialog = false }) { Text("Отмена", color = C.Mint) } }
+    )
+
+    if (calcOpen) CalculatorDialog(expr, onClose = { calcOpen = false }) { v ->
+        expr = money(v).replace(" ", ""); calcOpen = false
+    }
+}
+
+@Composable
+private fun Label(text: String, modifier: Modifier = Modifier) {
+    Text(text, color = C.Dim, fontSize = 14.sp, modifier = modifier.padding(top = 18.dp, bottom = 8.dp))
+}
+
+@Composable
+private fun HeadTab(text: String, selected: Boolean, onClick: () -> Unit) {
+    Column(Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(text, color = if (selected) C.Text else C.Dim, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.width(56.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(if (selected) C.Gold else Color.Transparent))
+    }
+}
+
+/** Ячейка категории; выбранная — на подложке своего цвета */
+@Composable
+fun CatCell(name: String, iconKey: String, color: Long, selected: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier.padding(3.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(if (selected) Color(color) else Color.Transparent)
+            .clickable(onClick = onClick).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (selected) Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+            Icon(icon(iconKey), null, tint = Color.White, modifier = Modifier.size(34.dp))
+        } else CatIcon(iconKey, color, 52)
+        Spacer(Modifier.height(4.dp))
+        Text(name, color = C.Text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+    }
+}
+
+@Composable
+private fun Pill(text: String, selected: Boolean, accent: Boolean = false, onClick: () -> Unit) {
+    Text(
+        text, color = when { selected -> Color(0xFF1B1B1B); accent -> C.Gold; else -> C.Text }, fontSize = 15.sp, maxLines = 1,
+        modifier = Modifier.clip(RoundedCornerShape(20.dp))
+            .background(if (selected) C.Mint else Color.Transparent)
+            .border(1.dp, if (accent) C.Gold else C.Mint.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp)
+    )
+}
+
+@Composable
+private fun DateChip(top: String, bottom: String, selected: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier.clip(RoundedCornerShape(12.dp)).background(if (selected) C.Mint else Color.Transparent)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        val c = if (selected) Color(0xFF1B1B1B) else C.Text
+        Text(top, color = c, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        Text(bottom, color = c.copy(alpha = 0.8f), fontSize = 13.sp)
+    }
+}
+
+/** Все категории: поиск, «+» — новая категория (сразу с подкатегориями) */
+@Composable
+private fun CategoryPicker(
+    type: String, cats: List<CategoryEntity>, usage: Map<String, Int>, selected: String?,
+    onBack: () -> Unit, onPick: (CategoryEntity) -> Unit
+) {
+    var query by remember { mutableStateOf<String?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    val all = orderByUsage(cats.filter { it.type == type }, usage)
+    val q = query?.trim().orEmpty()
+    // поиск находит и подкатегории: «Такси» → выбирается «Транспорт › Такси»
+    val found: List<CategoryEntity> = if (q.isEmpty()) all
+        else cats.filter { it.type == type && it.name.contains(q, true) }
+    androidx.activity.compose.BackHandler(onBack = onBack)
+    Box(Modifier.fillMaxSize().background(C.Bg)) {
+        Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.clip(RoundedCornerShape(12.dp)).background(C.Card).clickable { accMenu = true }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+                    .background(C.Header).statusBarsPadding().padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(icon(account?.icon ?: "wallet"), null, tint = C.Mint, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(account?.name ?: "—", color = C.Text)
-                Icon(Icons.Filled.ArrowDropDown, null, tint = C.Dim)
+                IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
+                if (query == null) Text("Выбрать категорию", color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f))
+                else BasicField(query!!, { query = it }, "Поиск", Modifier.weight(1f))
+                IconButton({ query = if (query == null) "" else null }) {
+                    Icon(if (query == null) Icons.Filled.Search else Icons.Filled.Close, "Поиск", tint = C.Text)
+                }
             }
-            DropdownMenu(accMenu, { accMenu = false }) {
-                accounts.forEach { a ->
-                    DropdownMenuItem(text = { Text("${a.name} · ${symbol(a.currency)}") },
-                        onClick = { accountId = a.id; accMenu = false })
+            LazyVerticalGrid(GridCells.Fixed(4), contentPadding = PaddingValues(8.dp, 8.dp, 8.dp, 100.dp)) {
+                items(found, key = { it.id }) { c ->
+                    CatCell(if (c.parentId != null) fullName(c, cats) else c.name, c.icon, c.color, c.id == selected) { onPick(c) }
                 }
             }
         }
+        FloatingActionButton(
+            onClick = { creating = true }, containerColor = C.Gold, contentColor = Color(0xFF1B1B1B), shape = CircleShape,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp).size(60.dp)
+        ) { Icon(Icons.Filled.Add, "Новая категория") }
+    }
+    if (creating) CategoryDialog(null, type, null, cats, emptyMap(), onSaved = { onPick(it) }) { creating = false }
+}
 
-        // ---- Сетка категорий ----
-        LazyVerticalGrid(
-            GridCells.Fixed(4), Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 6.dp)
-        ) {
-            items(typeCats, key = { it.id }) { c ->
-                val sel = c.id == selRoot
-                Column(
-                    Modifier.padding(4.dp).clip(RoundedCornerShape(14.dp))
-                        .background(if (sel) C.CardHi else Color.Transparent)
-                        .clickable { categoryId = c.id }.padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        if (sel) Modifier.border(2.dp, C.Gold, CircleShape).padding(3.dp) else Modifier.padding(3.dp)
-                    ) { CatIcon(c.icon, c.color, 46) }
-                    Spacer(Modifier.height(4.dp))
-                    Text(c.name, color = if (sel) C.Text else C.Dim, fontSize = 12.sp, maxLines = 2,
-                        textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
-                }
+/** Простой калькулятор со скобками. «=» — ответ уходит в сумму операции. */
+@Composable
+fun CalculatorDialog(initial: String, onClose: () -> Unit, onResult: (Double) -> Unit) {
+    var e by remember { mutableStateOf(initial) }
+    val preview = calc(e)
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(C.Bg).systemBarsPadding()) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(C.Header)
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClose) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
+                Text("Калькулятор", color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
             }
-            // Последняя ячейка — к редактору категорий
-            item(key = "edit") {
-                Column(
-                    Modifier.padding(4.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onCategories).padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(Modifier.padding(3.dp).size(46.dp).clip(CircleShape).border(1.5.dp, C.CardHi, CircleShape),
-                        contentAlignment = Alignment.Center) { Icon(Icons.Filled.Tune, null, tint = C.Dim) }
-                    Spacer(Modifier.height(4.dp))
-                    Text("Настроить", color = C.Dim, fontSize = 12.sp, textAlign = TextAlign.Center)
-                }
-            }
-        }
-
-        // ---- Подкатегории выбранной категории (необязательно) ----
-        if (subCats.isNotEmpty()) {
-            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item(key = "none") { SubChip("Без уточнения", categoryId == selRoot) { categoryId = selRoot } }
-                rowItems(subCats, key = { it.id }) { sc -> SubChip(sc.name, categoryId == sc.id) { categoryId = sc.id } }
-            }
-        }
-
-        // ---- Сумма, комментарий, дата ----
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.Card).padding(12.dp)) {
-            val color = if (type == OpType.EXPENSE) C.Expense else C.Income
-            Text(
-                (if (expr.isEmpty()) "0" else expr) + " " + symbol(accCur),
-                color = color, fontSize = 34.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End, maxLines = 1
+            Spacer(Modifier.weight(1f))
+            Text(e.ifEmpty { "0" }, color = C.Dim, fontSize = 26.sp, textAlign = TextAlign.End, maxLines = 2,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp))
+            Text(preview?.let { money(Math.round(it * 100) / 100.0) } ?: if (e.isEmpty()) "0" else "…", color = C.Text,
+                fontSize = 52.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, maxLines = 1,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp))
+            val keys = listOf(
+                listOf("C", "(", ")", "÷"),
+                listOf("7", "8", "9", "×"),
+                listOf("4", "5", "6", "−"),
+                listOf("1", "2", "3", "+"),
+                listOf(",", "0", "⌫", "=")
             )
-            if (needRate) {
-                val a = evalExpr(expr)
-                val rate = rateText.replace(',', '.').toDoubleOrNull()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Курс 1 ${symbol(accCur)} =", color = C.Dim, fontSize = 13.sp)
-                    BasicField(rateText, { rateText = it; rateEdited = true }, "курс", Modifier.width(110.dp))
-                    Text(symbol(base) + if (a != null && rate != null) "  → ${money(a * rate, base)}" else "",
-                        color = C.Dim, fontSize = 13.sp)
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BasicField(comment, { comment = it }, "Комментарий", Modifier.weight(1f))
-                Spacer(Modifier.width(8.dp))
-                val cal = Calendar.getInstance().apply { timeInMillis = date }
-                AssistChip(
-                    onClick = {
-                        DatePickerDialog(ctx, { _, y, m, d ->
-                            val c2 = Calendar.getInstance().apply { timeInMillis = date; set(y, m, d) }
-                            date = c2.timeInMillis
-                        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
-                    },
-                    label = { Text(dayTitle(date).substringBefore(","), color = C.Text) },
-                    leadingIcon = { Icon(Icons.Filled.CalendarMonth, null, tint = C.Mint) }
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Keypad(
-                onKey = { k ->
-                    expr = when (k) {
-                        "⌫" -> expr.dropLast(1)
-                        "+", "−" -> if (expr.isEmpty() || expr.last() in "+−") expr else expr + k
-                        "," -> if (expr.takeLastWhile { it !in "+−" }.contains(',')) expr else expr + if (expr.isEmpty() || expr.last() in "+−") "0," else ","
-                        else -> if (expr.length < 18) expr + k else expr
+            Column(Modifier.padding(12.dp)) {
+                keys.forEach { row ->
+                    Row(Modifier.fillMaxWidth()) {
+                        row.forEach { k ->
+                            val op = k in listOf("÷", "×", "−", "+", "(", ")")
+                            Box(
+                                Modifier.weight(1f).padding(5.dp).height(70.dp).clip(RoundedCornerShape(20.dp))
+                                    .background(if (k == "=") C.Gold else C.Card)
+                                    .clickable {
+                                        when (k) {
+                                            "C" -> e = ""
+                                            "⌫" -> e = e.dropLast(1)
+                                            "=" -> preview?.let { onResult(Math.round(it * 100) / 100.0) }
+                                            "," -> if (!e.takeLastWhile { it.isDigit() || it == ',' }.contains(',')) e += if (e.isEmpty() || !e.last().isDigit()) "0," else ","
+                                            "÷", "×", "+" -> e = if (e.isNotEmpty() && e.last() in "÷×−+") e.dropLast(1) + k else if (e.isEmpty()) e else e + k
+                                            "−" -> e = if (e.isNotEmpty() && e.last() in "÷×−+") e.dropLast(1) + k else e + k
+                                            else -> if (e.length < 60) e += k
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (k == "⌫") Icon(Icons.Filled.Backspace, "Стереть", tint = C.Text)
+                                else Text(k, fontSize = 28.sp, fontWeight = FontWeight.Medium,
+                                    color = when { k == "=" -> Color(0xFF1B1B1B); op || k == "C" -> C.Mint; else -> C.Text })
+                            }
+                        }
                     }
-                },
-                onSave = { save() }
-            )
+                }
+            }
         }
     }
 }
