@@ -105,6 +105,7 @@ object C {
     }
 }
 
+@OptIn(ExperimentalTextApi::class)
 val Manrope = FontFamily(
     listOf(400, 500, 600, 700).map { w ->
         Font(com.kurmashev.moneta.R.font.manrope, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
