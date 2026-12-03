@@ -479,7 +479,7 @@ object GoogleSync {
         }
         // Храним: все за 30 дней, по одной на неделю 12 недель, по одной на месяц 12 месяцев
         val all = listBackups(token)
-        val keep = Retention.keep(all.map { it.name }, Rates.day(System.currentTimeMillis()))
+        val keep = com.kurmashev.moneta.data.Retention.keep(all.map { it.name }, Rates.day(System.currentTimeMillis()))
         all.filter { it.name !in keep }.forEach {
             try { Http.request("DELETE", "$DRIVE/files/${it.id}", token, null, null) } catch (_: Exception) {}
         }
