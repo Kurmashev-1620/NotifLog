@@ -27,11 +27,11 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ScreenTitle(text: String) {
+    // Крупный заголовок слева — спокойнее и читается сразу
     Box(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-            .background(C.Header).statusBarsPadding().padding(vertical = 18.dp),
-        contentAlignment = Alignment.Center
-    ) { Text(text, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+            .background(C.Header).statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 14.dp)
+    ) { Text(text, color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
 }
 
 // ======================= Операции (лента по дням) =======================
@@ -58,24 +58,30 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
             Empty("Операций пока нет", "Нажмите «+» на главной, чтобы добавить первую")
             return@Column
         }
-        LazyColumn(contentPadding = PaddingValues(12.dp)) {
+        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             days.forEach { (day, all) ->
                 val list = all.filterIsInstance<OperationEntity>()
                 item(key = "d$day") {
                     val exp = list.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase }
                     val inc = list.filter { it.type == OpType.INCOME }.sumOf { it.amountBase }
                     val base = MonetaApp.instance.prefs.baseCurrency
-                    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp, start = 4.dp, end = 4.dp)) {
-                        Text(dayTitle(day), color = C.Dim, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp, start = 8.dp, end = 8.dp)) {
+                        Text(dayTitle(day), color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         if (inc > 0) Text("+${money(inc, base)}  ", color = C.Income, fontSize = 13.sp)
                         if (exp > 0) Text("−${money(exp, base)}", color = C.Expense, fontSize = 13.sp)
                     }
                 }
-                items(all, key = { if (it is OperationEntity) it.id else "t" + (it as TransferEntity).id }) { x ->
-                    if (x is OperationEntity) {
-                        val sub = listOfNotNull(accMap[x.accountId]?.name, x.comment.ifBlank { null }).joinToString(" · ")
-                        OpRow(x, catMap[x.categoryId], sub) { onEdit(x.id) }
-                    } else if (x is TransferEntity) TransferRow(x, accMap) { onTransfer(x.id) }
+                // день — одна карточка, операции внутри через тонкий разделитель
+                item(key = "g$day") {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Card).padding(vertical = 2.dp)) {
+                        all.forEachIndexed { i, x ->
+                            if (i > 0) HorizontalDivider(Modifier.padding(start = 64.dp), color = C.CardHi, thickness = 1.dp)
+                            if (x is OperationEntity) {
+                                val sub = listOfNotNull(accMap[x.accountId]?.name, x.comment.ifBlank { null }).joinToString(" · ")
+                                OpRow(x, catMap[x.categoryId], sub) { onEdit(x.id) }
+                            } else if (x is TransferEntity) TransferRow(x, accMap) { onTransfer(x.id) }
+                        }
+                    }
                 }
             }
         }
@@ -99,29 +105,41 @@ fun AccountsScreen(onTransfer: () -> Unit = {}) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
             item {
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                        .background(C.Header).statusBarsPadding().padding(vertical = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text("Счета · итого", color = C.Text.copy(alpha = 0.85f))
+                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp)) {
+                    Text("Счета", color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Всего, в ${symbol(base)} по сегодняшнему курсу", color = C.Dim, fontSize = 13.sp)
                     Text(money(total.first, base), color = C.Text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                    Text("в ${symbol(base)} по сегодняшнему курсу", color = C.Dim, fontSize = 12.sp)
                 }
             }
-            items(accounts, key = { it.id }) { a ->
-                Row(
-                    Modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp)).background(C.Card).clickable { dialog = a }.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CatIcon(a.icon, a.color, 42)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(a.name, color = C.Text, fontSize = 17.sp)
-                        if (a.hidden) Text("не учитывается в итого", color = C.Dim, fontSize = 12.sp)
+            // по валютам: отдельная группа на каждую
+            accounts.groupBy { it.currency }.toList().sortedBy { if (it.first == base) "" else it.first }.forEach { (cur, list) ->
+                item(key = "h$cur") {
+                    val sum = list.filter { !it.hidden }.sumOf { bal[it.id] ?: 0.0 }
+                    Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 8.dp)) {
+                        Text("${symbol(cur)}  $cur", color = C.Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        Text(money(sum, cur), color = C.Dim, fontSize = 13.sp)
                     }
-                    Text(money(bal[a.id] ?: 0.0, a.currency), color = C.Text, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                }
+                item(key = "g$cur") {
+                    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Card)) {
+                        list.forEachIndexed { i, a ->
+                            if (i > 0) HorizontalDivider(Modifier.padding(start = 70.dp), color = C.CardHi, thickness = 1.dp)
+                            Row(
+                                Modifier.fillMaxWidth().clickable { dialog = a }.padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CatIcon(a.icon, a.color, 42)
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(a.name, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                    if (a.hidden) Text("не учитывается в «Всего»", color = C.Dim, fontSize = 12.sp)
+                                }
+                                val b = bal[a.id] ?: 0.0
+                                Text(money(b, a.currency), color = if (b < 0) C.Expense else C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                 }
             }
         }

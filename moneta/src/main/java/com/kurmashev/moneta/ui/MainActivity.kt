@@ -148,7 +148,9 @@ fun AppRoot() {
         // Отступ под статус-бар каждый экран делает сам — иначе он удваивается
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (showBar) NavigationBar(containerColor = C.Card) {
+            if (showBar) Column {
+              HorizontalDivider(color = C.CardHi, thickness = 1.dp)
+              NavigationBar(containerColor = C.Bg, tonalElevation = 0.dp) {
                 TABS.forEach { t ->
                     val center = t.route == "scan"
                     NavigationBarItem(
@@ -170,12 +172,13 @@ fun AppRoot() {
                         label = if (Appearance.navLabels) ({ Text(t.label, fontSize = 11.sp) }) else null,
                         alwaysShowLabel = Appearance.navLabels,
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = C.Mint, selectedTextColor = C.Mint,
+                            selectedIconColor = C.Text, selectedTextColor = C.Text,
                             unselectedIconColor = C.Dim, unselectedTextColor = C.Dim,
                             indicatorColor = if (center) Color.Transparent else C.CardHi
                         )
                     )
                 }
+              }
             }
         }
     ) { pad ->

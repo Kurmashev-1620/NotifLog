@@ -265,8 +265,8 @@ private fun AccountTiles(list: List<AccountEntity>, bal: Map<String, Double>, se
 fun TransferRow(t: TransferEntity, accs: Map<String, AccountEntity>, onClick: () -> Unit) {
     val f = accs[t.fromAccountId]; val to = accs[t.toAccountId]
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(16.dp))
-            .background(C.Card).clickable(onClick = onClick).padding(12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         CatIcon("transfer", 0xFF56635D, 40)
