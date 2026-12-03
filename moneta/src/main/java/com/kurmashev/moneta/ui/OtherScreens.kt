@@ -109,6 +109,8 @@ fun AccountsScreen(onTransfer: () -> Unit = {}) {
     val total = rememberTotal()
     var dialog by remember { mutableStateOf<AccountEntity?>(null) }
     var newAcc by remember { mutableStateOf(false) }
+    var showDeleted by remember { mutableStateOf(false) }
+    val deletedAccs by remember { MonetaApp.dao.deletedAccounts() }.collectAsState(emptyList())
     val scope = rememberCoroutineScope()
     // режим «изменить порядок» — перетаскивание
     var reorder by remember { mutableStateOf(false) }
@@ -219,6 +221,11 @@ fun AccountsScreen(onTransfer: () -> Unit = {}) {
                         }
                     }
                 }
+                if (deletedAccs.isNotEmpty()) item(key = "deleted") {
+                    Text("Удалённые счета (${deletedAccs.size}) — восстановить", color = C.Dim, fontSize = 13.sp,
+                        modifier = Modifier.padding(start = 22.dp, top = 18.dp).clip(RoundedCornerShape(8.dp))
+                            .clickable { showDeleted = true }.padding(6.dp))
+                }
             }
         }
         if (!reorder) Row(
@@ -237,6 +244,7 @@ fun AccountsScreen(onTransfer: () -> Unit = {}) {
     }
 
     if (newAcc) AccountDialog(null, base) { newAcc = false }
+    if (showDeleted) DeletedAccountsDialog { showDeleted = false }
     dialog?.let { a -> AccountDialog(a, base) { dialog = null } }
 }
 
@@ -249,6 +257,8 @@ private fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit
     var hidden by remember { mutableStateOf(acc?.hidden ?: false) }
     var iconKey by remember { mutableStateOf(acc?.icon ?: "card") }
     var curMenu by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    if (deleting && acc != null) { DeleteAccountFlow(acc, onCancel = { deleting = false }, onDeleted = { deleting = false; onClose() }); return }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent()
@@ -316,12 +326,7 @@ private fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit
         },
         dismissButton = {
             Row {
-                if (acc != null) TextButton({
-                    scope.launch {
-                        MonetaApp.dao.upsertAccount(acc.copy(deleted = true, updatedAt = System.currentTimeMillis()))
-                        onClose()
-                    }
-                }) { Text("Удалить", color = C.Expense) }
+                if (acc != null) TextButton({ deleting = true }) { Text("Удалить", color = C.Expense, fontSize = 13.sp) }
                 TextButton(onClose) { Text("Отмена", color = C.Dim) }
             }
         }

@@ -57,6 +57,22 @@ interface MonetaDao {
     suspend fun upsertTransfer(t: TransferEntity)
 
     // ---- Разовое чтение (импорт, пересчёт) ----
+    @Query("SELECT * FROM accounts WHERE deleted = 1 ORDER BY updatedAt DESC")
+    fun deletedAccounts(): Flow<List<AccountEntity>>
+
+    // ---- Удаление счёта со всей историей и восстановление ----
+    @Query("UPDATE operations SET deleted = 1, updatedAt = :now WHERE accountId = :id AND deleted = 0")
+    suspend fun deleteOpsOfAccount(id: String, now: Long)
+
+    @Query("UPDATE transfers SET deleted = 1, updatedAt = :now WHERE (fromAccountId = :id OR toAccountId = :id) AND deleted = 0")
+    suspend fun deleteTransfersOfAccount(id: String, now: Long)
+
+    @Query("UPDATE operations SET deleted = 0, updatedAt = :now WHERE accountId = :id AND deleted = 1 AND updatedAt >= :since")
+    suspend fun restoreOpsOfAccount(id: String, since: Long, now: Long)
+
+    @Query("UPDATE transfers SET deleted = 0, updatedAt = :now WHERE (fromAccountId = :id OR toAccountId = :id) AND deleted = 1 AND updatedAt >= :since")
+    suspend fun restoreTransfersOfAccount(id: String, since: Long, now: Long)
+
     @Query("SELECT * FROM accounts WHERE deleted = 0")
     suspend fun accountsOnce(): List<AccountEntity>
 
