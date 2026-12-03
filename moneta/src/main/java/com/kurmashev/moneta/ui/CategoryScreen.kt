@@ -30,7 +30,8 @@ fun CategoryScreen(
     var ptype by rememberSaveable { mutableStateOf(initialType) }
     var offset by rememberSaveable { mutableIntStateOf(initialOffset) }
     var cur by rememberSaveable { mutableStateOf(initialCur) }
-    val r = remember(ptype, offset) { range(ptype, offset) }
+    var periodVer by remember { mutableIntStateOf(0) }
+    val r = remember(ptype, offset, periodVer) { range(ptype, offset) }
 
     val allOpsInMem by Store.ops.collectAsState()
     val ops = remember(allOpsInMem, r) { allOpsInMem.filter { it.date >= r.from && it.date < r.to } }
@@ -86,7 +87,8 @@ fun CategoryScreen(
         }
         Column(Modifier.padding(top = 8.dp)) {
             PeriodTabs(ptype) { ptype = it; offset = 0 }
-            PeriodArrows(r.label, offset) { offset = it }
+            if (ptype == PeriodType.PERIOD) Column(Modifier.padding(horizontal = 12.dp)) { PeriodRangeBar { periodVer++ } }
+            else PeriodArrows(r.label, offset) { offset = it }
             if (present.size > 1 || present.any { it != base })
                 CurrencyChips(present, filter, base, Modifier.padding(horizontal = 12.dp)) { cur = it }
         }

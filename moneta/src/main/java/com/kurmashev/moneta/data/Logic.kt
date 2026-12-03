@@ -51,7 +51,21 @@ fun moneyShort(v: Double, cur: String): String =
 
 // ---------------- Периоды ----------------
 
-enum class PeriodType(val label: String) { DAY("День"), WEEK("Неделя"), MONTH("Месяц"), YEAR("Год") }
+enum class PeriodType(val label: String) { DAY("День"), WEEK("Неделя"), MONTH("Месяц"), YEAR("Год"), PERIOD("Период") }
+
+/** Свой период (вкладка «Период»): даты «с — по» или «за всё время». Запоминается между запусками. */
+object CustomPeriod {
+    private val p get() = com.kurmashev.moneta.MonetaApp.instance.getSharedPreferences("period", 0)
+    var from: Long
+        get() = p.getLong("from", range(PeriodType.MONTH, 0).from)
+        set(v) = p.edit().putLong("from", v).apply()
+    var to: Long
+        get() = p.getLong("to", startOfDay(System.currentTimeMillis()))
+        set(v) = p.edit().putLong("to", v).apply()
+    var allTime: Boolean
+        get() = p.getBoolean("all", false)
+        set(v) = p.edit().putBoolean("all", v).apply()
+}
 
 data class DateRange(val from: Long, val to: Long, val label: String)
 
@@ -93,6 +107,13 @@ fun range(type: PeriodType, offset: Int, now: Calendar = Calendar.getInstance())
             val label = "${MONTHS[c.get(Calendar.MONTH)]} ${c.get(Calendar.YEAR)}"
             c.add(Calendar.MONTH, 1)
             return DateRange(from, c.timeInMillis, label)
+        }
+        PeriodType.PERIOD -> {
+            if (CustomPeriod.allTime) return DateRange(0L, Long.MAX_VALUE, "За всё время")
+            val a = minOf(CustomPeriod.from, CustomPeriod.to); val b = maxOf(CustomPeriod.from, CustomPeriod.to)
+            val ca = Calendar.getInstance().apply { timeInMillis = a }; val cb = Calendar.getInstance().apply { timeInMillis = b }
+            fun l(x: Calendar) = "${x.get(Calendar.DAY_OF_MONTH)} ${MONTHS_SHORT[x.get(Calendar.MONTH)]} ${x.get(Calendar.YEAR)}"
+            return DateRange(startOfDay(a), startOfDay(b) + 86_400_000L, "${l(ca)} – ${l(cb)}")
         }
         PeriodType.YEAR -> {
             c.set(Calendar.DAY_OF_YEAR, 1)

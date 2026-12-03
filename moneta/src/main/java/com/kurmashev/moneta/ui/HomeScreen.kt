@@ -70,7 +70,8 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
     var ptype by rememberSaveable { mutableStateOf(PeriodType.MONTH) }
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var curFilter by rememberSaveable { mutableStateOf<String?>(null) }
-    val r = remember(ptype, offset) { range(ptype, offset) }
+    var periodVer by remember { mutableIntStateOf(0) }   // меняется, когда выбрали свои даты
+    val r = remember(ptype, offset, periodVer) { range(ptype, offset) }
 
     val allOpsInMem by Store.ops.collectAsState()
     val periodOps = remember(allOpsInMem, r) { allOpsInMem.filter { it.date >= r.from && it.date < r.to } }
@@ -151,7 +152,8 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     PeriodTabs(ptype) { ptype = it; offset = 0 }
-                    PeriodArrows(r.label, offset) { offset = it }
+                    if (ptype == PeriodType.PERIOD) PeriodRangeBar { periodVer++ }
+                    else PeriodArrows(r.label, offset) { offset = it }
                     if (present.size > 1 || present.any { it != base }) {
                         CurrencyChips(present, filter, base, Modifier.padding(bottom = 6.dp)) { curFilter = it }
                     }
@@ -273,6 +275,49 @@ fun PeriodTabs(selected: PeriodType, onSelect: (PeriodType) -> Unit) {
                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
             }
         }
+    }
+}
+
+/** Вкладка «Период»: даты «с — по» и переключатель «За всё время» */
+@Composable
+fun PeriodRangeBar(onChange: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var all by remember { mutableStateOf(CustomPeriod.allTime) }
+    var from by remember { mutableLongStateOf(CustomPeriod.from) }
+    var to by remember { mutableLongStateOf(CustomPeriod.to) }
+    val f = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale("ru"))
+    fun pick(init: Long, set: (Long) -> Unit) {
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = init }
+        android.app.DatePickerDialog(ctx, { _, y, m, d ->
+            set(java.util.Calendar.getInstance().apply { clear(); set(y, m, d) }.timeInMillis)
+        }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH)).show()
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DateBox("с", f.format(java.util.Date(from)), !all, Modifier.weight(1f)) {
+                pick(from) { from = it; CustomPeriod.from = it; all = false; CustomPeriod.allTime = false; onChange() }
+            }
+            DateBox("по", f.format(java.util.Date(to)), !all, Modifier.weight(1f)) {
+                pick(to) { to = it; CustomPeriod.to = it; all = false; CustomPeriod.allTime = false; onChange() }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp))
+            .clickable { all = !all; CustomPeriod.allTime = all; onChange() }.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("За всё время", color = C.Text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text(if (all) "все операции в приложении" else "", color = C.Dim, fontSize = 12.sp)
+            Spacer(Modifier.width(8.dp))
+            Switch(all, { all = it; CustomPeriod.allTime = it; onChange() },
+                colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold))
+        }
+    }
+}
+
+@Composable
+private fun DateBox(label: String, value: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(C.Card).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Text(label, color = C.Dim, fontSize = 11.sp)
+        Text(value, color = if (active) C.Text else C.Dim, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }
 
