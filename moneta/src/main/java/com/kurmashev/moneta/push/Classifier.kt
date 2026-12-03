@@ -25,13 +25,17 @@ package com.kurmashev.moneta.push
 
 enum class TxType { EXPENSE, INCOME, UNKNOWN }
 
+/** Особый вид операции: снятие наличных, возврат, кешбэк, комиссия (обычная покупка/доход — PLAIN) */
+enum class TxKind { PLAIN, WITHDRAWAL, REFUND, CASHBACK, FEE }
+
 data class Parsed(
     val amount: Double,
     val currency: String,
     val type: TxType,
     val balance: Double?,
     val merchant: String,
-    val score: Int
+    val score: Int,
+    val kind: TxKind = TxKind.PLAIN
 ) {
     /** Уверенно финансовое — сразу в операции, иначе — на проверку */
     val confident: Boolean
@@ -98,6 +102,12 @@ object Classifier {
         "скидк", "акци", "выгод", "предлож", "кешбэк", "кэшбэк", "бонус", "розыгрыш",
         "выиграй", "бесплат", "кредит до", "одобрен", "промокод"
     )
+    // Виды операций
+    private val WITHDRAWAL = Regex("(снятие налич|снятие с карт|снятие денег|выдача налич|банкомат|\\batm\\b|cash withdrawal|withdrawn at|withdrawal at)")
+    private val REFUND = Regex("(возврат|refund|отмена покупки|отмена операции|reversal)")
+    private val CASHBACK = Regex("(к[еэ]шб[еэ]к|cashback|cash back)")
+    private val CASHBACK_IN = Regex("(начислен|зачислен|поступил|получен|credited|received|earned)")
+    private val FEE = Regex("(списан[а-я]* комисси|комиссия за|^комиссия|commission charged|fee charged|service charge|charged a fee)")
     private val EN_DUE = Regex("\\b(due|reminder|please pay|pay now|overdue|bill is ready|outstanding)\\b")
     private val RU_DUE = listOf("к оплате", "оплатите", "напомина", "задолжен", "просроч")
 
@@ -216,14 +226,25 @@ object Classifier {
         if (balance != null) score += 2
         if (MASK.containsMatchIn(t)) score += 2
         if (currency.isNotEmpty()) score += 1
-        if (EN_PROMO.containsMatchIn(t) || RU_PROMO.any { t.contains(it) }) score -= 4
+        // ---- Вид операции ----
+        val kind = when {
+            type == TxType.EXPENSE && WITHDRAWAL.containsMatchIn(t) -> TxKind.WITHDRAWAL
+            type == TxType.INCOME && REFUND.containsMatchIn(t) -> TxKind.REFUND
+            CASHBACK.containsMatchIn(t) && CASHBACK_IN.containsMatchIn(t) -> TxKind.CASHBACK
+            type == TxType.EXPENSE && FEE.containsMatchIn(t) -> TxKind.FEE
+            else -> TxKind.PLAIN
+        }
+        val finalType = if (kind == TxKind.CASHBACK) TxType.INCOME else type
+        // «кешбэк» в рекламе — минус, а «начислен кешбэк 1 250 ₸» — настоящий доход
+        val promoText = if (kind == TxKind.CASHBACK) CASHBACK.replace(t, "") else t
+        if (EN_PROMO.containsMatchIn(promoText) || RU_PROMO.any { promoText.contains(it) }) score -= 4
         if (EN_DUE.containsMatchIn(t) || RU_DUE.any { t.contains(it) }) score -= 3
         if (CODE_WORDS.containsMatchIn(t) && CODE_DIGITS.containsMatchIn(t)) score -= 5
         if (trust > 0) score += 3
         if (estimated) score -= 3 // посчитанный итог — всегда на проверку
         if (score <= 0) return null
 
-        return Parsed(amount, currency, type, balance, merchant(orig, type, title, app), score)
+        return Parsed(amount, currency, finalType, balance, merchant(orig, finalType, title, app), score, kind)
     }
 
     private fun firstIndex(t: String, en: Regex, ru: List<String>): Int {

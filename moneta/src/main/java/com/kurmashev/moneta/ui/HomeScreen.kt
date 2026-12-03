@@ -64,7 +64,7 @@ fun rememberTotal(): Pair<Double, List<String>> {
 }
 
 @Composable
-fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, String?) -> Unit, onInbox: () -> Unit, onTrip: () -> Unit = {}, onCandles: () -> Unit = {}) {
+fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, String?) -> Unit, onInbox: () -> Unit, onTrip: () -> Unit = {}, onCandles: () -> Unit = {}, onRecurring: () -> Unit = {}) {
     val dao = MonetaApp.dao
     val base = MonetaApp.instance.prefs.baseCurrency
 
@@ -201,6 +201,8 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                     }
                 }
             }
+            // ---- Регулярные платежи, срок которых наступил ----
+            item { DueRecurringBanner(onRecurring) }
             // ---- Поездка ----
             if (trip != null) item {
                 Row(
@@ -488,9 +490,10 @@ fun OpRow(o: OperationEntity, c: CategoryEntity?, subtitle: String, onClick: () 
                 Text(subtitle, color = C.Dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(horizontalAlignment = Alignment.End) {
-            val inc = o.type == OpType.INCOME
+            // возврат — отрицательный расход: показываем «+… ↩»
+            val inc = o.type == OpType.INCOME || o.amount < 0
             Text(
-                (if (inc) "+" else "−") + money(o.amount, o.currency),
+                (if (inc) "+" else "−") + money(kotlin.math.abs(o.amount), o.currency) + if (o.type == OpType.EXPENSE && o.amount < 0) " ↩" else "",
                 color = if (inc) C.Income else if (Appearance.coloredAmounts) C.Expense else C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold
             )
             if (o.currency != base) Text("≈ ${money(o.amountBase, base)}", color = C.Dim, fontSize = 12.sp)

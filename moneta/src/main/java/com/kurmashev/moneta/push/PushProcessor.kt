@@ -2,6 +2,7 @@ package com.kurmashev.moneta.push
 
 import com.kurmashev.moneta.data.*
 import com.kurmashev.moneta.MonetaApp
+import kotlinx.coroutines.flow.first
 
 /*
  * Что делаем с финансовым уведомлением:
@@ -89,6 +90,48 @@ object PushProcessor {
         val cur = p.currency.ifEmpty { account?.currency ?: base }
 
         if (p.confident && type != null && account != null && cur == account.currency) {
+            val trip = MonetaApp.instance.prefs.activeTripId.ifEmpty { null }
+            when (p.kind) {
+                // Снятие наличных — не расход, а перевод с карты в «Наличные»
+                TxKind.WITHDRAWAL -> {
+                    val cash = Special.cash(dao, cur)
+                    if (cash.id != account.id) {
+                        dao.upsertTransfer(TransferEntity(fromAccountId = account.id, toAccountId = cash.id, fromAmount = p.amount,
+                            toAmount = p.amount, date = time, comment = "Снятие наличных" + if (p.merchant.isNotBlank()) ": ${p.merchant}" else ""))
+                        return true
+                    }
+                }
+                // Возврат — уменьшает расход в категории исходной покупки (отрицательный расход)
+                TxKind.REFUND -> {
+                    val orig = dao.allOperations().first().firstOrNull {
+                        it.type == OpType.EXPENSE && it.amount > 0 && it.currency == cur && it.accountId == account.id &&
+                            time - it.date in 0..90L * 86_400_000L && (p.merchant.isBlank() || merchantKey(it.comment) == merchantKey(p.merchant)) &&
+                            kotlin.math.abs(it.amount - p.amount) < 0.011
+                    }
+                    val cat = orig?.categoryId ?: (dao.merchantRule(merchantKey(p.merchant), OpType.EXPENSE)?.categoryId)
+                    if (cat != null) {
+                        val rate = Rates.rate(dao, time, cur, base) ?: 1.0
+                        dao.upsertOperation(OperationEntity(
+                            type = OpType.EXPENSE, amount = -p.amount, currency = cur, amountBase = -p.amount * rate, rate = rate,
+                            accountId = account.id, categoryId = cat, date = time, comment = "Возврат: ${p.merchant.ifBlank { orig?.comment ?: "" }}".trimEnd(' ', ':'),
+                            tags = "возврат", source = Source.PUSH, tripId = orig?.tripId ?: trip
+                        ))
+                        return true
+                    }
+                }
+                TxKind.CASHBACK, TxKind.FEE -> {
+                    val c = if (p.kind == TxKind.CASHBACK) Special.cashback(dao) else Special.fees(dao)
+                    val rate = Rates.rate(dao, time, cur, base) ?: 1.0
+                    dao.upsertOperation(OperationEntity(
+                        type = c.type, amount = p.amount, currency = cur, amountBase = p.amount * rate, rate = rate,
+                        accountId = account.id, categoryId = c.id, date = time,
+                        comment = (if (p.kind == TxKind.CASHBACK) "Кешбэк" else "Комиссия") + if (p.merchant.isNotBlank()) ": ${p.merchant}" else "",
+                        source = Source.PUSH, tripId = trip
+                    ))
+                    return true
+                }
+                TxKind.PLAIN -> {}
+            }
             val cats = dao.categoriesOnce()
             val cat = dao.merchantRule(merchantKey(p.merchant), type)?.let { r -> cats.firstOrNull { it.id == r.categoryId } }
                 ?: pickCategory(cats, type, guessKey("$title $text ${p.merchant}", type))

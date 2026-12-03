@@ -186,3 +186,26 @@ data class BudgetEntity(
     val updatedAt: Long = System.currentTimeMillis(),
     val deleted: Boolean = false
 )
+
+// ======================= Регулярные платежи =======================
+
+/**
+ * Регулярный платёж или доход: аренда, связь, подписка, зарплата.
+ * period: month | week | year. nextDate — когда ждём следующий раз.
+ * Платёж не считается совершённым, пока вы его не подтвердите («Записать»).
+ */
+@Entity(tableName = "recurring")
+data class RecurringEntity(
+    @PrimaryKey val id: String = newId(),
+    val name: String,
+    val type: String = OpType.EXPENSE,
+    val amount: Double,
+    val currency: String,
+    val accountId: String,
+    val categoryId: String,
+    val period: String = "month",
+    val nextDate: Long,
+    val remind: Boolean = true,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deleted: Boolean = false
+)

@@ -72,6 +72,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         }
         SyncWorker.soon(this, 2)
         SyncWorker.periodic(this)
+        com.kurmashev.moneta.data.Recurring.schedule(this)
     }
 
     override fun onStop() {
@@ -219,8 +220,11 @@ fun AppRoot() {
                     onCategory = { id, p, off, cur -> nav.navigate("cat/$id/${p.name}/$off/${cur ?: "ALL"}") },
                     onInbox = { nav.navigate("push") },
                     onTrip = { nav.navigate("trip") },
-                    onCandles = { nav.navigate("candles") }
+                    onCandles = { nav.navigate("candles") },
+                    onRecurring = { nav.navigate("recurring") }
                 )
+            }
+            composable("recurring") { RecurringScreen { nav.popBackStack() }
             }
             composable("candles") { CandlesScreen { nav.popBackStack() }
             }
@@ -255,7 +259,8 @@ fun AppRoot() {
             composable("more") {
                 MoreScreen(onImport = { nav.navigate("import") }, onGoogle = { nav.navigate("google") }, onPush = { nav.navigate("push") },
                     onCategories = { nav.navigate("categories/EXPENSE") }, onTrip = { nav.navigate("trip") },
-                    onAppearance = { nav.navigate("appearance") }, onBudgets = { nav.navigate("budgets") }, onCandles = { nav.navigate("candles") })
+                    onAppearance = { nav.navigate("appearance") }, onBudgets = { nav.navigate("budgets") }, onCandles = { nav.navigate("candles") },
+                    onRecurring = { nav.navigate("recurring") })
             }
             composable("budgets") { BudgetsScreen { nav.popBackStack() }
             }

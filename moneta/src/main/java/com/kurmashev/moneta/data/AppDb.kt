@@ -203,6 +203,16 @@ interface MonetaDao {
     @Upsert
     suspend fun upsertBudget(b: BudgetEntity)
 
+    // ---- Регулярные платежи ----
+    @Query("SELECT * FROM recurring WHERE deleted = 0 ORDER BY nextDate")
+    fun recurring(): Flow<List<RecurringEntity>>
+
+    @Query("SELECT * FROM recurring WHERE deleted = 0")
+    suspend fun recurringOnce(): List<RecurringEntity>
+
+    @Upsert
+    suspend fun upsertRecurring(r: RecurringEntity)
+
     // ---- Импорт «Заменить все данные»: всё старое помечается удалённым (удаление уйдёт и в таблицу) ----
     @Query("UPDATE operations SET deleted = 1, importKey = NULL, updatedAt = :now")
     suspend fun wipeOperations(now: Long)
@@ -328,8 +338,8 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 
 @Database(
     entities = [AccountEntity::class, CategoryEntity::class, OperationEntity::class, TransferEntity::class, RateEntity::class,
-        PushItemEntity::class, SourceRuleEntity::class, MerchantRuleEntity::class, ReceiptEntity::class, TripEntity::class, BudgetEntity::class],
-    version = 6,
+        PushItemEntity::class, SourceRuleEntity::class, MerchantRuleEntity::class, ReceiptEntity::class, TripEntity::class, BudgetEntity::class, RecurringEntity::class],
+    version = 7,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -338,7 +348,19 @@ abstract class AppDb : RoomDatabase() {
     companion object {
         fun build(ctx: Context): AppDb =
             Room.databaseBuilder(ctx, AppDb::class.java, "moneta.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
+    }
+}
+
+/** v6 → v7: регулярные платежи */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `recurring` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, " +
+                "`amount` REAL NOT NULL, `currency` TEXT NOT NULL, `accountId` TEXT NOT NULL, `categoryId` TEXT NOT NULL, " +
+                "`period` TEXT NOT NULL, `nextDate` INTEGER NOT NULL, `remind` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                "`deleted` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+        )
     }
 }

@@ -225,16 +225,7 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, onDone: () -> Unit
 }
 
 /** Категория «Комиссии» — создаём, если её ещё нет */
-private suspend fun feeCategory(): CategoryEntity {
-    val dao = MonetaApp.dao
-    val cats = dao.categoriesOnce()
-    cats.firstOrNull { it.type == OpType.EXPENSE && it.name.trim().lowercase() in listOf("комиссии", "комиссия", "комиссии банка") }
-        ?.let { return it }
-    val c = CategoryEntity(name = "Комиссии", type = OpType.EXPENSE, icon = "fee", color = 0xFF9AA5A0,
-        sort = (cats.maxOfOrNull { it.sort } ?: 0) + 1)
-    dao.upsertCategory(c)
-    return c
-}
+private suspend fun feeCategory(): CategoryEntity = Special.fees(MonetaApp.dao)
 
 /** Ряд плиток счетов с балансом; выбранная — с золотой рамкой */
 @Composable

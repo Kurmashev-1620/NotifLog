@@ -141,3 +141,25 @@ class ClassifierTest {
         assertEquals(500.0, Classifier.parseNum("500.00")!!, 0.001)
     }
 }
+
+class KindsTest {
+    private fun k(text: String) = com.kurmashev.moneta.push.Classifier.classify("kz.kaspi.mobile", "Kaspi.kz", "Kaspi", text)
+    @org.junit.Test fun withdrawal() {
+        val p = k("Снятие наличных 20 000 ₸ в банкомате. Карта *4821. Доступно 100 000 ₸")!!
+        org.junit.Assert.assertEquals(com.kurmashev.moneta.push.TxKind.WITHDRAWAL, p.kind)
+    }
+    @org.junit.Test fun refund() {
+        val p = k("Возврат 5 000 ₸ от MAGNUM на карту *4821. Доступно 105 000 ₸")!!
+        org.junit.Assert.assertEquals(com.kurmashev.moneta.push.TxKind.REFUND, p.kind)
+    }
+    @org.junit.Test fun cashbackIsIncomeNotPromo() {
+        val p = k("Начислен кешбэк 1 250 ₸ на карту *4821. Доступно 106 250 ₸")!!
+        org.junit.Assert.assertEquals(com.kurmashev.moneta.push.TxKind.CASHBACK, p.kind)
+        org.junit.Assert.assertEquals(com.kurmashev.moneta.push.TxType.INCOME, p.type)
+        org.junit.Assert.assertTrue(p.confident)
+    }
+    @org.junit.Test fun plainPurchase() {
+        val p = k("Покупка 12 450 ₸ SUPERMARKET, карта *4821. Доступно 487 550 ₸")!!
+        org.junit.Assert.assertEquals(com.kurmashev.moneta.push.TxKind.PLAIN, p.kind)
+    }
+}

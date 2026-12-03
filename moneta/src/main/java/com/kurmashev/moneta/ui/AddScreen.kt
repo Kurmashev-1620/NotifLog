@@ -128,7 +128,8 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
 
     fun save() {
         when {
-            amount == null || amount <= 0 -> { Toast.makeText(ctx, "Введите сумму", Toast.LENGTH_SHORT).show(); return }
+            // отрицательная сумма допустима только у возврата, который уже был отрицательным
+            amount == null || amount == 0.0 || (amount < 0 && (editing?.amount ?: 0.0) >= 0) -> { Toast.makeText(ctx, "Введите сумму", Toast.LENGTH_SHORT).show(); return }
             categoryId == null -> { Toast.makeText(ctx, "Выберите категорию", Toast.LENGTH_SHORT).show(); return }
             account == null -> { Toast.makeText(ctx, "Нет счёта", Toast.LENGTH_SHORT).show(); return }
         }
@@ -352,7 +353,7 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
         }
 
         // ---- Кнопка сохранения ----
-        val ready = amount != null && amount > 0 && categoryId != null
+        val ready = amount != null && amount != 0.0 && categoryId != null
         Button(
             onClick = { save() },
             colors = ButtonDefaults.buttonColors(containerColor = if (ready) C.Gold else C.Gold.copy(alpha = 0.45f), contentColor = C.OnAccent),
