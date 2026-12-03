@@ -31,6 +31,10 @@ object Candles {
         }
     }
 
+    /** Операции в основной валюте (по курсу дня операции, как они и записаны) */
+    fun pointsBase(ops: List<OperationEntity>): List<Pair<Long, Double>> =
+        ops.sortedBy { it.date }.map { o -> o.date to if (o.type == OpType.INCOME) o.amountBase else -o.amountBase }
+
     /** Операции в долларах со знаком (+ доход, − расход), по времени */
     fun points(ops: List<OperationEntity>, rates: List<RateEntity>, base: String): List<Pair<Long, Double>> {
         val book = RateBook(rates)

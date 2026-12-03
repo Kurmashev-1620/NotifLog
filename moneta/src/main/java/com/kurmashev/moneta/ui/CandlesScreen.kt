@@ -41,11 +41,22 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private fun usd(v: Double) = String.format(Locale.US, "%,.2f", v)
-private fun usdShort(v: Double) = when {
-    abs(v) >= 1_000_000 -> String.format(Locale.US, "%.2fM", v / 1_000_000)
-    abs(v) >= 10_000 -> String.format(Locale.US, "%.1fK", v / 1000)
-    else -> String.format(Locale.US, "%,.0f", v)
+/** Валюта графика: основная (тенге) или доллары */
+private var chartCur = "KZT"
+
+private fun usd(v: Double) = if (chartCur == "USD") "$" + String.format(Locale.US, "%,.2f", v) else money(v, chartCur)
+private fun usdShort(v: Double): String {
+    val a = abs(v)
+    if (chartCur == "USD") return when {
+        a >= 1_000_000 -> String.format(Locale.US, "%.2fM", v / 1_000_000)
+        a >= 10_000 -> String.format(Locale.US, "%.1fK", v / 1000)
+        else -> String.format(Locale.US, "%,.0f", v)
+    }
+    return when {
+        a >= 1_000_000 -> String.format(Locale("ru"), "%.2f млн", v / 1_000_000)
+        a >= 10_000 -> String.format(Locale("ru"), "%.0f тыс", v / 1000)
+        else -> String.format(Locale("ru"), "%,.0f", v)
+    }
 }
 
 /** Свечной график «капитала» в долларах — как курс на бирже */
@@ -56,9 +67,11 @@ fun CandlesScreen(onBack: () -> Unit) {
     var rates by remember { mutableStateOf<List<RateEntity>?>(null) }
     LaunchedEffect(Unit) { rates = MonetaApp.dao.allRates() }
     var interval by remember { mutableStateOf(PeriodType.WEEK) }
-    val candles = remember(ops, rates, interval) {
-        val r = rates ?: return@remember emptyList()
-        Candles.build(Candles.points(ops, r, base), interval)
+    var cur by remember { mutableStateOf(base) }
+    chartCur = cur
+    val candles = remember(ops, rates, interval, cur) {
+        if (cur == base) Candles.build(Candles.pointsBase(ops), interval)
+        else { val r = rates ?: return@remember emptyList(); Candles.build(Candles.points(ops, r, base), interval) }
     }
     var selected by remember(interval) { mutableStateOf<Int?>(null) }
 
@@ -72,8 +85,18 @@ fun CandlesScreen(onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
             Column {
-                Text("CAPITAL/USD", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("доходы − расходы, в долларах", color = C.Dim, fontSize = 12.sp)
+                Text("CAPITAL/$cur", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("доходы − расходы", color = C.Dim, fontSize = 12.sp)
+            }
+            Spacer(Modifier.weight(1f))
+            // валюта графика
+            Row(Modifier.clip(RoundedCornerShape(10.dp)).background(C.Card).padding(3.dp)) {
+                listOf(base, "USD").distinct().forEach { c ->
+                    val sel = c == cur
+                    Text("${symbol(c)} $c", color = if (sel) C.Text else C.Dim, fontSize = 13.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel) C.CardHi else Color.Transparent)
+                            .clickable { cur = c; selected = null }.padding(horizontal = 10.dp, vertical = 6.dp))
+                }
             }
         }
         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -105,7 +128,7 @@ fun CandlesScreen(onBack: () -> Unit) {
             }
 
             when {
-                rates == null -> Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = C.Mint) }
+                rates == null && cur != base -> Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = C.Mint) }
                 candles.isEmpty() -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
                     Text("Нет операций или курсов валют", color = C.Dim)
                 }
@@ -124,7 +147,7 @@ fun CandlesScreen(onBack: () -> Unit) {
                 Row { Cell("Доходы", "+" + usd(c.income), green, Modifier.weight(1f)); Cell("Расходы", "−" + usd(c.expense), red, Modifier.weight(1f)) }
                 Text("операций: ${c.count}", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             }
-            Text("Каждая операция переводится в доллары по курсу своего дня. Доход поднимает график, расход опускает. " +
+            Text("Суммы берутся в ${symbol(cur)} по курсу дня каждой операции. Доход поднимает график, расход опускает. " +
                 "Свечу можно выбрать нажатием; график листается пальцем и масштабируется щипком.",
                 color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp))
         }
