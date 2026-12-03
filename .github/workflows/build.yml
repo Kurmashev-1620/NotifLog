@@ -47,7 +47,12 @@ jobs:
           VC=$((GITHUB_RUN_NUMBER + 100))
           VN=$(grep -oP 'versionName = "\K[^"]+' moneta/build.gradle.kts)
           cp moneta/build/outputs/apk/release/moneta-release.apk moneta.apk
+          # тот же коммит уже выпущен (например, сборка запущена дважды) — второй релиз не делаем
+          if gh release view --json body -q .body 2>/dev/null | grep -q "commit $GITHUB_SHA"; then
+            echo "Коммит уже выпущен — пропускаю"; exit 0
+          fi
           git log -1 --pretty=%B | grep -v -e '^Co-Authored-By' -e '^Claude-Session' > notes.txt
+          printf '\n\ncommit %s\n' "$GITHUB_SHA" >> notes.txt
           gh release create "moneta-$VC" moneta.apk --title "Moneta $VN (сборка $VC)" --notes-file notes.txt --latest
           # храним только 5 последних сборок
           gh release list --limit 100 --json tagName -q '.[5:][].tagName' | xargs -r -n1 gh release delete --cleanup-tag -y
