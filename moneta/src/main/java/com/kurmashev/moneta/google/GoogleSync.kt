@@ -183,11 +183,17 @@ object GoogleSync {
         var changes = 0
         val accs = dao.accountsOnce().toMutableList()
         val cats = dao.categoriesOnce().toMutableList()
+        // удалённое в приложении (в т.ч. «Импорт → Заменить все данные») из таблицы не возвращаем
+        val goneAcc = dao.deletedAccountIds().toHashSet()
+        val goneCat = dao.deletedCategoryIds().toHashSet()
+        val goneOps = dao.deletedOperationIds().toHashSet()
+        val goneTr = dao.deletedTransferIds().toHashSet()
+        val goneTrips = dao.deletedTripIds().toHashSet()
 
         // Счета и категории: только добавляем отсутствующие (нужно при восстановлении на новом телефоне)
         for (r in read(token, id, "'${SheetRows.ACCOUNTS}'!A2:H")) {
             val aid = SheetRows.str(r.getOrNull(0)); val name = SheetRows.str(r.getOrNull(1))
-            if (name.isEmpty() || accs.any { it.id == aid || it.name.equals(name, true) }) continue
+            if (name.isEmpty() || aid in goneAcc || accs.any { it.id == aid || it.name.equals(name, true) }) continue
             val a = AccountEntity(
                 id = aid.ifEmpty { newId() }, name = name, currency = SheetRows.str(r.getOrNull(2)).uppercase().ifEmpty { base },
                 initialBalance = SheetRows.num(r.getOrNull(3)) ?: 0.0, hidden = SheetRows.str(r.getOrNull(6)).isNotEmpty(),
@@ -199,7 +205,7 @@ object GoogleSync {
         for (r in catRows) {
             val cid = SheetRows.str(r.getOrNull(0)); val name = SheetRows.str(r.getOrNull(1))
             val type = SheetRows.typeFrom(SheetRows.str(r.getOrNull(2)))
-            if (name.isEmpty() || cats.any { it.id == cid || (it.type == type && it.name.equals(name, true)) }) continue
+            if (name.isEmpty() || cid in goneCat || cats.any { it.id == cid || (it.type == type && it.name.equals(name, true)) }) continue
             val color = SheetRows.str(r.getOrNull(4)).removePrefix("#").toLongOrNull(16)?.let { it or 0xFF000000 } ?: 0xFF9AA5A0
             val c = CategoryEntity(
                 id = cid.ifEmpty { newId() }, name = name, type = type,
@@ -241,7 +247,7 @@ object GoogleSync {
             for (r in read(token, id, "'${SheetRows.TRIPS}'!A2:F200")) {
                 val tid = SheetRows.str(r.getOrNull(0))
                 if (tid.isEmpty()) break // список закончился — дальше таблицы по поездкам
-                if (trips.any { it.id == tid }) continue
+                if (tid in goneTrips || trips.any { it.id == tid }) continue
                 val start = SheetRows.num(r.getOrNull(4))?.let { SheetRows.serialToMs(it, tz) } ?: continue
                 val t = TripEntity(id = tid, name = SheetRows.str(r.getOrNull(1)), country = SheetRows.str(r.getOrNull(2)),
                     currency = SheetRows.str(r.getOrNull(3)).uppercase().ifEmpty { base }, start = start,
@@ -261,6 +267,7 @@ object GoogleSync {
             val last = if (oid.isEmpty()) null else hashes[oid]
             val existing = local[oid]
             when {
+                oid.isNotEmpty() && oid in goneOps -> continue            // удалена в приложении
                 oid.isNotEmpty() && last == h -> continue                 // не менялась
                 oid.isNotEmpty() && existing == null && last != null -> continue // удалена в приложении
                 oid.isNotEmpty() && existing != null && last == null -> continue // нет истории — верим приложению
@@ -299,7 +306,7 @@ object GoogleSync {
         val trs = dao.transfersOnce().associateBy { it.id }
         for (r in read(token, id, "'${SheetRows.TRANSFERS}'!A2:I")) {
             val tid = SheetRows.str(r.getOrNull(0))
-            if (tid.isEmpty() || trs.containsKey(tid)) continue
+            if (tid.isEmpty() || tid in goneTr || trs.containsKey(tid)) continue
             val date = SheetRows.num(r.getOrNull(1))?.let { SheetRows.serialToMs(it, tz) } ?: continue
             val fa = SheetRows.num(r.getOrNull(4)) ?: continue
             val from = account(SheetRows.str(r.getOrNull(2)), SheetRows.str(r.getOrNull(5)).uppercase())

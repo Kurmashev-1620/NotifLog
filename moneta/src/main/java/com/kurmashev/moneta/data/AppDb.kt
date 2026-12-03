@@ -183,6 +183,59 @@ interface MonetaDao {
 
     @Upsert
     suspend fun upsertBudget(b: BudgetEntity)
+
+    // ---- Импорт «Заменить все данные»: всё старое помечается удалённым (удаление уйдёт и в таблицу) ----
+    @Query("UPDATE operations SET deleted = 1, importKey = NULL, updatedAt = :now")
+    suspend fun wipeOperations(now: Long)
+
+    @Query("UPDATE transfers SET deleted = 1, importKey = NULL, updatedAt = :now")
+    suspend fun wipeTransfers(now: Long)
+
+    @Query("UPDATE accounts SET deleted = 1, updatedAt = :now")
+    suspend fun wipeAccounts(now: Long)
+
+    @Query("UPDATE categories SET deleted = 1, updatedAt = :now")
+    suspend fun wipeCategories(now: Long)
+
+    @Query("UPDATE receipts SET deleted = 1, updatedAt = :now")
+    suspend fun wipeReceipts(now: Long)
+
+    @Query("UPDATE trips SET deleted = 1, updatedAt = :now")
+    suspend fun wipeTrips(now: Long)
+
+    @Query("UPDATE budgets SET deleted = 1, updatedAt = :now")
+    suspend fun wipeBudgets(now: Long)
+
+    @Query("SELECT * FROM merchant_rules")
+    suspend fun merchantRulesOnce(): List<MerchantRuleEntity>
+
+    @Query("DELETE FROM merchant_rules")
+    suspend fun clearMerchantRules()
+
+    @Upsert
+    suspend fun upsertMerchantRules(list: List<MerchantRuleEntity>)
+
+    @Query("SELECT * FROM source_rules")
+    suspend fun sourceRulesOnce(): List<SourceRuleEntity>
+
+    @Upsert
+    suspend fun upsertSourceRules(list: List<SourceRuleEntity>)
+
+    // ---- Удалённые в приложении — синхронизация не должна возвращать их из таблицы ----
+    @Query("SELECT id FROM accounts WHERE deleted = 1")
+    suspend fun deletedAccountIds(): List<String>
+
+    @Query("SELECT id FROM categories WHERE deleted = 1")
+    suspend fun deletedCategoryIds(): List<String>
+
+    @Query("SELECT id FROM operations WHERE deleted = 1")
+    suspend fun deletedOperationIds(): List<String>
+
+    @Query("SELECT id FROM transfers WHERE deleted = 1")
+    suspend fun deletedTransferIds(): List<String>
+
+    @Query("SELECT id FROM trips WHERE deleted = 1")
+    suspend fun deletedTripIds(): List<String>
 }
 
 /** v5 → v6: бюджеты */

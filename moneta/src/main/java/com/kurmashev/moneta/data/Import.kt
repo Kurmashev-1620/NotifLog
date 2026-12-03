@@ -259,6 +259,49 @@ data class ImportResult(
 
 object Importer {
 
+    /** Что было до полной замены — чтобы перепривязать правила пушей и магазинов к новым счетам/категориям по названию */
+    data class OldLinks(
+        val accounts: Map<String, String>,                 // id → название (нижний регистр)
+        val categories: Map<String, Pair<String, String>>, // id → (тип, название)
+        val merchantRules: List<MerchantRuleEntity>,
+        val sourceRules: List<SourceRuleEntity>
+    )
+
+    /**
+     * «Заменить все данные»: операции, переводы, счета, категории, бюджеты, поездки и чеки помечаются удалёнными
+     * (удаление уходит и в Google Таблицу). Правила пушей и магазинов запоминаются и потом перепривязываются.
+     */
+    suspend fun wipeAll(dao: MonetaDao, now: Long = System.currentTimeMillis()): OldLinks {
+        val old = OldLinks(
+            dao.accountsOnce().associate { it.id to it.name.trim().lowercase() },
+            dao.categoriesOnce().associate { it.id to (it.type to it.name.trim().lowercase()) },
+            dao.merchantRulesOnce(),
+            dao.sourceRulesOnce()
+        )
+        dao.wipeOperations(now)
+        dao.wipeTransfers(now)
+        dao.wipeReceipts(now)
+        dao.wipeTrips(now)
+        dao.wipeBudgets(now)
+        dao.wipeCategories(now)
+        dao.wipeAccounts(now)
+        dao.clearMerchantRules()
+        return old
+    }
+
+    /** После импорта: правила → новые счета/категории с тем же названием. Возвращает старый id счёта → новый id. */
+    suspend fun relink(dao: MonetaDao, old: OldLinks): Map<String, String> {
+        val accByName = dao.accountsOnce().associateBy { it.name.trim().lowercase() }
+        val catByKey = dao.categoriesOnce().associateBy { it.type to it.name.trim().lowercase() }
+        dao.upsertMerchantRules(old.merchantRules.mapNotNull { r ->
+            old.categories[r.categoryId]?.let { catByKey[it] }?.let { r.copy(categoryId = it.id) }
+        })
+        dao.upsertSourceRules(old.sourceRules.map { r ->
+            r.copy(accountId = r.accountId?.let { old.accounts[it] }?.let { accByName[it]?.id })
+        })
+        return old.accounts.mapNotNull { (id, n) -> accByName[n]?.let { id to it.id } }.toMap()
+    }
+
     /** Иконка по названию категории или счёта */
     fun guessIcon(name: String, isAccount: Boolean = false): String {
         val n = name.lowercase()

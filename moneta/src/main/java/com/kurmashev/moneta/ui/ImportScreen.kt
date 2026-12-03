@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.room.withTransaction
 import com.kurmashev.moneta.MonetaApp
 import com.kurmashev.moneta.data.*
 import kotlinx.coroutines.Dispatchers
@@ -47,8 +48,11 @@ fun ImportScreen(onBack: () -> Unit) {
     val transfers by Store.transfers.collectAsState()
     val bal by Store.balances.collectAsState()
     val inputs = remember { mutableStateMapOf<String, String>() }
+    var replace by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
 
     fun run(uri: Uri) {
+        val wipe = replace
         error = null; result = null; saved = false
         status = "Читаю файл…"
         scope.launch {
@@ -59,8 +63,27 @@ fun ImportScreen(onBack: () -> Unit) {
                 }
                 if (parsed.ops.isEmpty() && parsed.transfers.isEmpty()) {
                     error = "В файле не найдено листов «Расходы», «Доходы» или «Переводы» с колонкой «Дата»"
-                } else {
+                } else if (!wipe) {
                     result = Importer.apply(dao, parsed, base) { status = it }
+                } else {
+                    // курсы для чужой валюты учёта качаем заранее — внутри транзакции сеть не нужна
+                    if (parsed.fileBase != base) {
+                        status = "Курсы валют…"
+                        parsed.ops.filter { it.currency.isNotEmpty() && it.currency != base }
+                            .distinctBy { Rates.day(it.date) to it.currency }
+                            .forEach { Rates.rate(dao, it.date, it.currency, base) }
+                    }
+                    status = "Удаляю старые данные…"
+                    val (r, accMap) = MonetaApp.instance.db.withTransaction {
+                        val old = Importer.wipeAll(dao)
+                        val r = Importer.apply(dao, parsed, base) { status = it }
+                        r to Importer.relink(dao, old)
+                    }
+                    val pr = MonetaApp.instance.prefs
+                    pr.activeTripId = ""
+                    pr.homeAccountId = accMap[pr.homeAccountId] ?: ""
+                    pr.lastAccountId = accMap[pr.lastAccountId] ?: ""
+                    result = r
                 }
             } catch (e: Exception) {
                 error = "Не удалось прочитать файл: ${e.message}"
@@ -72,6 +95,21 @@ fun ImportScreen(onBack: () -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) run(uri)
     }
+
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false }, containerColor = C.Card,
+        title = { Text("Заменить все данные?", color = C.Text) },
+        text = {
+            Text("Будут удалены все операции, переводы, счета, категории, бюджеты, поездки и чеки — " +
+                "в приложении и в Google Таблице. Вместо них загрузится выбранный файл.\n\n" +
+                "Правила пушей и магазинов сохранятся и привяжутся к счетам и категориям с теми же названиями. " +
+                "Резервные копии на Google Диске остаются.", color = C.Dim)
+        },
+        confirmButton = {
+            TextButton({ confirm = false; picker.launch(XLSX_TYPES) }) { Text("Выбрать файл и заменить", color = C.Expense) }
+        },
+        dismissButton = { TextButton({ confirm = false }) { Text("Отмена", color = C.Mint) } }
+    )
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -91,12 +129,26 @@ fun ImportScreen(onBack: () -> Unit) {
                         "не создаст дубликатов — можно докачивать новые выгрузки.")
             }
             item {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Заменить все данные", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (replace) "Всё, что сейчас есть в приложении, удалится и заменится данными из файла"
+                            else "Выключено — файл добавится к текущим данным",
+                            color = if (replace) C.Expense else C.Dim, fontSize = 13.sp
+                        )
+                    }
+                    Switch(replace, { replace = it }, enabled = status == null)
+                }
+            }
+            item {
                 Button(
                     onClick = {
-                        picker.launch(arrayOf(
-                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            "application/octet-stream", "application/zip"
-                        ))
+                        if (replace) confirm = true
+                        else picker.launch(XLSX_TYPES)
                     },
                     enabled = status == null,
                     modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)
@@ -164,6 +216,11 @@ fun ImportScreen(onBack: () -> Unit) {
         }
     }
 }
+
+private val XLSX_TYPES = arrayOf(
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/octet-stream", "application/zip"
+)
 
 @Composable
 private fun InfoCard(title: String, text: String) {
