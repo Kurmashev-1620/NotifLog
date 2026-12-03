@@ -160,3 +160,40 @@ class CandlesTest {
         org.junit.Assert.assertEquals(-20.0, p.single().second, 0.001)
     }
 }
+
+class RetentionTest {
+    @org.junit.Test fun keepsDaysWeeksMonths() {
+        val today = java.time.LocalDate.parse("2026-12-03")
+        val names = (0..400).map { "moneta-backup-${today.minusDays(it.toLong())}.json" }
+        val keep = com.kurmashev.moneta.data.Retention.keep(names, "2026-12-03")
+        org.junit.Assert.assertTrue(keep.contains("moneta-backup-2026-12-03.json"))
+        org.junit.Assert.assertTrue(keep.contains("moneta-backup-${today.minusDays(29)}.json"))
+        org.junit.Assert.assertFalse(keep.contains("moneta-backup-${today.minusDays(400)}.json"))
+        // 30 дней + примерно 8 недель + примерно 9 месяцев
+        org.junit.Assert.assertTrue(keep.size in 45..52)
+    }
+}
+
+class AnalyticsTest {
+    @org.junit.Test fun summaryAndDeltas() {
+        fun op(t: String, v: Double, d: Long, cat: String = "food") = com.kurmashev.moneta.data.OperationEntity(type = t, amount = v,
+            currency = "KZT", amountBase = v, accountId = "a", categoryId = cat, date = d, comment = "Magnum")
+        val day = 86_400_000L
+        val now = com.kurmashev.moneta.data.DateRange(10 * day, 20 * day, "now")
+        val before = com.kurmashev.moneta.data.DateRange(0, 10 * day, "before")
+        val ops = listOf(op("INCOME", 100000.0, 11 * day), op("EXPENSE", 30000.0, 12 * day), op("EXPENSE", 10000.0, 2 * day))
+        val s = com.kurmashev.moneta.data.Analytics.summary(ops, now.from, now.to, 30 * day)
+        org.junit.Assert.assertEquals(0.7, s.savingsRate!!, 0.0001)
+        org.junit.Assert.assertEquals(3000.0, s.perDay, 0.01)
+        val d = com.kurmashev.moneta.data.Analytics.deltas(ops, emptyList(), now, before).single()
+        org.junit.Assert.assertEquals(20000.0, d.diff, 0.01)
+        org.junit.Assert.assertEquals(200.0, d.pct!!, 0.01)
+    }
+
+    @org.junit.Test fun xlsxIsZip() {
+        val b = com.kurmashev.moneta.data.Export.xlsx(listOf("Операции" to listOf(listOf<Any>("Дата", "Сумма"), listOf<Any>("01.12.2026", 1500.5))))
+        org.junit.Assert.assertEquals('P'.code.toByte(), b[0]); org.junit.Assert.assertEquals('K'.code.toByte(), b[1])
+        val csv = String(com.kurmashev.moneta.data.Export.csv(listOf(listOf<Any>("a;b", 1.5))), Charsets.UTF_8)
+        org.junit.Assert.assertTrue(csv.contains("\"a;b\";1,5"))
+    }
+}

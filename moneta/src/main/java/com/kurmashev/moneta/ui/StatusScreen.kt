@@ -1,0 +1,122 @@
+package com.kurmashev.moneta.ui
+
+import android.content.Intent
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
+import com.kurmashev.moneta.MonetaApp
+import com.kurmashev.moneta.data.*
+import com.kurmashev.moneta.google.SyncWorker
+import com.kurmashev.moneta.update.Updater
+
+private enum class Lvl { OK, WARN, BAD }
+
+private fun ago(ms: Long): String {
+    if (ms <= 0) return "ещё не было"
+    val m = (System.currentTimeMillis() - ms) / 60_000
+    return when {
+        m < 1 -> "только что"; m < 60 -> "$m мин назад"; m < 24 * 60 -> "${m / 60} ч назад"
+        else -> "${m / (24 * 60)} дн назад"
+    }
+}
+
+/** «Ещё» → «Состояние ZENI»: всё ли работает — уведомления, синхронизация, резервные копии, курсы */
+@Composable
+fun StatusScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val prefs = MonetaApp.instance.prefs
+    val ops by Store.ops.collectAsState()
+    val accounts by Store.accounts.collectAsState()
+    val rates by Store.rates.collectAsState()
+    var tick by remember { mutableIntStateOf(0) }   // обновить после возврата из настроек
+    val life = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(life) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) tick++ }
+        life.lifecycle.addObserver(obs); onDispose { life.lifecycle.removeObserver(obs) }
+    }
+    val inbox by remember { MonetaApp.dao.pushInbox() }.collectAsState(emptyList())
+
+    key(tick) {
+        val listener = NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
+        val battery = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+        val rateDay = rates.maxOfOrNull { it.date } ?: ""
+        val rateFresh = rateDay.isNotEmpty() && rateDay >= Rates.day(System.currentTimeMillis() - 2 * 86_400_000L)
+
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().background(C.Header).statusBarsPadding().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
+                Text("Состояние ZENI", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Group("Уведомления банков")
+                Line(if (listener) Lvl.OK else Lvl.BAD, "Чтение уведомлений", if (listener) "включено" else "выключено — траты не записываются",
+                    if (!listener) "Включить" else null) { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                Line(if (battery) Lvl.OK else Lvl.WARN, "Работа в фоне", if (battery) "без ограничений" else "телефон может усыплять ZENI",
+                    if (!battery) "Разрешить" else null) {
+                    ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+                Line(Lvl.OK, "Последнее записанное уведомление", ago(prefs.lastPushAt))
+                Line(if (inbox.isEmpty()) Lvl.OK else Lvl.WARN, "Ждут проверки", if (inbox.isEmpty()) "нет" else "${inbox.size} — на главной значок 🔔")
+
+                Group("Google Таблица и резервные копии")
+                if (!prefs.googleOn) Line(Lvl.WARN, "Синхронизация", "не подключена — данные только на телефоне")
+                else {
+                    Line(if (prefs.needSignIn) Lvl.BAD else Lvl.OK, "Аккаунт", if (prefs.needSignIn) "нужно заново войти" else prefs.googleEmail)
+                    Line(if (prefs.lastSyncOk) Lvl.OK else Lvl.BAD, "Последняя синхронизация", "${ago(prefs.lastSync)} · ${prefs.lastSyncMessage.ifEmpty { "—" }}",
+                        "Сейчас") { SyncWorker.soon(ctx, 0) }
+                    Line(if (prefs.dirty) Lvl.WARN else Lvl.OK, "Изменения на телефоне", if (prefs.dirty) "ждут отправки" else "всё отправлено")
+                    Line(if (System.currentTimeMillis() - prefs.lastBackup < 2 * 86_400_000L) Lvl.OK else Lvl.WARN,
+                        "Резервная копия", "${ago(prefs.lastBackup)} · хранятся: 30 дней + 12 недель + 12 месяцев")
+                }
+
+                Group("Курсы и нейросеть")
+                Line(if (rateFresh) Lvl.OK else Lvl.WARN, "Курсы валют", if (rateDay.isEmpty()) "не загружены" else "на $rateDay")
+                Line(if (prefs.geminiKey.isNotBlank()) Lvl.OK else Lvl.WARN, "Ключ для чеков", if (prefs.geminiKey.isNotBlank()) "задан" else "не задан — вкладка «Чек»")
+
+                Group("Данные")
+                Line(Lvl.OK, "Операций / счетов", "${ops.size} / ${accounts.size}")
+                Line(Lvl.OK, "Версия", "ZENI ${Updater.currentName(ctx)} · сборка ${Updater.currentCode(ctx)}")
+                Text("Красный — нужно исправить, жёлтый — желательно. Чаще всего записи пропадают, когда выключено чтение уведомлений или телефон усыпляет приложение.",
+                    color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+}
+
+@Composable private fun Group(t: String) {
+    Text(t, color = C.Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 10.dp))
+}
+
+@Composable
+private fun Line(l: Lvl, title: String, value: String, action: String? = null, onAction: () -> Unit = {}) {
+    val col = when (l) { Lvl.OK -> C.Income; Lvl.WARN -> C.Gold; Lvl.BAD -> C.Expense }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(col))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = C.Text, fontSize = 14.sp)
+            Text(value, color = C.Dim, fontSize = 12.sp)
+        }
+        if (action != null) Text(action, color = C.Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onAction).padding(8.dp))
+    }
+}

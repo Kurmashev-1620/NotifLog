@@ -52,7 +52,8 @@ class PushListener : NotificationListenerService() {
         }
         scope.launch {
             try {
-                PushProcessor.handle(MonetaApp.dao, base, pkg, app, title, text, sbn.postTime)
+                if (PushProcessor.handle(MonetaApp.dao, base, pkg, app, title, text, sbn.postTime))
+                    MonetaApp.instance.prefs.lastPushAt = System.currentTimeMillis()
             } catch (_: Exception) {}
         }
     }

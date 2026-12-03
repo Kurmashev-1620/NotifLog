@@ -62,6 +62,17 @@ class Prefs(ctx: Context) {
     var sheetVersion: Long
         get() = p.getLong("sheetVersion", 0)
         set(v) = p.edit().putLong("sheetVersion", v).apply()
+    /** Для экрана «Состояние»: последнее финансовое уведомление и последний результат синхронизации */
+    var lastPushAt: Long
+        get() = p.getLong("lastPushAt", 0)
+        set(v) = p.edit().putLong("lastPushAt", v).apply()
+    var lastSyncMessage: String
+        get() = p.getString("lastSyncMessage", "") ?: ""
+        set(v) = p.edit().putString("lastSyncMessage", v).apply()
+    var lastSyncOk: Boolean
+        get() = p.getBoolean("lastSyncOk", true)
+        set(v) = p.edit().putBoolean("lastSyncOk", v).apply()
+
     var lastBackup: Long
         get() = p.getLong("lastBackup", 0)
         set(v) = p.edit().putLong("lastBackup", v).apply()

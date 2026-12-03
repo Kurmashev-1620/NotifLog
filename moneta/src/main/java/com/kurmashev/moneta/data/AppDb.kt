@@ -203,6 +203,9 @@ interface MonetaDao {
     @Upsert
     suspend fun upsertBudget(b: BudgetEntity)
 
+    @Query("SELECT * FROM budgets")
+    suspend fun budgetsOnce(): List<BudgetEntity>
+
     // ---- Регулярные платежи ----
     @Query("SELECT * FROM recurring WHERE deleted = 0 ORDER BY nextDate")
     fun recurring(): Flow<List<RecurringEntity>>

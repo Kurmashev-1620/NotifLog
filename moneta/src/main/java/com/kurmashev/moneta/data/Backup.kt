@@ -8,10 +8,11 @@ object Backup {
 
     fun toJson(
         base: String, accounts: List<AccountEntity>, categories: List<CategoryEntity>,
-        ops: List<OperationEntity>, transfers: List<TransferEntity>
+        ops: List<OperationEntity>, transfers: List<TransferEntity>,
+        trips: List<TripEntity> = emptyList(), budgets: List<BudgetEntity> = emptyList(), recurring: List<RecurringEntity> = emptyList()
     ): String {
         val o = JSONObject()
-        o.put("app", "Moneta"); o.put("version", 1); o.put("base", base); o.put("created", System.currentTimeMillis())
+        o.put("app", "ZENI"); o.put("version", 2); o.put("base", base); o.put("created", System.currentTimeMillis())
         o.put("accounts", JSONArray(accounts.map { a ->
             JSONObject().put("id", a.id).put("name", a.name).put("currency", a.currency)
                 .put("initialBalance", a.initialBalance).put("icon", a.icon).put("color", a.color)
@@ -36,12 +37,27 @@ object Backup {
                 .put("comment", t.comment).put("updatedAt", t.updatedAt).put("deleted", t.deleted)
                 .put("importKey", t.importKey ?: JSONObject.NULL)
         }))
+        o.put("trips", JSONArray(trips.map { t ->
+            JSONObject().put("id", t.id).put("name", t.name).put("country", t.country).put("currency", t.currency)
+                .put("start", t.start).put("end", t.end ?: JSONObject.NULL).put("updatedAt", t.updatedAt).put("deleted", t.deleted)
+        }))
+        o.put("budgets", JSONArray(budgets.map { b ->
+            JSONObject().put("id", b.id).put("categoryId", b.categoryId ?: JSONObject.NULL).put("tripId", b.tripId ?: JSONObject.NULL)
+                .put("amount", b.amount).put("currency", b.currency).put("updatedAt", b.updatedAt).put("deleted", b.deleted)
+        }))
+        o.put("recurring", JSONArray(recurring.map { r ->
+            JSONObject().put("id", r.id).put("name", r.name).put("type", r.type).put("amount", r.amount).put("currency", r.currency)
+                .put("accountId", r.accountId).put("categoryId", r.categoryId).put("period", r.period).put("nextDate", r.nextDate)
+                .put("remind", r.remind).put("updatedAt", r.updatedAt).put("deleted", r.deleted)
+        }))
         return o.toString()
     }
 
     data class Content(
         val base: String, val accounts: List<AccountEntity>, val categories: List<CategoryEntity>,
-        val ops: List<OperationEntity>, val transfers: List<TransferEntity>
+        val ops: List<OperationEntity>, val transfers: List<TransferEntity>,
+        val trips: List<TripEntity> = emptyList(), val budgets: List<BudgetEntity> = emptyList(),
+        val recurring: List<RecurringEntity> = emptyList()
     )
 
     private fun JSONObject.strOrNull(k: String): String? = if (isNull(k) || !has(k)) null else getString(k)
@@ -72,6 +88,19 @@ object Backup {
                 TransferEntity(t.getString("id"), t.getString("fromAccountId"), t.getString("toAccountId"),
                     t.getDouble("fromAmount"), t.getDouble("toAmount"), t.getLong("date"), t.optString("comment", ""),
                     t.optLong("updatedAt"), t.optBoolean("deleted"), t.strOrNull("importKey"))
+            },
+            o.optJSONArray("trips").list { t ->
+                TripEntity(t.getString("id"), t.getString("name"), t.optString("country"), t.getString("currency"), t.getLong("start"),
+                    if (t.isNull("end")) null else t.optLong("end"), t.optLong("updatedAt"), t.optBoolean("deleted"))
+            },
+            o.optJSONArray("budgets").list { b ->
+                BudgetEntity(b.getString("id"), b.strOrNull("categoryId"), b.strOrNull("tripId"), b.getDouble("amount"),
+                    b.getString("currency"), b.optLong("updatedAt"), b.optBoolean("deleted"))
+            },
+            o.optJSONArray("recurring").list { r ->
+                RecurringEntity(r.getString("id"), r.getString("name"), r.optString("type", OpType.EXPENSE), r.getDouble("amount"),
+                    r.getString("currency"), r.getString("accountId"), r.getString("categoryId"), r.optString("period", "month"),
+                    r.getLong("nextDate"), r.optBoolean("remind", true), r.optLong("updatedAt"), r.optBoolean("deleted"))
             }
         )
     }
@@ -89,6 +118,40 @@ object Backup {
         val t = c.transfers.filter { (trs[it.id]?.updatedAt ?: -1) < it.updatedAt }
         dao.upsertAccounts(a); dao.upsertCategories(k); dao.upsertOperations(o); dao.upsertTransfers(t)
         n += a.size + k.size + o.size + t.size
+        val trips = dao.tripsOnce().associateBy { it.id }
+        c.trips.filter { (trips[it.id]?.updatedAt ?: -1) < it.updatedAt }.forEach { dao.upsertTrip(it); n++ }
+        val buds = dao.budgetsOnce().associateBy { it.id }
+        c.budgets.filter { (buds[it.id]?.updatedAt ?: -1) < it.updatedAt }.forEach { dao.upsertBudget(it); n++ }
+        val recs = dao.recurringOnce().associateBy { it.id }
+        c.recurring.filter { (recs[it.id]?.updatedAt ?: -1) < it.updatedAt }.forEach { dao.upsertRecurring(it); n++ }
         return n
+    }
+}
+
+/**
+ * Какие резервные копии хранить (имена вида …-yyyy-MM-dd.json):
+ * все за последние 30 дней, затем по одной (последней) на неделю — 12 недель, и по одной на месяц — 12 месяцев.
+ */
+object Retention {
+    private val DATE = Regex("(\\d{4})-(\\d{2})-(\\d{2})")
+
+    fun keep(names: List<String>, today: String): Set<String> {
+        val dated = names.mapNotNull { n -> DATE.find(n)?.let { n to it.value } }.sortedByDescending { it.second }
+        val t = java.time.LocalDate.parse(today)
+        val keep = HashSet<String>()
+        val weeks = HashSet<String>(); val months = HashSet<String>()
+        for ((n, d) in dated) {
+            val date = java.time.LocalDate.parse(d)
+            val age = java.time.temporal.ChronoUnit.DAYS.between(date, t)
+            when {
+                age < 30 -> keep += n
+                age < 7 * 12 -> {
+                    val w = "${date.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR)}-${date.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)}"
+                    if (weeks.add(w)) keep += n
+                }
+                age < 366 -> { if (months.add(d.substring(0, 7))) keep += n }
+            }
+        }
+        return keep
     }
 }

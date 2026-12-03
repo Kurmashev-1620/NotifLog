@@ -87,7 +87,11 @@ object GoogleSync {
         } finally {
             quietUntil = System.currentTimeMillis() + 4000
         }
-    }.also { if (!it.ok) MonetaApp.instance.prefs.dirty = true }
+    }.also {
+        val prefs = MonetaApp.instance.prefs
+        if (!it.ok) prefs.dirty = true
+        prefs.lastSyncOk = it.ok; prefs.lastSyncMessage = it.message
+    }
 
     private suspend fun version(token: String, id: String): Long =
         Http.json("GET", "$DRIVE/files/$id?fields=version", token)?.optString("version")?.toLongOrNull() ?: 0L
@@ -459,7 +463,8 @@ object GoogleSync {
         Http.request("GET", "$DRIVE/files/$fileId?alt=media", token, null, null)
 
     private suspend fun backup(dao: MonetaDao, token: String, base: String) {
-        val json = Backup.toJson(base, dao.accountsOnce(), dao.categoriesOnce(), dao.operationsOnce(), dao.transfersOnce())
+        val json = Backup.toJson(base, dao.accountsOnce(), dao.categoriesOnce(), dao.operationsOnce(), dao.transfersOnce(),
+            dao.tripsOnce(), dao.budgetsOnce(), dao.recurringOnce())
         val name = "moneta-backup-${Rates.day(System.currentTimeMillis())}.json"
         val files = listBackups(token)
         val same = files.firstOrNull { it.name == name }
@@ -472,8 +477,10 @@ object GoogleSync {
                 "--$b\r\nContent-Type: application/json\r\n\r\n$json\r\n--$b--"
             Http.request("POST", "$UPLOAD/files?uploadType=multipart", token, body.toByteArray(), "multipart/related; boundary=$b")
         }
-        // Храним только последние 30 дней
-        (listBackups(token).sortedByDescending { it.name }).drop(KEEP_BACKUPS).forEach {
+        // Храним: все за 30 дней, по одной на неделю 12 недель, по одной на месяц 12 месяцев
+        val all = listBackups(token)
+        val keep = Retention.keep(all.map { it.name }, Rates.day(System.currentTimeMillis()))
+        all.filter { it.name !in keep }.forEach {
             try { Http.request("DELETE", "$DRIVE/files/${it.id}", token, null, null) } catch (_: Exception) {}
         }
     }

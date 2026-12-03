@@ -260,7 +260,11 @@ fun AppRoot() {
                 MoreScreen(onImport = { nav.navigate("import") }, onGoogle = { nav.navigate("google") }, onPush = { nav.navigate("push") },
                     onCategories = { nav.navigate("categories/EXPENSE") }, onTrip = { nav.navigate("trip") },
                     onAppearance = { nav.navigate("appearance") }, onBudgets = { nav.navigate("budgets") }, onCandles = { nav.navigate("candles") },
-                    onRecurring = { nav.navigate("recurring") })
+                    onRecurring = { nav.navigate("recurring") },
+                    onAnalytics = { nav.navigate("analytics") }, onStatus = { nav.navigate("status") })
+            }
+            composable("analytics") { AnalyticsScreen { nav.popBackStack() } }
+            composable("status") { StatusScreen { nav.popBackStack() }
             }
             composable("budgets") { BudgetsScreen { nav.popBackStack() }
             }

@@ -404,7 +404,9 @@ private fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit
 // ======================= Ещё / настройки =======================
 
 @Composable
-fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, onCategories: () -> Unit = {}, onTrip: () -> Unit = {}, onAppearance: () -> Unit = {}, onBudgets: () -> Unit = {}, onCandles: () -> Unit = {}, onRecurring: () -> Unit = {}) {
+fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, onCategories: () -> Unit = {}, onTrip: () -> Unit = {}, onAppearance: () -> Unit = {}, onBudgets: () -> Unit = {}, onCandles: () -> Unit = {}, onRecurring: () -> Unit = {},
+               onAnalytics: () -> Unit = {}, onStatus: () -> Unit = {}) {
+    var exporting by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var base by remember { mutableStateOf(MonetaApp.instance.prefs.baseCurrency) }
     var pick by remember { mutableStateOf(false) }
@@ -446,7 +448,10 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
                 if (MonetaApp.instance.prefs.activeTripId.isNotEmpty()) "идёт поездка — нажмите, чтобы посмотреть итог" else "страна, счета в местной валюте, итог поездки",
                 onTrip)
             MoreRow(Icons.Filled.Category, "Категории", "добавить, изменить, подкатегории, удалить", onCategories)
-            MoreRow(Icons.Filled.FileDownload, "Экспорт", "CSV / Excel — шаг 1.6") {}
+            MoreRow(Icons.Filled.FileDownload, "Экспорт", "операции в Excel или CSV за месяц, год или всё время") { exporting = true }
+            if (exporting) ExportDialog { exporting = false }
+            MoreRow(Icons.Filled.Insights, "Аналитика", "сбережения, расход в день, что изменилось, где тратите больше", onAnalytics)
+            MoreRow(Icons.Filled.HealthAndSafety, "Состояние ZENI", "работают ли уведомления, синхронизация, резервные копии", onStatus)
             val p = MonetaApp.instance.prefs
             MoreRow(Icons.Filled.CloudSync, "Google Таблица и резервная копия",
                 when { !p.googleOn -> "не подключено"; p.needSignIn -> "нужно войти заново"; else -> p.googleEmail.ifEmpty { "подключено" } },
