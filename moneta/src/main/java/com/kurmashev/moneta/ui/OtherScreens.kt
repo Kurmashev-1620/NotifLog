@@ -331,7 +331,7 @@ private fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit
 // ======================= Ещё / настройки =======================
 
 @Composable
-fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, onCategories: () -> Unit = {}, onTrip: () -> Unit = {}, onAppearance: () -> Unit = {}, onBudgets: () -> Unit = {}) {
+fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, onCategories: () -> Unit = {}, onTrip: () -> Unit = {}, onAppearance: () -> Unit = {}, onBudgets: () -> Unit = {}, onCandles: () -> Unit = {}) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var base by remember { mutableStateOf(MonetaApp.instance.prefs.baseCurrency) }
     var pick by remember { mutableStateOf(false) }
@@ -344,6 +344,7 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
             MoreRow(Icons.Filled.CurrencyExchange, "Основная валюта", "$base ${symbol(base)} — нажмите, чтобы сменить") { pick = true }
             MoreRow(Icons.Filled.FileUpload, "Импорт из другого приложения", "xlsx: расходы, доходы, переводы", onImport)
             MoreRow(Icons.Filled.Palette, "Внешний вид", "тема: ${Appearance.palette.name}, шрифт, иконки, размер текста", onAppearance)
+            MoreRow(Icons.Filled.CandlestickChart, "График капитала", "свечи как на бирже: доходы и расходы в долларах", onCandles)
             MoreRow(Icons.Filled.Savings, "Бюджеты", "лимиты на месяц и категории, уведомления при превышении", onBudgets)
             MoreRow(Icons.Filled.Flight, "Режим путешествия",
                 if (MonetaApp.instance.prefs.activeTripId.isNotEmpty()) "идёт поездка — нажмите, чтобы посмотреть итог" else "страна, счета в местной валюте, итог поездки",

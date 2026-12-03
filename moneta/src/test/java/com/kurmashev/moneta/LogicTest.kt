@@ -128,3 +128,35 @@ class BudgetTest {
         org.junit.Assert.assertEquals(100.0, com.kurmashev.moneta.data.Budgets.spent(trip, ops, cats, emptyList(), "KZT", now), 0.01)
     }
 }
+
+class CandlesTest {
+    @org.junit.Test fun incomeAndSpendingBuildCandles() {
+        val c = java.util.Calendar.getInstance(); c.set(2026, 10, 2, 12, 0)   // 2 ноября
+        val d1 = c.timeInMillis
+        val pts = listOf(d1 to 2408.40, d1 + 3600_000 to -600.0, d1 + 7200_000 to -960.0,       // день 1
+            d1 + 86_400_000 to 2408.40)                                                          // день 2: снова доход
+        val day = com.kurmashev.moneta.data.Candles.build(pts, com.kurmashev.moneta.data.PeriodType.DAY, d1 + 86_400_000)
+        org.junit.Assert.assertEquals(2, day.size)
+        val a = day[0]
+        org.junit.Assert.assertEquals(0.0, a.open, 0.001)
+        org.junit.Assert.assertEquals(2408.40, a.high, 0.001)
+        org.junit.Assert.assertEquals(848.40, a.close, 0.001)
+        org.junit.Assert.assertTrue(a.up)
+        org.junit.Assert.assertEquals(3256.80, day[1].close, 0.001)
+        // за месяц — одна свеча: максимум с учётом второго дохода
+        val m = com.kurmashev.moneta.data.Candles.build(pts, com.kurmashev.moneta.data.PeriodType.MONTH, d1 + 86_400_000)
+        org.junit.Assert.assertEquals(1, m.size)
+        org.junit.Assert.assertEquals(3256.80, m[0].high, 0.001)
+        org.junit.Assert.assertEquals(0.0, m[0].low, 0.001)
+    }
+
+    @org.junit.Test fun convertsByRateOfTheDay() {
+        val rates = listOf(com.kurmashev.moneta.data.RateEntity("2026-11-01", "KZT", 500.0),
+            com.kurmashev.moneta.data.RateEntity("2026-11-20", "KZT", 450.0))
+        val c = java.util.Calendar.getInstance(); c.set(2026, 10, 10, 12, 0)
+        val o = com.kurmashev.moneta.data.OperationEntity(type = "EXPENSE", amount = 10000.0, currency = "KZT", amountBase = 10000.0,
+            accountId = "a", categoryId = "x", date = c.timeInMillis)
+        val p = com.kurmashev.moneta.data.Candles.points(listOf(o), rates, "KZT")
+        org.junit.Assert.assertEquals(-20.0, p.single().second, 0.001)
+    }
+}

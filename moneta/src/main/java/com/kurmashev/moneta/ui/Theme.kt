@@ -36,6 +36,8 @@ val THEMES = listOf(
         0xFFA8C7FA, 0xFF0B1B33, 0xFFA8C7FA, 0xFFECEDEF, 0xFF8A8F96, 0xFFFF8A80, 0xFF7FD8A6),
     Palette("midnight", "Полночь", false, 0xFF000000, 0xFF000000, 0xFF101010, 0xFF1A1A1A,
         0xFFF2C14E, 0xFF1B1B1B, 0xFFE9E9E9, 0xFFF4F4F4, 0xFF8A8A8A, 0xFFFF7A6E, 0xFF6FD39B),
+    Palette("exchange", "Биржа", false, 0xFF0B0E11, 0xFF0B0E11, 0xFF161A1E, 0xFF1E2329,
+        0xFF2EBD85, 0xFF0B0E11, 0xFFEAECEF, 0xFFEAECEF, 0xFF848E9C, 0xFFF6465D, 0xFF2EBD85),
     Palette("ocean", "Океан", false, 0xFF0C1320, 0xFF14223A, 0xFF131E30, 0xFF1B2940,
         0xFF6CCBF5, 0xFF06202E, 0xFF7AE1C3, 0xFFE8EEF6, 0xFF8C9AB0, 0xFFFF8A80, 0xFF7AE1C3),
     Palette("light", "Светлая", true, 0xFFF5F5F1, 0xFFE4EEE8, 0xFFFFFFFF, 0xFFEDEEE9,
@@ -55,7 +57,8 @@ object Appearance {
     var navLabels by mutableStateOf(true)          // подписи у вкладок внизу
     var fontScale by mutableStateOf(1f)
     var brandFont by mutableStateOf(true)          // Manrope или системный шрифт
-    var accountsGrouped by mutableStateOf(true)    // счета по валютам или своим порядком
+    var accountsGrouped by mutableStateOf(true)
+    var coloredAmounts by mutableStateOf(false)    // расходы красным, доходы зелёным    // счета по валютам или своим порядком
 
     val palette: Palette get() = when (themeId) {
         "system" -> if (systemDark) THEMES[0] else THEMES.first { it.id == "light" }
@@ -70,13 +73,13 @@ object Appearance {
         flatHeader = s.getBoolean("flat", false); softIcons = s.getBoolean("soft", true)
         calmColors = s.getBoolean("calm", true); chart = s.getString("chart", "donut") ?: "donut"
         navLabels = s.getBoolean("labels", true); fontScale = s.getFloat("scale", 1f); brandFont = s.getBoolean("font", true)
-        accountsGrouped = s.getBoolean("accGrouped", true)
+        accountsGrouped = s.getBoolean("accGrouped", true); coloredAmounts = s.getBoolean("colored", false)
     }
 
     fun save() {
         p.edit().putString("theme", themeId).putBoolean("flat", flatHeader).putBoolean("soft", softIcons)
             .putBoolean("calm", calmColors).putString("chart", chart).putBoolean("labels", navLabels)
-            .putFloat("scale", fontScale).putBoolean("font", brandFont).putBoolean("accGrouped", accountsGrouped).apply()
+            .putFloat("scale", fontScale).putBoolean("font", brandFont).putBoolean("accGrouped", accountsGrouped).putBoolean("colored", coloredAmounts).apply()
     }
 }
 

@@ -43,13 +43,17 @@ fun AppearanceScreen(onBack: () -> Unit) {
             options.chunked(3).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { (id, p) ->
-                        ThemeCard(p, id == Appearance.themeId, Modifier.weight(1f)) { set { Appearance.themeId = id } }
+                        ThemeCard(p, id == Appearance.themeId, Modifier.weight(1f)) {
+                            set { Appearance.themeId = id; if (id == "exchange") { Appearance.coloredAmounts = true; Appearance.chart = "bar" } }
+                        }
                     }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
                 Spacer(Modifier.height(10.dp))
             }
 
+            Section("Суммы")
+            Segmented(listOf("Цветные: + зелёные, − красные" to true, "Обычные" to false), Appearance.coloredAmounts) { set { Appearance.coloredAmounts = it } }
             Section("Шапка экранов")
             Segmented(listOf("Цветная" to false, "Минимальная" to true), Appearance.flatHeader) { set { Appearance.flatHeader = it } }
             Section("Иконки категорий")

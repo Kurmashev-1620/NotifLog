@@ -114,6 +114,9 @@ interface MonetaDao {
     @Query("SELECT * FROM rates WHERE currency = :c ORDER BY date DESC LIMIT 1")
     suspend fun latestRate(c: String): RateEntity?
 
+    @Query("SELECT * FROM rates")
+    suspend fun allRates(): List<RateEntity>
+
     @Query("SELECT * FROM rates WHERE date = (SELECT MAX(date) FROM rates)")
     fun latestRates(): Flow<List<RateEntity>>
 

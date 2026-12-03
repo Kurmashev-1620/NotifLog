@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.CandlestickChart
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -61,7 +62,7 @@ fun rememberTotal(): Pair<Double, List<String>> {
 }
 
 @Composable
-fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, String?) -> Unit, onInbox: () -> Unit, onTrip: () -> Unit = {}) {
+fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, String?) -> Unit, onInbox: () -> Unit, onTrip: () -> Unit = {}, onCandles: () -> Unit = {}) {
     val dao = MonetaApp.dao
     val base = MonetaApp.instance.prefs.baseCurrency
 
@@ -131,7 +132,11 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                             }
                         }
                     }
-                    Text(money(total, base), color = C.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onCandles), verticalAlignment = Alignment.CenterVertically) {
+                        Text(money(total, base), color = C.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Spacer(Modifier.width(10.dp))
+                        Icon(Icons.Filled.CandlestickChart, "График капитала", tint = C.Income, modifier = Modifier.size(26.dp))
+                    }
                     if (missing.isNotEmpty()) Text("нет курса: ${missing.joinToString()}", color = C.Dim, fontSize = 12.sp)
                 }
             }
@@ -249,7 +254,8 @@ private fun TypeCard(title: String, value: String, color: Color, selected: Boole
             Text(title, color = if (selected) C.Text else C.Dim, fontSize = 13.sp)
         }
         Spacer(Modifier.height(4.dp))
-        Text(value, color = if (selected) C.Text else C.Dim, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(value, color = if (Appearance.coloredAmounts) color.copy(alpha = if (selected) 1f else 0.6f) else if (selected) C.Text else C.Dim,
+            fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -373,7 +379,8 @@ private fun CategoryRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(s.category.name, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(money(s.sum, cur), color = if (budget != null && s.sum > budget) C.Expense else C.Text,
+                    Text(money(s.sum, cur), color = if (budget != null && s.sum > budget) C.Expense
+                        else if (Appearance.coloredAmounts) (if (s.category.type == OpType.INCOME) C.Income else C.Expense) else C.Text,
                         fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
                 Spacer(Modifier.height(5.dp))
@@ -430,7 +437,7 @@ fun OpRow(o: OperationEntity, c: CategoryEntity?, subtitle: String, onClick: () 
             val inc = o.type == OpType.INCOME
             Text(
                 (if (inc) "+" else "−") + money(o.amount, o.currency),
-                color = if (inc) C.Income else C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold
+                color = if (inc) C.Income else if (Appearance.coloredAmounts) C.Expense else C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold
             )
             if (o.currency != base) Text("≈ ${money(o.amountBase, base)}", color = C.Dim, fontSize = 12.sp)
         }

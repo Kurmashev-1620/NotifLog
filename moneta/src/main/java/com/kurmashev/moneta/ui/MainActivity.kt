@@ -193,8 +193,11 @@ fun AppRoot() {
                     onAdd = { type -> nav.navigate("add/$type") },
                     onCategory = { id, p, off, cur -> nav.navigate("cat/$id/${p.name}/$off/${cur ?: "ALL"}") },
                     onInbox = { nav.navigate("push") },
-                    onTrip = { nav.navigate("trip") }
+                    onTrip = { nav.navigate("trip") },
+                    onCandles = { nav.navigate("candles") }
                 )
+            }
+            composable("candles") { CandlesScreen { nav.popBackStack() }
             }
             composable("trip") {
                 TripScreen(onBack = { nav.popBackStack() }, onEdit = { id -> nav.navigate("edit/$id") })
@@ -227,7 +230,7 @@ fun AppRoot() {
             composable("more") {
                 MoreScreen(onImport = { nav.navigate("import") }, onGoogle = { nav.navigate("google") }, onPush = { nav.navigate("push") },
                     onCategories = { nav.navigate("categories/EXPENSE") }, onTrip = { nav.navigate("trip") },
-                    onAppearance = { nav.navigate("appearance") }, onBudgets = { nav.navigate("budgets") })
+                    onAppearance = { nav.navigate("appearance") }, onBudgets = { nav.navigate("budgets") }, onCandles = { nav.navigate("candles") })
             }
             composable("budgets") { BudgetsScreen { nav.popBackStack() }
             }

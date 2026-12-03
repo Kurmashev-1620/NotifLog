@@ -1,0 +1,264 @@
+package com.kurmashev.moneta.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kurmashev.moneta.MonetaApp
+import com.kurmashev.moneta.data.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+private fun usd(v: Double) = String.format(Locale.US, "%,.2f", v)
+private fun usdShort(v: Double) = when {
+    abs(v) >= 1_000_000 -> String.format(Locale.US, "%.2fM", v / 1_000_000)
+    abs(v) >= 10_000 -> String.format(Locale.US, "%.1fK", v / 1000)
+    else -> String.format(Locale.US, "%,.0f", v)
+}
+
+/** Свечной график «капитала» в долларах — как курс на бирже */
+@Composable
+fun CandlesScreen(onBack: () -> Unit) {
+    val base = MonetaApp.instance.prefs.baseCurrency
+    val ops by Store.ops.collectAsState()
+    var rates by remember { mutableStateOf<List<RateEntity>?>(null) }
+    LaunchedEffect(Unit) { rates = MonetaApp.dao.allRates() }
+    var interval by remember { mutableStateOf(PeriodType.WEEK) }
+    val candles = remember(ops, rates, interval) {
+        val r = rates ?: return@remember emptyList()
+        Candles.build(Candles.points(ops, r, base), interval)
+    }
+    var selected by remember(interval) { mutableStateOf<Int?>(null) }
+
+    val green = C.Income; val red = C.Expense
+    val last = candles.lastOrNull()
+    val prev = candles.getOrNull(candles.size - 2)
+    val change = if (last != null && prev != null && prev.close != 0.0) (last.close - prev.close) / abs(prev.close) * 100 else 0.0
+    val upNow = last?.up ?: true
+
+    Column(Modifier.fillMaxSize().background(C.Bg)) {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
+            Column {
+                Text("CAPITAL/USD", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("доходы − расходы, в долларах", color = C.Dim, fontSize = 12.sp)
+            }
+        }
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            // ---- Текущее значение и сводка, как у пары на бирже ----
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (last != null) usd(last.close) else "—", color = if (upNow) green else red, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                    Text((if (change >= 0) "+" else "") + String.format(Locale.US, "%.2f%%", change) + "  за свечу",
+                        color = if (change >= 0) green else red, fontSize = 13.sp)
+                }
+                if (candles.isNotEmpty()) Column(horizontalAlignment = Alignment.End) {
+                    val hi = candles.maxOf { it.high }; val lo = candles.minOf { it.low }
+                    StatLine("Максимум", usd(hi)); StatLine("Минимум", usd(lo))
+                    StatLine("Оборот", usdShort(candles.sumOf { it.income + it.expense }))
+                }
+            }
+            // ---- Интервал свечи ----
+            Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(PeriodType.DAY to "1D", PeriodType.WEEK to "1W", PeriodType.MONTH to "1M", PeriodType.YEAR to "1Y").forEach { (p, l) ->
+                    val sel = p == interval
+                    Text(l, color = if (sel) C.Text else C.Dim, fontSize = 15.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel) C.CardHi else Color.Transparent)
+                            .clickable { interval = p }.padding(horizontal = 12.dp, vertical = 6.dp))
+                }
+            }
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Text("MA7", color = Color(0xFFE8B54B), fontSize = 12.sp); Spacer(Modifier.width(10.dp))
+                Text("MA25", color = Color(0xFFB57BE0), fontSize = 12.sp)
+            }
+
+            when {
+                rates == null -> Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = C.Mint) }
+                candles.isEmpty() -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                    Text("Нет операций или курсов валют", color = C.Dim)
+                }
+                else -> CandleChart(candles, interval, selected, green, red) { selected = it }
+            }
+
+            // ---- Детали выбранной (или последней) свечи ----
+            val c = candles.getOrNull(selected ?: candles.lastIndex)
+            if (c != null) Column(
+                Modifier.padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp)
+            ) {
+                Text(label(c.start, interval), color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Row { Cell("Открытие", usd(c.open), C.Text, Modifier.weight(1f)); Cell("Закрытие", usd(c.close), if (c.up) green else red, Modifier.weight(1f)) }
+                Row { Cell("Максимум", usd(c.high), C.Text, Modifier.weight(1f)); Cell("Минимум", usd(c.low), C.Text, Modifier.weight(1f)) }
+                Row { Cell("Доходы", "+" + usd(c.income), green, Modifier.weight(1f)); Cell("Расходы", "−" + usd(c.expense), red, Modifier.weight(1f)) }
+                Text("операций: ${c.count}", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+            Text("Каждая операция переводится в доллары по курсу своего дня. Доход поднимает график, расход опускает. " +
+                "Свечу можно выбрать нажатием; график листается пальцем и масштабируется щипком.",
+                color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp))
+        }
+    }
+}
+
+@Composable private fun StatLine(k: String, v: String) {
+    Row { Text(k, color = C.Dim, fontSize = 12.sp); Spacer(Modifier.width(10.dp)); Text(v, color = C.Text, fontSize = 12.sp) }
+}
+
+@Composable private fun Cell(k: String, v: String, color: Color, m: Modifier) {
+    Column(m.padding(vertical = 4.dp)) { Text(k, color = C.Dim, fontSize = 11.sp); Text(v, color = color, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+}
+
+private fun label(start: Long, t: PeriodType): String {
+    val f = when (t) {
+        PeriodType.DAY -> "d MMMM yyyy"; PeriodType.WEEK -> "'неделя с' d MMMM yyyy"
+        PeriodType.MONTH -> "LLLL yyyy"; else -> "yyyy 'год'"
+    }
+    return SimpleDateFormat(f, Locale("ru")).format(Date(start))
+}
+
+@Composable
+private fun CandleChart(candles: List<Candle>, interval: PeriodType, selected: Int?, green: Color, red: Color, onSelect: (Int?) -> Unit) {
+    val tm = rememberTextMeasurer()
+    var candleW by remember(interval) { mutableFloatStateOf(26f) }      // ширина шага свечи, px
+    var scroll by remember(interval) { mutableFloatStateOf(0f) }        // сдвиг от правого края, в свечах
+    val ma7 = remember(candles) { Candles.ma(candles, 7) }
+    val ma25 = remember(candles) { Candles.ma(candles, 25) }
+    val grid = C.CardHi; val dim = C.Dim; val text = C.Text; val bg = C.Bg
+    val dateFmt = SimpleDateFormat(when (interval) { PeriodType.YEAR -> "yyyy"; PeriodType.MONTH -> "MM/yy"; else -> "dd/MM/yy" }, Locale.US)
+
+    Canvas(
+        Modifier.fillMaxWidth().height(420.dp)
+            .pointerInput(interval) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    candleW = (candleW * zoom).coerceIn(6f, 80f)
+                    scroll = (scroll + pan.x / candleW).coerceIn(0f, max(0f, candles.size - 3f))
+                }
+            }
+            .pointerInput(interval, candles.size) {
+                detectTapGestures { pos ->
+                    val axisW = 64.dp.toPx()
+                    val right = size.width - axisW
+                    val idxFromRight = ((right - pos.x) / candleW + scroll).toInt()
+                    val idx = candles.lastIndex - idxFromRight
+                    onSelect(if (idx in candles.indices) idx else null)
+                }
+            }
+    ) {
+        val axisW = 64.dp.toPx()
+        val volH = 70.dp.toPx(); val dateH = 22.dp.toPx(); val topPad = 18.dp.toPx()
+        val chartH = size.height - volH - dateH - topPad - 8.dp.toPx()
+        val right = size.width - axisW
+        val visible = (right / candleW).toInt() + 1
+        val endIdx = (candles.lastIndex - scroll.toInt()).coerceIn(0, candles.lastIndex)
+        val startIdx = max(0, endIdx - visible + 1)
+        val shiftPx = (scroll - scroll.toInt()) * candleW
+        val vis = (startIdx..endIdx)
+        var hi = vis.maxOf { candles[it].high }; var lo = vis.minOf { candles[it].low }
+        if (hi == lo) { hi += 1; lo -= 1 }
+        val padV = (hi - lo) * 0.08; val top = hi + padV; val bot = lo - padV
+        fun y(v: Double) = (topPad + (top - v) / (top - bot) * chartH).toFloat()
+        fun x(i: Int) = right - (endIdx - i + 0.5f) * candleW + shiftPx
+        val small = TextStyle(color = dim, fontSize = 10.sp)
+
+        // сетка и шкала справа
+        for (k in 0..4) {
+            val v = bot + (top - bot) * k / 4
+            val yy = y(v)
+            drawLine(grid, Offset(0f, yy), Offset(right, yy), strokeWidth = 1f)
+            drawText(tm, usdShort(v), Offset(right + 6f, yy - 7.dp.toPx()), small)
+        }
+        // всё, что рисуется в поле графика, обрезаем у шкалы справа
+        clipRect(left = 0f, top = 0f, right = right, bottom = size.height) {
+        // объёмы
+        val vMax = vis.maxOf { candles[it].income + candles[it].expense }.takeIf { it > 0 } ?: 1.0
+        val volTop = size.height - dateH - volH
+        val bodyW = max(2f, candleW * 0.7f)
+        for (i in vis) {
+            val c = candles[i]; val xx = x(i)
+            val h = ((c.income + c.expense) / vMax * (volH - 6.dp.toPx())).toFloat()
+            if (h > 0) drawRect((if (c.up) green else red).copy(alpha = 0.55f), Offset(xx - bodyW / 2, volTop + volH - h), Size(bodyW, h))
+        }
+        // свечи
+        for (i in vis) {
+            val c = candles[i]; val xx = x(i); val col = if (c.up) green else red
+            drawLine(col, Offset(xx, y(c.high)), Offset(xx, y(c.low)), strokeWidth = max(1.5f, candleW * 0.08f))
+            val yo = y(c.open); val yc = y(c.close)
+            drawRect(col, Offset(xx - bodyW / 2, min(yo, yc)), Size(bodyW, max(2f, abs(yc - yo))))
+        }
+        // скользящие средние
+        fun line(vals: List<Double?>, color: Color) {
+            val p = Path(); var started = false
+            for (i in vis) { val v = vals[i] ?: continue; if (!started) { p.moveTo(x(i), y(v)); started = true } else p.lineTo(x(i), y(v)) }
+            if (started) drawPath(p, color, style = Stroke(1.6f))
+        }
+        line(ma7, Color(0xFFE8B54B)); line(ma25, Color(0xFFB57BE0))
+
+        // отметки максимума и минимума, как на бирже
+        fun mark(idx: Int, v: Double, above: Boolean) {
+            val xx = x(idx); val yy = y(v)
+            val toLeft = xx > right / 2
+            val endX = if (toLeft) xx - 40.dp.toPx() else xx + 40.dp.toPx()
+            drawLine(text, Offset(xx, yy), Offset(endX, yy), strokeWidth = 1.2f)
+            val t = tm.measure(usd(v), TextStyle(color = text, fontSize = 11.sp))
+            drawText(t, topLeft = Offset(if (toLeft) endX - t.size.width - 4f else endX + 4f, yy - t.size.height / 2f))
+        }
+        val iHi = vis.maxBy { candles[it].high }; val iLo = vis.minBy { candles[it].low }
+        mark(iHi, candles[iHi].high, true); mark(iLo, candles[iLo].low, false)
+
+        }
+        // текущее значение — пунктир и плашка справа
+        val lastC = candles.last(); val ly = y(lastC.close)
+        if (ly in topPad..(topPad + chartH)) {
+            val col = if (lastC.up) green else red
+            drawLine(col, Offset(0f, ly), Offset(right, ly), strokeWidth = 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
+            val t = tm.measure(usdShort(lastC.close), TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
+            drawRect(col, Offset(right + 2f, ly - t.size.height / 2f - 3f), Size(axisW - 4f, t.size.height + 6f))
+            drawText(t, topLeft = Offset(right + 6f, ly - t.size.height / 2f))
+        }
+
+        // выбранная свеча — перекрестие
+        selected?.takeIf { it in vis }?.let { i ->
+            val xx = x(i)
+            drawLine(text.copy(alpha = 0.5f), Offset(xx, 0f), Offset(xx, size.height - dateH), strokeWidth = 1f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+        }
+
+        // даты снизу
+        val step = max(1, (110.dp.toPx() / candleW).roundToInt())
+        for (i in vis) if ((candles.lastIndex - i) % step == 0) {
+            val t = tm.measure(dateFmt.format(Date(candles[i].start)), small)
+            drawText(t, topLeft = Offset(x(i) - t.size.width / 2f, size.height - dateH + 4f))
+        }
+    }
+}
