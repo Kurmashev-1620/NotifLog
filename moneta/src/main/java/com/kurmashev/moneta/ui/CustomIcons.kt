@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.kurmashev.moneta.MonetaApp
@@ -83,7 +84,7 @@ private fun ArtIcon(a: Art, size: Int) {
         val k = this.size.width / 100f
         drawRoundRect(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(a.bg1), Color(a.bg2)), Offset.Zero, Offset(this.size.width, this.size.height)),
             cornerRadius = CornerRadius(30 * k, 30 * k))
-        androidx.compose.ui.graphics.drawscope.scale(k, k, pivot = Offset.Zero) {
+        scale(k, k, pivot = Offset.Zero) {
             a.layers.forEach { l ->
                 if (l.stroke > 0) drawPath(path(l.d), Color(l.color), style = Stroke(l.stroke,
                     cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
