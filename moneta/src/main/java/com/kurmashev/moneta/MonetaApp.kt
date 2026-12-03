@@ -62,6 +62,10 @@ class Prefs(ctx: Context) {
     var sheetVersion: Long
         get() = p.getLong("sheetVersion", 0)
         set(v) = p.edit().putLong("sheetVersion", v).apply()
+    /** «версия раскладки:id таблицы» — когда раскладка меняется, таблица перестраивается один раз */
+    var sheetLayout: String
+        get() = p.getString("sheetLayout", "") ?: ""
+        set(v) = p.edit().putString("sheetLayout", v).apply()
     /** Для экрана «Состояние»: последнее финансовое уведомление и последний результат синхронизации */
     var lastPushAt: Long
         get() = p.getLong("lastPushAt", 0)

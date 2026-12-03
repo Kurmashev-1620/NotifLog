@@ -41,7 +41,8 @@ object SheetRows {
     )
     val TRANSFERS_HEADER = listOf("ID", "Дата", "Со счёта", "На счёт", "Списано", "Валюта", "Зачислено", "Валюта", "Комментарий")
     val ACCOUNTS_HEADER = listOf("ID", "Счёт", "Валюта", "Начальный остаток", "Баланс", "Баланс в основной", "Не в итого", "Иконка")
-    val CATEGORIES_HEADER = listOf("ID", "Название", "Тип", "Иконка", "Цвет", "Родитель")
+    fun categoriesHeader(base: String) = listOf("ID", "Название", "Тип", "Иконка", "Цвет", "Родитель",
+        "Операций", "Всего, ${symbol(base)}", "За 12 мес., ${symbol(base)}", "Последняя")
 
     fun typeName(t: String) = if (t == OpType.INCOME) "Доход" else "Расход"
     fun typeFrom(s: String) = if (s.trim().lowercase().startsWith("дох") || s.trim().lowercase() == "income") OpType.INCOME else OpType.EXPENSE
@@ -92,9 +93,18 @@ object SheetRows {
         if (a.hidden) "да" else "", a.icon
     )
 
-    fun categoryRow(c: CategoryEntity, parentName: String = ""): List<Any> = listOf(
+    /** Сколько операций у категории, сумма за всё время и за 12 месяцев, дата последней (для листа «Категории») */
+    data class CatStats(val count: Int, val total: Double, val year: Double, val last: Long?)
+
+    fun catStats(ops: List<OperationEntity>, since: Long): Map<String, CatStats> =
+        ops.groupBy { it.categoryId }.mapValues { (_, l) ->
+            CatStats(l.size, l.sumOf { it.amountBase }, l.filter { it.date >= since }.sumOf { it.amountBase }, l.maxOfOrNull { it.date })
+        }
+
+    fun categoryRow(c: CategoryEntity, parentName: String = "", st: CatStats? = null, tz: TimeZone = TimeZone.getDefault()): List<Any> = listOf(
         c.id, c.name, typeName(c.type), c.icon, String.format("#%06X", c.color and 0xFFFFFFL), parentName
-    )
+    ) + if (st == null) listOf<Any>(0, 0.0, 0.0, "") else listOf<Any>(st.count, Math.round(st.total).toDouble(),
+        Math.round(st.year).toDouble(), st.last?.let { msToSerial(startOfDay(it), tz) } ?: "")
 
     // ---------- Сравнение строк: что пользователь поменял на компьютере ----------
 
@@ -125,63 +135,6 @@ object SheetRows {
         null -> ""
         is Number -> norm(v)
         else -> v.toString().trim()
-    }
-}
-
-// ======================= Дашборд =======================
-
-data class DashMonth(val label: String, val income: Double, val expense: Double)
-data class DashData(
-    val months: List<DashMonth>,
-    val monthCats: List<Pair<String, Double>>,
-    val yearCats: List<Pair<String, Double>>,
-    val accounts: List<List<Any>>,
-    val monthIncome: Double,
-    val monthExpense: Double,
-    val total: Double
-)
-
-object Dashboard {
-    private val SHORT = arrayOf("Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек")
-
-    /** Сводка для листа «Дашборд»: 12 месяцев, категории месяца и года, счета */
-    fun build(
-        ops: List<OperationEntity>, cats: List<CategoryEntity>, accounts: List<AccountEntity>,
-        balances: Map<String, Double>, rates: List<RateEntity>, base: String, now: Calendar = Calendar.getInstance()
-    ): DashData {
-        val root = rootMap(cats)
-        val byId = cats.associateBy { it.id }
-        val catName = cats.associate { it.id to (byId[root[it.id]]?.name ?: it.name) }
-        val months = (11 downTo 0).map { back ->
-            val r = range(PeriodType.MONTH, -back, now)
-            val inR = ops.filter { it.date >= r.from && it.date < r.to }
-            val c = Calendar.getInstance().apply { timeInMillis = r.from }
-            DashMonth(
-                "${SHORT[c.get(Calendar.MONTH)]} ${c.get(Calendar.YEAR) % 100}",
-                inR.filter { it.type == OpType.INCOME }.sumOf { it.amountBase },
-                inR.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase }
-            )
-        }
-        fun cat(from: Long, to: Long) = ops.filter { it.type == OpType.EXPENSE && it.date >= from && it.date < to }
-            .groupBy { catName[it.categoryId] ?: "Без категории" }
-            .map { (k, v) -> k to v.sumOf { it.amountBase } }
-            .sortedByDescending { it.second }
-        val m = range(PeriodType.MONTH, 0, now)
-        val y = range(PeriodType.YEAR, 0, now)
-        val monthOps = ops.filter { it.date >= m.from && it.date < m.to }
-        var total = 0.0
-        val accRows = accounts.map { a ->
-            val b = balances[a.id] ?: 0.0
-            val bb = Rates.convertLatest(rates, b, a.currency, base)
-            if (!a.hidden && bb != null) total += bb
-            listOf<Any>(a.name, Math.round(b * 100) / 100.0, a.currency, bb?.let { Math.round(it * 100) / 100.0 } ?: "")
-        }
-        return DashData(
-            months, cat(m.from, m.to), cat(y.from, y.to), accRows,
-            monthOps.filter { it.type == OpType.INCOME }.sumOf { it.amountBase },
-            monthOps.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase },
-            total
-        )
     }
 }
 

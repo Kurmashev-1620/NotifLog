@@ -43,4 +43,10 @@ object Http {
             c.disconnect()
         }
     }
+
+    /** Суть ошибки Google — поле "message" из ответа */
+    fun short(e: Exception): String {
+        val m = e.message ?: return "?"
+        return Regex("\"message\":\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(m)?.groupValues?.get(1)?.take(200) ?: m.take(160)
+    }
 }

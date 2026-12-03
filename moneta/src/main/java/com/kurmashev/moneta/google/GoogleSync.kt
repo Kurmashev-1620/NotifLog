@@ -53,10 +53,14 @@ object GoogleSync {
             val tz = TimeZone.getDefault()
 
             val (id, created) = ensureSpreadsheet(token, tz)
+            val layoutError = try { ensureLayout(token, id); null } catch (e: GoogleApiException) {
+                if (e.code == 401) throw e
+                Http.short(e)
+            }
             val hashes = if (created) HashMap() else loadHashes(ctx, id)
             val pulled = if (created) 0 else pull(dao, token, id, base, tz, hashes)
             val uploaded = uploadReceipts(dao, token)
-            push(dao, token, id, base, tz, hashes)
+            val styleError = push(dao, token, id, base, tz, hashes) ?: layoutError
             saveHashes(ctx, id, hashes)
             // Запоминаем версию таблицы после нашей записи — так поймём, что её потом поменяли на компьютере
             prefs.sheetVersion = version(token, id)
@@ -72,7 +76,7 @@ object GoogleSync {
                 pulled > 0 -> "Готово. Из таблицы принято изменений: $pulled"
                 uploaded > 0 -> "Синхронизировано. Фото чеков на Диске: +$uploaded"
                 else -> "Синхронизировано"
-            })
+            } + (styleError?.let { " (оформление таблицы не применилось: $it)" } ?: ""))
         } catch (e: GoogleApiException) {
             when {
                 e.code == 401 -> { prefs.needSignIn = true; Result(false, "Нужно заново войти в Google", true) }
@@ -148,19 +152,13 @@ object GoogleSync {
 
     private suspend fun create(token: String, tz: TimeZone): String {
         val prefs = MonetaApp.instance.prefs
+        // остальные листы и оформление добавит ensureLayout
         val body = JSONObject()
-            .put("properties", JSONObject().put("title", "ZENI — мои финансы").put("locale", "ru_RU").put("timeZone", tz.id))
-            .put("sheets", JSONArray(listOf(
-                sheet(0, SheetRows.DASH, 16, 0),
-                sheet(1, SheetRows.OPS, 13, 1),
-                sheet(2, SheetRows.TRANSFERS, 9, 1),
-                sheet(3, SheetRows.ACCOUNTS, 8, 1),
-                sheet(4, SheetRows.CATEGORIES, 5, 1)
-            )))
+            .put("properties", JSONObject().put("title", SheetFormat.TITLE).put("locale", "ru_RU").put("timeZone", tz.id))
+            .put("sheets", JSONArray(listOf(sheet(0, SheetRows.DASH, 26, 0))))
         val r = Http.json("POST", SHEETS, token, body)!!
         val id = r.getString("spreadsheetId")
         Http.json("PATCH", "$DRIVE/files/$id", token, JSONObject().put("appProperties", JSONObject().put("moneta", "main")))
-        Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", SheetFormat.setup()))
         prefs.sheetId = id
         prefs.sheetUrl = r.optString("spreadsheetUrl", "https://docs.google.com/spreadsheets/d/$id")
         return id
@@ -347,9 +345,10 @@ object GoogleSync {
 
     // ======================= Записать всё в таблицу =======================
 
+    /** Записывает всё в таблицу. Возвращает ошибку оформления сводок (данные при этом уже записаны) или null. */
     private suspend fun push(
         dao: MonetaDao, token: String, id: String, base: String, tz: TimeZone, hashes: MutableMap<String, String>
-    ) {
+    ): String? {
         val accs = dao.accountsOnce()
         val cats = dao.categoriesOnce()
         val ops = dao.operationsOnce().sortedByDescending { it.date }
@@ -368,17 +367,20 @@ object GoogleSync {
         val accRows = accs.map { a ->
             SheetRows.accountRow(a, bal[a.id] ?: 0.0, Rates.convertLatest(rates, bal[a.id] ?: 0.0, a.currency, base))
         }
-        val dash = Dashboard.build(ops, cats, accs, bal, rates, base)
-
-        ensureReceiptsSheet(token, id)
         val receipts = dao.receiptsOnce()
         val tripSheet = TripTables.build(trips, ops, cats, rates, base, tz)
+        // сводки пишем только на листы, которые есть в таблице (по id — даже если лист переименовали)
+        val sheets = info(token, id).associateBy { it.id }
+        val boards = Boards.all(Boards.Input(ops, trs, cats, accs, bal, rates, dao.budgetsOnce(), dao.recurringOnce(),
+            trips, receipts.size, base, tz = tz)).filter { sheets.containsKey(it.sheetId) }
+        fun title(b: Board) = sheets[b.sheetId]?.title?.replace("'", "''") ?: b.title
+        val stats = SheetRows.catStats(ops, range(PeriodType.MONTH, -11).from)
 
         Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(listOf(
             "'${SheetRows.RECEIPTS}'!A1:I", "'${SheetRows.TRIPS}'!A1:J2000",
             "'${SheetRows.OPS}'!A1:N", "'${SheetRows.TRANSFERS}'!A1:I", "'${SheetRows.ACCOUNTS}'!A1:H",
-            "'${SheetRows.CATEGORIES}'!A1:F", "'${SheetRows.DASH}'!A1:P80"
-        ))))
+            "'${SheetRows.CATEGORIES}'!A1:J"
+        ) + boards.map { "'${title(it)}'!A1:Z3000" })))
 
         val data = JSONArray()
         fun put(range: String, rows: List<List<Any>>) {
@@ -387,26 +389,55 @@ object GoogleSync {
         put("'${SheetRows.OPS}'!A1", listOf(SheetRows.opsHeader(base)) + opRows)
         put("'${SheetRows.TRANSFERS}'!A1", listOf(SheetRows.TRANSFERS_HEADER) + trs.map { SheetRows.transferRow(it, accMap, tz) })
         put("'${SheetRows.ACCOUNTS}'!A1", listOf(SheetRows.ACCOUNTS_HEADER) + accRows)
-        put("'${SheetRows.CATEGORIES}'!A1", listOf(SheetRows.CATEGORIES_HEADER) + cats.map { c -> SheetRows.categoryRow(c, c.parentId?.let { p -> cats.firstOrNull { it.id == p }?.name } ?: "") })
+        put("'${SheetRows.CATEGORIES}'!A1", listOf(SheetRows.categoriesHeader(base)) + cats.map { c ->
+            SheetRows.categoryRow(c, c.parentId?.let { p -> cats.firstOrNull { it.id == p }?.name } ?: "", stats[c.id], tz) })
         put("'${SheetRows.RECEIPTS}'!A1", listOf(SheetRows.RECEIPTS_HEADER) + receipts.map { SheetRows.receiptRow(it, accMap, tz) })
         put("'${SheetRows.TRIPS}'!A1", tripSheet.rows)
-        SheetFormat.dashboardValues(dash, base, System.currentTimeMillis(), tz).forEach { (range, rows) -> put(range, rows) }
+        boards.forEach { b -> put("'${title(b)}'!A1", b.values()) }
 
         Http.json("POST", "$SHEETS/$id/values:batchUpdate", token,
             JSONObject().put("valueInputOption", "RAW").put("data", data))
-        Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", SheetFormat.tripsFormat(tripSheet)))
+
+        // Оформление сводок и графики — заново. Если Google что-то не примет, данные всё равно уже записаны.
+        val req = JSONArray()
+        fun add(a: JSONArray) { for (k in 0 until a.length()) req.put(a.get(k)) }
+        add(SheetFormat.tripsFormat(tripSheet))
+        boards.forEach { b -> add(SheetFormat.board(b, sheets[b.sheetId]?.charts ?: emptyList())) }
+        return try {
+            Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", req)); null
+        } catch (e: GoogleApiException) {
+            if (e.code == 401) throw e
+            android.util.Log.w("ZENI", "Оформление сводок: ${e.message}")
+            Http.short(e)
+        }
+    }
+
+    // ======================= Раскладка таблицы =======================
+
+    private suspend fun info(token: String, id: String): List<SheetFormat.SheetInfo> = SheetFormat.parseInfo(Http.json("GET",
+        "$SHEETS/$id?fields=" + Http.enc("sheets(properties(sheetId,title,gridProperties(columnCount)),bandedRanges(bandedRangeId),conditionalFormats(booleanRule(condition(type))),charts(chartId))"),
+        token))
+
+    /**
+     * Приводит таблицу к нынешней раскладке: имя «ZENI — мои финансы», порядок и оформление листов.
+     * Один раз для каждой таблицы и версии раскладки, а также если пользователь удалил какой-то лист.
+     */
+    private suspend fun ensureLayout(token: String, id: String) {
+        val prefs = MonetaApp.instance.prefs
+        val sheets = info(token, id)
+        val missing = SheetFormat.SHEETS.any { d -> sheets.none { it.id == d.id } }
+        val mark = "${SheetFormat.LAYOUT}:$id"
+        if (!missing && prefs.sheetLayout == mark) return
+        Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", SheetFormat.layout(sheets)))
+        try {
+            Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", SheetFormat.theme()))
+        } catch (e: GoogleApiException) { if (e.code == 401) throw e }
+        // имя файла на Диске — то же
+        try { Http.json("PATCH", "$DRIVE/files/$id", token, JSONObject().put("name", SheetFormat.TITLE)) } catch (_: Exception) {}
+        prefs.sheetLayout = mark
     }
 
     // ======================= Чеки: фото на Диск и лист «Чеки» =======================
-
-    /** Лист «Чеки» появился в версии 0.6 — в старых таблицах добавляем его */
-    private suspend fun ensureReceiptsSheet(token: String, id: String) {
-        val info = Http.json("GET", "$SHEETS/$id?fields=sheets.properties(sheetId,title)", token)
-        val sheets = info?.optJSONArray("sheets") ?: JSONArray()
-        val titles = (0 until sheets.length()).map { sheets.getJSONObject(it).getJSONObject("properties").optString("title") }
-        if (SheetRows.RECEIPTS !in titles) Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", SheetFormat.receiptsSheet()))
-        if (SheetRows.TRIPS !in titles) Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", SheetFormat.tripsSheet()))
-    }
 
     private suspend fun receiptsFolder(token: String): String {
         val prefs = MonetaApp.instance.prefs

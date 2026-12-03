@@ -1,7 +1,7 @@
 package com.kurmashev.moneta
 
 import com.kurmashev.moneta.data.*
-import com.kurmashev.moneta.google.Dashboard
+import com.kurmashev.moneta.google.Boards
 import com.kurmashev.moneta.google.GoogleSync
 import com.kurmashev.moneta.google.SheetRows
 import org.junit.Assert.assertEquals
@@ -59,7 +59,7 @@ class GoogleTest {
         assertEquals(1000.0, GoogleSync.baseAmount(1000.0, "KZT", "KZT", null, null, null).first, 0.001)
     }
 
-    @Test fun dashboard() {
+    @Test fun boards() {
         val now = Calendar.getInstance().apply { set(2026, Calendar.NOVEMBER, 27, 12, 0) }
         val nov = Calendar.getInstance().apply { set(2026, Calendar.NOVEMBER, 10, 12, 0) }.timeInMillis
         val oct = Calendar.getInstance().apply { set(2026, Calendar.OCTOBER, 10, 12, 0) }.timeInMillis
@@ -70,16 +70,27 @@ class GoogleTest {
             OperationEntity(id = "o3", type = OpType.INCOME, amount = 5000.0, currency = "KZT", amountBase = 5000.0,
                 accountId = "a1", categoryId = "c2", date = nov)
         )
-        val d = Dashboard.build(ops, listOf(cat, inc), listOf(acc), mapOf("a1" to 100.0),
-            listOf(RateEntity("2026-11-27", "BDT", 120.0), RateEntity("2026-11-27", "KZT", 500.0)), "KZT", now)
-        assertEquals(12, d.months.size)
-        assertEquals("Ноя 26", d.months.last().label)
-        assertEquals(732.08, d.months.last().expense, 0.01)
-        assertEquals(5000.0, d.months.last().income, 0.01)
-        assertEquals(1000.0, d.months[10].expense, 0.01)
-        assertEquals(listOf("Продукты"), d.monthCats.map { it.first })
-        assertEquals(1732.08, d.yearCats.first().second, 0.01)
-        assertEquals(416.67, d.total, 0.01) // 100 ৳ / 120 * 500
+        val input = Boards.Input(ops, emptyList(), listOf(cat, inc), listOf(acc), mapOf("a1" to 100.0),
+            listOf(RateEntity("2026-11-27", "BDT", 120.0), RateEntity("2026-11-27", "KZT", 500.0)),
+            emptyList(), emptyList(), emptyList(), 0, "KZT", now, tz)
+        assertEquals(416.67, input.total, 0.01) // 100 ৳ / 120 * 500
+        assertEquals(732.08, input.expOf(input.nowKey), 0.01)
+        assertEquals(5000.0, input.incOf(input.nowKey), 0.01)
+        // капитал месяц назад = сегодня − (доход − расход ноября)
+        assertEquals(416.67 - (5000 - 732.08), input.capitalAt(input.nowKey - 1), 0.01)
+
+        val d = Boards.dashboard(input)
+        val v = d.values()
+        assertEquals("ZENI", v[1][1])
+        assertEquals(417.0, v[5][1])                                   // карточка «Капитал»
+        val row = v.indexOfFirst { it.getOrNull(1) == "Ноя 2026" }
+        assertEquals(5000.0, v[row][2]); assertEquals(732.0, v[row][3])
+        assertEquals(true, v.any { it.getOrNull(1) == "Продукты" })
+        // все строки одной ширины, графики смотрят внутрь данных
+        assertEquals(1, v.map { it.size }.toSet().size)
+        d.charts.forEach { c -> assert(c.r1 <= d.rows && (c.series + c.domain).all { it < d.cols }) }
+        Boards.all(input).forEach { b -> assertEquals(1, b.values().map { it.size }.toSet().size) }
+        assertEquals("▰▰▰▰▰▱▱▱▱▱", Boards.bar(0.5))
     }
 
     @Test fun backupRoundTrip() {

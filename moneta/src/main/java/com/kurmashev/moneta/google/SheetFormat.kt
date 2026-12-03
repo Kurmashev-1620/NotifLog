@@ -1,26 +1,62 @@
 package com.kurmashev.moneta.google
 
-import com.kurmashev.moneta.data.symbol
+import com.kurmashev.moneta.google.Boards.GRAY
+import com.kurmashev.moneta.google.Boards.GREEN
+import com.kurmashev.moneta.google.Boards.INK
+import com.kurmashev.moneta.google.Boards.LINE
+import com.kurmashev.moneta.google.Boards.MUTED
+import com.kurmashev.moneta.google.Boards.RED
+import com.kurmashev.moneta.google.Boards.SOFT
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 
 /*
- * Оформление таблицы и раскладка листа «Дашборд».
+ * Оформление Google Таблицы. Один стиль на всю таблицу — лаконичный:
+ * сводки — белый фон без сетки, листы с данными — с тонкой сеткой; тёмный текст, серый для второстепенного, зелёный/красный только для доходов и минусов.
  *
- * Дашборд (строки/столбцы):
- *   A1  заголовок, A2 когда обновлено
- *   A4:F4 итоги: на счетах / доходы месяца / расходы месяца
- *   A6:D18  12 месяцев: Месяц | Доходы | Расходы | Разница      → столбчатый график
- *   F6:G36  расходы по категориям за месяц                       → кольцевая диаграмма
- *   I6:J36  расходы по категориям за год                         → кольцевая диаграмма
- *   L6:O36  счета и балансы
- *   графики — ниже, с 39-й строки
+ * Листы по порядку:
+ *   Дашборд · Обзор — сводки (пересобираются целиком при каждой синхронизации)
+ *   Операции · Переводы · Счета · Категории — данные, их можно править на компьютере
+ *   Путешествия · Чеки · Бюджеты · Регулярные — подробности
  */
 object SheetFormat {
+    const val LAYOUT = 2            // версия раскладки: при изменении старые таблицы перестраиваются
+    const val TITLE = "ZENI — мои финансы"
+    private const val FONT = "Roboto"
+    private const val WHITE = 0xFFFFFFL
+
+    /** Лист таблицы: id, название, сводка ли это, ширина в столбцах, закреплённых строк */
+    data class SheetDef(val id: Int, val title: String, val board: Boolean, val cols: Int)
+
+    val SHEETS = listOf(
+        SheetDef(Boards.DASH_ID, SheetRows.DASH, true, 26),
+        SheetDef(Boards.OVERVIEW_ID, Boards.OVERVIEW, true, 26),
+        SheetDef(1, SheetRows.OPS, false, 14),
+        SheetDef(2, SheetRows.TRANSFERS, false, 9),
+        SheetDef(3, SheetRows.ACCOUNTS, false, 8),
+        SheetDef(4, SheetRows.CATEGORIES, false, 10),
+        SheetDef(6, SheetRows.TRIPS, false, 10),
+        SheetDef(5, SheetRows.RECEIPTS, false, 9),
+        SheetDef(Boards.BUDGETS_ID, Boards.BUDGETS, true, 26),
+        SheetDef(Boards.RECURRING_ID, Boards.RECURRING, true, 26)
+    )
+
+    /** Что уже есть в таблице: по каждому листу — оформление, которое надо снять перед перестройкой */
+    data class SheetInfo(val id: Int, val title: String, val bandings: List<Int>, val condRules: Int, val charts: List<Int>, val columns: Int = 26)
+
+    fun parseInfo(json: JSONObject?): List<SheetInfo> {
+        val arr = json?.optJSONArray("sheets") ?: return emptyList()
+        return (0 until arr.length()).map { k ->
+            val s = arr.getJSONObject(k)
+            val p = s.getJSONObject("properties")
+            fun ids(name: String, key: String) = s.optJSONArray(name)?.let { a -> (0 until a.length()).map { a.getJSONObject(it).optInt(key) } } ?: emptyList()
+            SheetInfo(p.optInt("sheetId"), p.optString("title"), ids("bandedRanges", "bandedRangeId"),
+                s.optJSONArray("conditionalFormats")?.length() ?: 0, ids("charts", "chartId"),
+                p.optJSONObject("gridProperties")?.optInt("columnCount", 26) ?: 26)
+        }
+    }
+
+    // ======================= Кирпичики =======================
 
     private fun rgb(hex: Long) = JSONObject()
         .put("red", ((hex shr 16) and 0xFF) / 255.0)
@@ -31,160 +67,277 @@ object SheetFormat {
         .put("sheetId", sheet).put("startRowIndex", r0).put("endRowIndex", r1)
         .put("startColumnIndex", c0).put("endColumnIndex", c1)
 
-    private fun cols(sheet: Int, c0: Int, c1: Int) = JSONObject()
+    private fun columns(sheet: Int, c0: Int, c1: Int) = JSONObject()
         .put("sheetId", sheet).put("startColumnIndex", c0).put("endColumnIndex", c1)
 
-    private fun numFmt(r: JSONObject, type: String, pattern: String) = JSONObject().put("repeatCell", JSONObject()
-        .put("range", r)
-        .put("cell", JSONObject().put("userEnteredFormat", JSONObject().put("numberFormat",
-            JSONObject().put("type", type).put("pattern", pattern))))
-        .put("fields", "userEnteredFormat.numberFormat"))
+    private fun whole(sheet: Int) = JSONObject().put("sheetId", sheet)
 
-    private fun header(sheet: Int, row: Int, c0: Int, c1: Int) = JSONObject().put("repeatCell", JSONObject()
-        .put("range", range(sheet, row, row + 1, c0, c1))
-        .put("cell", JSONObject().put("userEnteredFormat", JSONObject()
-            .put("backgroundColor", rgb(0x2C4A3F))
-            .put("textFormat", JSONObject().put("bold", true).put("foregroundColor", rgb(0xFFFFFF)))))
-        .put("fields", "userEnteredFormat(backgroundColor,textFormat)"))
+    private fun repeat(r: JSONObject, format: JSONObject, fields: String) = JSONObject().put("repeatCell", JSONObject()
+        .put("range", r).put("cell", JSONObject().put("userEnteredFormat", format)).put("fields", fields))
 
-    private fun width(sheet: Int, c0: Int, c1: Int, px: Int) = JSONObject().put("updateDimensionProperties", JSONObject()
-        .put("range", JSONObject().put("sheetId", sheet).put("dimension", "COLUMNS").put("startIndex", c0).put("endIndex", c1))
-        .put("properties", JSONObject().put("pixelSize", px)).put("fields", "pixelSize"))
+    private fun text(size: Int? = null, bold: Boolean? = null, color: Long? = null, italic: Boolean? = null) = JSONObject().apply {
+        size?.let { put("fontSize", it) }; bold?.let { put("bold", it) }; italic?.let { put("italic", it) }
+        color?.let { put("foregroundColor", rgb(it)) }
+    }
 
-    private fun hideId(sheet: Int) = JSONObject().put("updateDimensionProperties", JSONObject()
-        .put("range", JSONObject().put("sheetId", sheet).put("dimension", "COLUMNS").put("startIndex", 0).put("endIndex", 1))
-        .put("properties", JSONObject().put("hiddenByUser", true)).put("fields", "hiddenByUser"))
+    private fun textFields(size: Int? = null, bold: Boolean? = null, color: Long? = null, italic: Boolean? = null) =
+        listOfNotNull(size?.let { "fontSize" }, bold?.let { "bold" }, color?.let { "foregroundColor" }, italic?.let { "italic" })
+            .joinToString(",") { "userEnteredFormat.textFormat.$it" }
+
+    private fun styleText(r: JSONObject, size: Int? = null, bold: Boolean? = null, color: Long? = null, italic: Boolean? = null) =
+        repeat(r, JSONObject().put("textFormat", text(size, bold, color, italic)), textFields(size, bold, color, italic))
+
+    private fun border(color: Long, style: String = "SOLID") = JSONObject().put("style", style).put("color", rgb(color))
+
+    private fun borders(r: JSONObject, top: JSONObject? = null, bottom: JSONObject? = null, left: JSONObject? = null, right: JSONObject? = null) =
+        JSONObject().put("updateBorders", JSONObject().put("range", r).apply {
+            top?.let { put("top", it) }; bottom?.let { put("bottom", it) }
+            left?.let { put("left", it) }; right?.let { put("right", it) }
+        })
+
+    private fun numFmt(r: JSONObject, type: String, pattern: String) = repeat(r,
+        JSONObject().put("numberFormat", JSONObject().put("type", type).put("pattern", pattern)), "userEnteredFormat.numberFormat")
+
+    private fun dims(sheet: Int, dim: String, i0: Int, i1: Int, props: JSONObject, fields: String) = JSONObject().put("updateDimensionProperties", JSONObject()
+        .put("range", JSONObject().put("sheetId", sheet).put("dimension", dim).put("startIndex", i0).put("endIndex", i1))
+        .put("properties", props).put("fields", fields))
+
+    private fun width(sheet: Int, c0: Int, c1: Int, px: Int) = dims(sheet, "COLUMNS", c0, c1, JSONObject().put("pixelSize", px), "pixelSize")
+    private fun height(sheet: Int, r0: Int, r1: Int, px: Int) = dims(sheet, "ROWS", r0, r1, JSONObject().put("pixelSize", px), "pixelSize")
+    private fun hideCol(sheet: Int, c: Int) = dims(sheet, "COLUMNS", c, c + 1, JSONObject().put("hiddenByUser", true), "hiddenByUser")
+
+    /** Базовый вид всех ячеек листа (сбрасывает прежнее оформление) */
+    private fun base(sheet: Int, wrap: String) = repeat(whole(sheet), JSONObject()
+        .put("textFormat", JSONObject().put("fontFamily", FONT).put("fontSize", 10).put("foregroundColor", rgb(INK)))
+        .put("verticalAlignment", "MIDDLE").put("wrapStrategy", wrap)
+        .put("backgroundColor", rgb(WHITE)), "userEnteredFormat")
+
+    // ======================= Перестройка таблицы (один раз на версию раскладки) =======================
+
+    /**
+     * Запросы, которые приводят таблицу к нынешней раскладке: имя, порядок листов, оформление листов с данными.
+     * Данные не трогаются — до этого синхронизация уже забрала правки с компьютера.
+     */
+    fun layout(existing: List<SheetInfo>): JSONArray {
+        val r = ArrayList<JSONObject>()
+        r += JSONObject().put("updateSpreadsheetProperties", JSONObject()
+            .put("properties", JSONObject().put("title", TITLE)).put("fields", "title"))
+        val have = existing.associateBy { it.id }
+        // снять старое: чередование строк, условное форматирование, графики
+        existing.forEach { s ->
+            s.bandings.forEach { r += JSONObject().put("deleteBanding", JSONObject().put("bandedRangeId", it)) }
+            repeat(s.condRules) { r += JSONObject().put("deleteConditionalFormatRule", JSONObject().put("sheetId", s.id).put("index", 0)) }
+            s.charts.forEach { r += JSONObject().put("deleteEmbeddedObject", JSONObject().put("objectId", it)) }
+        }
+        SHEETS.forEachIndexed { index, d ->
+            val grid = JSONObject().put("hideGridlines", d.board).put("frozenRowCount", if (d.board) 0 else 1)
+            if (have[d.id] == null) {
+                r += JSONObject().put("addSheet", JSONObject().put("properties", JSONObject()
+                    .put("sheetId", d.id).put("title", d.title).put("index", index)
+                    .put("gridProperties", JSONObject(grid.toString()).put("columnCount", d.cols).put("rowCount", 1000))))
+            } else {
+                r += JSONObject().put("updateSheetProperties", JSONObject()
+                    .put("properties", JSONObject().put("sheetId", d.id).put("index", index).put("gridProperties", grid))
+                    .put("fields", "index,tabColor,gridProperties.hideGridlines,gridProperties.frozenRowCount"))
+                if (have.getValue(d.id).columns < d.cols) r += JSONObject().put("updateSheetProperties", JSONObject()
+                    .put("properties", JSONObject().put("sheetId", d.id).put("gridProperties", JSONObject().put("columnCount", d.cols)))
+                    .put("fields", "gridProperties.columnCount"))
+            }
+        }
+        // листы, которых в раскладке нет (например, добавленные пользователем), не трогаем
+        r += dataSheets()
+        return JSONArray(r)
+    }
+
+    /** Тема таблицы: шрифт и цвета графиков по умолчанию. Отдельным запросом — если Google её не примет, остальное не пострадает. */
+    fun theme(): JSONArray {
+        fun c(type: String, hex: Long) = JSONObject().put("colorType", type).put("color", JSONObject().put("rgbColor", rgb(hex)))
+        return JSONArray(listOf(JSONObject().put("updateSpreadsheetProperties", JSONObject()
+            .put("properties", JSONObject().put("spreadsheetTheme", JSONObject()
+                .put("primaryFontFamily", FONT)
+                .put("themeColors", JSONArray(listOf(
+                    c("TEXT", INK), c("BACKGROUND", WHITE),
+                    c("ACCENT1", INK), c("ACCENT2", GREEN), c("ACCENT3", RED),
+                    c("ACCENT4", GRAY), c("ACCENT5", 0x2563EB), c("ACCENT6", 0xB45309),
+                    c("LINK", 0x2563EB)
+                )))))
+            .put("fields", "spreadsheetTheme"))))
+    }
+
+    /** Заголовок листа с данными: серый фон, жирный, линия снизу */
+    private fun dataHeader(sheet: Int, cols: Int): List<JSONObject> = listOf(
+        repeat(range(sheet, 0, 1, 0, cols), JSONObject()
+            .put("backgroundColor", rgb(SOFT))
+            .put("textFormat", JSONObject().put("fontFamily", FONT).put("fontSize", 9).put("bold", true).put("foregroundColor", rgb(MUTED)))
+            .put("verticalAlignment", "MIDDLE").put("wrapStrategy", "CLIP"),
+            "userEnteredFormat.backgroundColor,userEnteredFormat.textFormat,userEnteredFormat.verticalAlignment,userEnteredFormat.wrapStrategy"),
+        borders(range(sheet, 0, 1, 0, cols), bottom = border(LINE)),
+        height(sheet, 0, 1, 30)
+    )
+
+    private const val MONEY = "#,##0.00;[Color9]-#,##0.00"
+    private const val DATE_TIME = "dd.mm.yyyy hh:mm"
+
+    private fun dataSheets(): List<JSONObject> {
+        val r = ArrayList<JSONObject>()
+        fun sheet(id: Int, cols: Int, widths: List<Pair<IntRange, Int>>) {
+            r += base(id, "CLIP")
+            r += dataHeader(id, cols)
+            r += width(id, 0, cols, 110)
+            widths.forEach { (c, px) -> r += width(id, c.first, c.last + 1, px) }
+            r += hideCol(id, 0)
+        }
+        // Операции: ID Дата Тип Сумма Валюта Сумма_в_осн Курс Категория Счёт Комментарий Теги Источник Изменено Поездка
+        sheet(1, 14, listOf(1..1 to 130, 2..2 to 80, 4..4 to 70, 6..6 to 90, 7..8 to 170, 9..9 to 260, 10..10 to 150, 12..12 to 130, 13..13 to 160))
+        r += numFmt(columns(1, 1, 2), "DATE_TIME", DATE_TIME)
+        r += numFmt(columns(1, 12, 13), "DATE_TIME", DATE_TIME)
+        r += numFmt(columns(1, 3, 4), "NUMBER", MONEY)
+        r += numFmt(columns(1, 5, 6), "NUMBER", MONEY)
+        r += numFmt(columns(1, 6, 7), "NUMBER", "0.######")
+        r += styleText(columns(1, 11, 13), color = MUTED)
+        // доходы — зелёным
+        r += JSONObject().put("addConditionalFormatRule", JSONObject().put("index", 0).put("rule", JSONObject()
+            .put("ranges", JSONArray(listOf(columns(1, 2, 4), columns(1, 5, 6))))
+            .put("booleanRule", JSONObject()
+                .put("condition", JSONObject().put("type", "CUSTOM_FORMULA")
+                    .put("values", JSONArray(listOf(JSONObject().put("userEnteredValue", "=\$C1=\"Доход\"")))))
+                .put("format", JSONObject().put("textFormat", JSONObject().put("foregroundColor", rgb(GREEN))))))
+        )
+        // Переводы
+        sheet(2, 9, listOf(1..1 to 130, 2..3 to 170, 5..5 to 70, 7..7 to 70, 8..8 to 260))
+        r += numFmt(columns(2, 1, 2), "DATE_TIME", DATE_TIME)
+        r += numFmt(columns(2, 4, 5), "NUMBER", MONEY)
+        r += numFmt(columns(2, 6, 7), "NUMBER", MONEY)
+        // Счета
+        sheet(3, 8, listOf(1..1 to 200, 2..2 to 70, 3..5 to 140))
+        r += numFmt(columns(3, 3, 6), "NUMBER", MONEY)
+        r += styleText(columns(3, 7, 8), color = MUTED)
+        // Категории
+        sheet(4, 10, listOf(1..1 to 200, 2..2 to 80, 3..4 to 90, 5..5 to 170, 6..6 to 90, 7..8 to 130, 9..9 to 110))
+        r += styleText(columns(4, 3, 5), color = MUTED)
+        r += numFmt(columns(4, 6, 7), "NUMBER", "#,##0")
+        r += numFmt(columns(4, 7, 9), "NUMBER", "#,##0")
+        r += numFmt(columns(4, 9, 10), "DATE", "dd.mm.yyyy")
+        // Чеки
+        sheet(5, 9, listOf(1..1 to 130, 2..2 to 180, 4..4 to 70, 5..5 to 80, 6..6 to 150, 7..7 to 280, 8..8 to 420))
+        r += numFmt(columns(5, 1, 2), "DATE_TIME", DATE_TIME)
+        r += numFmt(columns(5, 3, 4), "NUMBER", MONEY)
+        // Путешествия: оформление строк — при каждой записи (tripsFormat), здесь только ширины
+        r += base(6, "CLIP")
+        r += width(6, 0, 10, 110); r += width(6, 1, 2, 240)
+        r += hideCol(6, 0)
+        return r
+    }
+
+    /** Лист «Путешествия»: заголовки таблиц меняют место, поэтому оформляем при каждой записи */
+    fun tripsFormat(t: TripSheet): JSONArray {
+        val r = ArrayList<JSONObject>()
+        r += base(6, "CLIP")
+        r += numFmt(range(6, 1, 1 + (t.headRows.getOrNull(1) ?: 2000), 4, 6), "DATE", "dd.mm.yyyy")
+        r += numFmt(range(6, 1, 2000, 7, 10), "NUMBER", "#,##0")
+        t.headRows.forEach { row ->
+            r += repeat(range(6, row, row + 1, 1, 10), JSONObject()
+                .put("backgroundColor", rgb(SOFT))
+                .put("textFormat", JSONObject().put("fontFamily", FONT).put("fontSize", 9).put("bold", true).put("foregroundColor", rgb(MUTED))),
+                "userEnteredFormat.backgroundColor,userEnteredFormat.textFormat")
+            r += borders(range(6, row, row + 1, 1, 10), bottom = border(LINE))
+        }
+        t.titleRows.forEach { row ->
+            r += styleText(range(6, row, row + 1, 1, 2), size = 14, bold = true, color = INK)
+            r += styleText(range(6, row, row + 1, 2, 3), size = 9, color = MUTED)
+        }
+        t.totalRows.forEach { row ->
+            r += styleText(range(6, row, row + 1, 1, 6), bold = true)
+            r += borders(range(6, row, row + 1, 1, 6), top = border(LINE))
+        }
+        return JSONArray(r)
+    }
+
+    // ======================= Листы-сводки =======================
+
+    /** Оформление и графики листа-сводки. oldCharts — графики, которые сейчас на листе (их удаляем и рисуем заново). */
+    fun board(b: Board, oldCharts: List<Int>): JSONArray {
+        val s = b.sheetId
+        val r = ArrayList<JSONObject>()
+        oldCharts.forEach { r += JSONObject().put("deleteEmbeddedObject", JSONObject().put("objectId", it)) }
+        r += JSONObject().put("unmergeCells", JSONObject().put("range", whole(s)))
+        r += base(s, "OVERFLOW_CELL")
+        r += borders(range(s, 0, maxOf(b.rows, 1), 0, maxOf(b.cols, 1)),
+            top = JSONObject().put("style", "NONE"), bottom = JSONObject().put("style", "NONE"),
+            left = JSONObject().put("style", "NONE"), right = JSONObject().put("style", "NONE"))
+        r += height(s, 0, maxOf(b.rows + 40, 200), 21)
+        r += width(s, 0, 26, 100)
+        r += dims(s, "COLUMNS", 0, 26, JSONObject().put("hiddenByUser", false), "hiddenByUser")
+        b.hidden.forEach { c -> r += hideCol(s, c) }
+        b.widths.forEach { (c, px) -> r += width(s, c, c + 1, px) }
+        b.heights.forEach { (row, px) -> r += height(s, row, row + 1, px) }
+        b.merges.forEach { a ->
+            r += JSONObject().put("mergeCells", JSONObject().put("range", range(s, a.r0, a.r1, a.c0, a.c1)).put("mergeType", "MERGE_ALL"))
+        }
+        b.styles.forEach { st -> r += style(s, st) }
+        b.formats.forEach { f -> r += numFmt(range(s, f.a.r0, f.a.r1, f.a.c0, f.a.c1), f.type, f.pattern) }
+        b.charts.forEach { c -> r += chart(s, c) }
+        return JSONArray(r)
+    }
+
+    private fun style(sheet: Int, x: Styled): List<JSONObject> {
+        val g = range(sheet, x.a.r0, x.a.r1, x.a.c0, x.a.c1)
+        return when (x.st) {
+            St.TITLE -> listOf(styleText(g, size = 24, bold = true, color = INK))
+            St.SUBTITLE -> listOf(styleText(g, size = 9, color = MUTED))
+            St.SECTION -> listOf(styleText(g, size = 12, bold = true, color = INK), borders(g, bottom = border(INK)))
+            St.HEAD -> listOf(styleText(g, size = 9, bold = true, color = MUTED), borders(g, bottom = border(LINE)))
+            St.HEAD_R -> listOf(
+                styleText(g, size = 9, bold = true, color = MUTED), borders(g, bottom = border(LINE)),
+                repeat(g, JSONObject().put("horizontalAlignment", "RIGHT"), "userEnteredFormat.horizontalAlignment")
+            )
+            St.CARD -> listOf(
+                repeat(g, JSONObject().put("backgroundColor", rgb(SOFT)).put("padding", JSONObject().put("left", 12).put("right", 8))
+                    .put("horizontalAlignment", "LEFT"),
+                    "userEnteredFormat.backgroundColor,userEnteredFormat.padding,userEnteredFormat.horizontalAlignment"),
+                borders(g, left = border(WHITE, "SOLID_THICK"), right = border(WHITE, "SOLID_THICK"))
+            )
+            St.CARD_LABEL -> listOf(styleText(g, size = 9, color = MUTED),
+                repeat(g, JSONObject().put("verticalAlignment", "BOTTOM"), "userEnteredFormat.verticalAlignment"))
+            St.CARD_VALUE -> listOf(styleText(g, size = 18, bold = true, color = INK))
+            St.CARD_SUB -> listOf(styleText(g, size = 9, color = MUTED),
+                repeat(g, JSONObject().put("verticalAlignment", "TOP"), "userEnteredFormat.verticalAlignment"))
+            St.TOTAL -> listOf(styleText(g, bold = true), borders(g, top = border(LINE)))
+            St.POS -> listOf(styleText(g, color = GREEN))
+            St.NEG -> listOf(styleText(g, color = RED))
+            St.WARN -> listOf(styleText(g, color = Boards.AMBER))
+            St.MUTED -> listOf(styleText(g, color = MUTED))
+            St.NOTE -> listOf(styleText(g, size = 9, color = MUTED, italic = true))
+            St.BOLD -> listOf(styleText(g, bold = true))
+        }
+    }
 
     private fun src(sheet: Int, r0: Int, r1: Int, c: Int) = JSONObject().put("sourceRange",
         JSONObject().put("sources", JSONArray(listOf(range(sheet, r0, r1, c, c + 1)))))
 
-    private fun pos(row: Int, col: Int, w: Int, h: Int) = JSONObject().put("overlayPosition", JSONObject()
-        .put("anchorCell", JSONObject().put("sheetId", 0).put("rowIndex", row).put("columnIndex", col))
-        .put("widthPixels", w).put("heightPixels", h))
-
-    private fun pie(title: String, c: Int, row: Int, col: Int) = JSONObject().put("addChart", JSONObject().put("chart", JSONObject()
-        .put("spec", JSONObject().put("title", title).put("pieChart", JSONObject()
-            .put("legendPosition", "RIGHT_LEGEND").put("pieHole", 0.5)
-            .put("domain", src(0, 6, 36, c)).put("series", src(0, 6, 36, c + 1))))
-        .put("position", pos(row, col, 560, 340))))
-
-    private fun monthsChart() = JSONObject().put("addChart", JSONObject().put("chart", JSONObject()
-        .put("spec", JSONObject().put("title", "Доходы и расходы по месяцам").put("basicChart", JSONObject()
-            .put("chartType", "COLUMN").put("legendPosition", "BOTTOM_LEGEND").put("headerCount", 1)
-            .put("domains", JSONArray(listOf(JSONObject().put("domain", src(0, 5, 18, 0)))))
-            .put("series", JSONArray(listOf(
-                JSONObject().put("series", src(0, 5, 18, 1)).put("targetAxis", "LEFT_AXIS").put("color", rgb(0x4CC38A)),
-                JSONObject().put("series", src(0, 5, 18, 2)).put("targetAxis", "LEFT_AXIS").put("color", rgb(0xE5534B))
-            )))))
-        .put("position", pos(38, 0, 700, 360))))
-
-    /** Оформление при создании таблицы */
-    fun setup(): JSONArray {
-        val r = ArrayList<JSONObject>()
-        // заголовки и ширины листов с данными
-        r += header(1, 0, 0, 13); r += header(2, 0, 0, 9); r += header(3, 0, 0, 8); r += header(4, 0, 0, 6)
-        listOf(1, 2, 3, 4).forEach { r += hideId(it) }
-        // даты
-        r += numFmt(range(1, 1, 100000, 1, 2), "DATE_TIME", "dd.mm.yyyy hh:mm")
-        r += numFmt(range(1, 1, 100000, 12, 13), "DATE_TIME", "dd.mm.yyyy hh:mm")
-        r += numFmt(range(2, 1, 100000, 1, 2), "DATE_TIME", "dd.mm.yyyy hh:mm")
-        // суммы
-        r += numFmt(range(1, 1, 100000, 3, 4), "NUMBER", "#,##0.00")
-        r += numFmt(range(1, 1, 100000, 5, 6), "NUMBER", "#,##0.00")
-        r += numFmt(range(1, 1, 100000, 6, 7), "NUMBER", "0.######")
-        r += numFmt(range(2, 1, 100000, 4, 5), "NUMBER", "#,##0.00")
-        r += numFmt(range(2, 1, 100000, 6, 7), "NUMBER", "#,##0.00")
-        r += numFmt(range(3, 1, 1000, 3, 6), "NUMBER", "#,##0.00")
-        r += width(1, 1, 2, 130); r += width(1, 7, 9, 160); r += width(1, 9, 11, 200)
-        r += width(2, 1, 2, 130); r += width(2, 2, 4, 160)
-        r += width(3, 1, 2, 180); r += width(4, 1, 2, 200)
-        // дашборд
-        r += JSONObject().put("repeatCell", JSONObject().put("range", range(0, 0, 1, 0, 1))
-            .put("cell", JSONObject().put("userEnteredFormat", JSONObject().put("textFormat",
-                JSONObject().put("bold", true).put("fontSize", 18).put("foregroundColor", rgb(0x2C4A3F)))))
-            .put("fields", "userEnteredFormat.textFormat"))
-        r += JSONObject().put("repeatCell", JSONObject().put("range", range(0, 3, 4, 0, 6))
-            .put("cell", JSONObject().put("userEnteredFormat", JSONObject().put("textFormat",
-                JSONObject().put("bold", true).put("fontSize", 12))))
-            .put("fields", "userEnteredFormat.textFormat"))
-        r += header(0, 5, 0, 4); r += header(0, 5, 5, 7); r += header(0, 5, 8, 10); r += header(0, 5, 11, 15)
-        r += numFmt(range(0, 3, 4, 0, 6), "NUMBER", "#,##0.00")
-        r += numFmt(range(0, 6, 36, 1, 4), "NUMBER", "#,##0")
-        r += numFmt(range(0, 6, 36, 6, 7), "NUMBER", "#,##0")
-        r += numFmt(range(0, 6, 36, 9, 10), "NUMBER", "#,##0")
-        r += numFmt(range(0, 6, 36, 12, 13), "NUMBER", "#,##0.00")
-        r += numFmt(range(0, 6, 36, 14, 15), "NUMBER", "#,##0.00")
-        r += width(0, 0, 1, 150); r += width(0, 5, 6, 170); r += width(0, 8, 9, 170); r += width(0, 11, 12, 170)
-        // графики
-        r += monthsChart()
-        r += pie("Расходы по категориям — этот месяц", 5, 38, 8)
-        r += pie("Расходы по категориям — этот год", 8, 58, 8)
-        return JSONArray(r)
-    }
-
-    /** Лист «Чеки» (id 5) */
-    fun receiptsSheet(): JSONArray = JSONArray(listOf(
-        JSONObject().put("addSheet", JSONObject().put("properties", JSONObject().put("sheetId", 5).put("title", SheetRows.RECEIPTS)
-            .put("gridProperties", JSONObject().put("columnCount", 9).put("frozenRowCount", 1)))),
-        header(5, 0, 0, 9), hideId(5),
-        numFmt(range(5, 1, 100000, 1, 2), "DATE_TIME", "dd.mm.yyyy hh:mm"),
-        numFmt(range(5, 1, 100000, 3, 4), "NUMBER", "#,##0.00"),
-        width(5, 1, 2, 130), width(5, 2, 3, 180), width(5, 7, 8, 260), width(5, 8, 9, 400)
-    ))
-
-    /** Лист «Путешествия» (id 6) */
-    fun tripsSheet(): JSONArray = JSONArray(listOf(
-        JSONObject().put("addSheet", JSONObject().put("properties", JSONObject().put("sheetId", 6).put("title", SheetRows.TRIPS)
-            .put("gridProperties", JSONObject().put("columnCount", 10).put("frozenRowCount", 0)))),
-        hideId(6),
-        numFmt(range(6, 1, 60, 4, 6), "DATE", "dd.mm.yyyy"),
-        width(6, 1, 2, 230), width(6, 2, 10, 120)
-    ))
-
-    /** Выделение заголовков таблиц поездок — при каждой записи (их место меняется) */
-    fun tripsFormat(t: TripSheet): JSONArray {
-        val r = ArrayList<JSONObject>()
-        r += JSONObject().put("repeatCell", JSONObject().put("range", range(6, 0, 2000, 0, 10))
-            .put("cell", JSONObject().put("userEnteredFormat", JSONObject()))
-            .put("fields", "userEnteredFormat(backgroundColor,textFormat)"))
-        t.headRows.forEach { r += header(6, it, 1, 10) }
-        t.titleRows.forEach { row ->
-            r += JSONObject().put("repeatCell", JSONObject().put("range", range(6, row, row + 1, 1, 2))
-                .put("cell", JSONObject().put("userEnteredFormat", JSONObject().put("textFormat",
-                    JSONObject().put("bold", true).put("fontSize", 14).put("foregroundColor", rgb(0x2C4A3F)))))
-                .put("fields", "userEnteredFormat.textFormat"))
+    private fun chart(sheet: Int, c: ChartSpec): JSONObject {
+        val bar = c.kind == "BAR"
+        val series = c.series.mapIndexed { k, col ->
+            JSONObject().put("series", src(sheet, c.r0, c.r1, col))
+                .put("targetAxis", if (bar) "BOTTOM_AXIS" else "LEFT_AXIS")
+                .put("color", rgb(c.colors.getOrElse(k) { INK }))
+                .apply { if (c.kind == "LINE") put("lineStyle", JSONObject().put("width", 2)) }
         }
-        t.totalRows.forEach { row ->
-            r += JSONObject().put("repeatCell", JSONObject().put("range", range(6, row, row + 1, 1, 6))
-                .put("cell", JSONObject().put("userEnteredFormat", JSONObject()
-                    .put("backgroundColor", rgb(0xF2E6C4)).put("textFormat", JSONObject().put("bold", true))))
-                .put("fields", "userEnteredFormat(backgroundColor,textFormat)"))
-        }
-        // числа с разделителем тысяч
-        r += numFmt(range(6, 1, 2000, 7, 10), "NUMBER", "#,##0")
-        return JSONArray(r)
-    }
-
-    /** Значения листа «Дашборд»: диапазон → строки */
-    fun dashboardValues(d: DashData, base: String, now: Long, tz: TimeZone): List<Pair<String, List<List<Any>>>> {
-        val dash = "'${SheetRows.DASH}'"
-        val f = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.US).apply { timeZone = tz }
-        val s = symbol(base)
-        return listOf(
-            "$dash!A1" to listOf(
-                listOf<Any>("ZENI — мои финансы"),
-                listOf<Any>("Обновлено: ${f.format(Date(now))} · основная валюта: $base $s"),
-                listOf<Any>(""),
-                listOf<Any>("На счетах, $s", Math.round(d.total * 100) / 100.0, "Доходы за месяц", Math.round(d.monthIncome * 100) / 100.0,
-                    "Расходы за месяц", Math.round(d.monthExpense * 100) / 100.0)
-            ),
-            "$dash!A6" to listOf(listOf<Any>("Месяц", "Доходы", "Расходы", "Разница")) +
-                d.months.map { listOf<Any>(it.label, Math.round(it.income), Math.round(it.expense), Math.round(it.income - it.expense)) },
-            "$dash!F6" to listOf(listOf<Any>("Категория (месяц)", "Сумма, $s")) +
-                d.monthCats.take(30).map { listOf<Any>(it.first, Math.round(it.second)) },
-            "$dash!I6" to listOf(listOf<Any>("Категория (год)", "Сумма, $s")) +
-                d.yearCats.take(30).map { listOf<Any>(it.first, Math.round(it.second)) },
-            "$dash!L6" to listOf(listOf<Any>("Счёт", "Баланс", "Валюта", "В основной, $s")) + d.accounts.take(30)
-        )
+        val basic = JSONObject()
+            .put("chartType", c.kind)
+            .put("legendPosition", if (c.legend) "BOTTOM_LEGEND" else "NO_LEGEND")
+            .put("headerCount", 1)
+            .put("domains", JSONArray(listOf(JSONObject().put("domain", src(sheet, c.r0, c.r1, c.domain)))))
+            .put("series", JSONArray(series))
+        if (c.kind == "LINE") basic.put("lineSmoothing", true)
+        val spec = JSONObject().put("basicChart", basic).put("fontName", FONT)
+            .put("backgroundColor", rgb(WHITE)).put("hiddenDimensionStrategy", "SHOW_ALL")
+        if (c.title.isNotEmpty()) spec.put("title", c.title)
+        return JSONObject().put("addChart", JSONObject().put("chart", JSONObject()
+            .put("spec", spec)
+            .put("border", JSONObject().put("color", rgb(WHITE)))
+            .put("position", JSONObject().put("overlayPosition", JSONObject()
+                .put("anchorCell", JSONObject().put("sheetId", sheet).put("rowIndex", c.row).put("columnIndex", c.col))
+                .put("widthPixels", c.width).put("heightPixels", c.height)))))
     }
 }
