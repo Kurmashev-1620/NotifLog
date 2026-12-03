@@ -55,6 +55,7 @@ object Appearance {
     var navLabels by mutableStateOf(true)          // подписи у вкладок внизу
     var fontScale by mutableStateOf(1f)
     var brandFont by mutableStateOf(true)          // Manrope или системный шрифт
+    var accountsGrouped by mutableStateOf(true)    // счета по валютам или своим порядком
 
     val palette: Palette get() = when (themeId) {
         "system" -> if (systemDark) THEMES[0] else THEMES.first { it.id == "light" }
@@ -69,12 +70,13 @@ object Appearance {
         flatHeader = s.getBoolean("flat", false); softIcons = s.getBoolean("soft", true)
         calmColors = s.getBoolean("calm", true); chart = s.getString("chart", "donut") ?: "donut"
         navLabels = s.getBoolean("labels", true); fontScale = s.getFloat("scale", 1f); brandFont = s.getBoolean("font", true)
+        accountsGrouped = s.getBoolean("accGrouped", true)
     }
 
     fun save() {
         p.edit().putString("theme", themeId).putBoolean("flat", flatHeader).putBoolean("soft", softIcons)
             .putBoolean("calm", calmColors).putString("chart", chart).putBoolean("labels", navLabels)
-            .putFloat("scale", fontScale).putBoolean("font", brandFont).apply()
+            .putFloat("scale", fontScale).putBoolean("font", brandFont).putBoolean("accGrouped", accountsGrouped).apply()
     }
 }
 

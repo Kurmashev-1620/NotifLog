@@ -2,6 +2,11 @@ package com.kurmashev.moneta.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -75,7 +80,7 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
                 item(key = "g$day") {
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Card).padding(vertical = 2.dp)) {
                         all.forEachIndexed { i, x ->
-                            if (i > 0) HorizontalDivider(Modifier.padding(start = 64.dp), color = C.CardHi, thickness = 1.dp)
+                            if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = C.CardHi, thickness = 1.dp)
                             if (x is OperationEntity) {
                                 val sub = listOfNotNull(accMap[x.accountId]?.name, x.comment.ifBlank { null }).joinToString(" · ")
                                 OpRow(x, catMap[x.categoryId], sub) { onEdit(x.id) }
@@ -90,6 +95,8 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
 
 // ======================= Счета =======================
 
+private const val ROW_H = 52
+
 @Composable
 fun AccountsScreen(onTransfer: () -> Unit = {}) {
     val dao = MonetaApp.dao
@@ -101,49 +108,119 @@ fun AccountsScreen(onTransfer: () -> Unit = {}) {
     val total = rememberTotal()
     var dialog by remember { mutableStateOf<AccountEntity?>(null) }
     var newAcc by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    // режим «изменить порядок» — перетаскивание
+    var reorder by remember { mutableStateOf(false) }
+    val order = remember { mutableStateListOf<AccountEntity>() }
+    var dragId by remember { mutableStateOf<String?>(null) }
+    var dragDy by remember { mutableFloatStateOf(0f) }
+    val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { ROW_H.dp.toPx() }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
             item {
-                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp)) {
-                    Text("Счета", color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(10.dp))
-                    Text("Всего, в ${symbol(base)} по сегодняшнему курсу", color = C.Dim, fontSize = 13.sp)
-                    Text(money(total.first, base), color = C.Text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Счета", color = C.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        if (reorder) TextButton({
+                            scope.launch {
+                                order.forEachIndexed { i, a -> if (a.sort != i) MonetaApp.dao.upsertAccount(a.copy(sort = i, updatedAt = System.currentTimeMillis())) }
+                                reorder = false
+                            }
+                        }) { Text("Готово", color = C.Gold, fontWeight = FontWeight.SemiBold) }
+                        else {
+                            Chip("По валютам", Appearance.accountsGrouped) { Appearance.accountsGrouped = !Appearance.accountsGrouped; Appearance.save() }
+                            IconButton({ order.clear(); order.addAll(accounts); Appearance.accountsGrouped = false; Appearance.save(); reorder = true }) {
+                                Icon(Icons.Filled.SwapVert, "Изменить порядок", tint = C.Text)
+                            }
+                        }
+                    }
+                    Text("Всего, в ${symbol(base)} по сегодняшнему курсу", color = C.Dim, fontSize = 12.sp)
+                    Text(money(total.first, base), color = C.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            // по валютам: отдельная группа на каждую
-            accounts.groupBy { it.currency }.toList().sortedBy { if (it.first == base) "" else it.first }.forEach { (cur, list) ->
-                item(key = "h$cur") {
-                    val sum = list.filter { !it.hidden }.sumOf { bal[it.id] ?: 0.0 }
-                    Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 8.dp)) {
-                        Text("${symbol(cur)}  $cur", color = C.Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        Text(money(sum, cur), color = C.Dim, fontSize = 13.sp)
+            if (reorder) {
+                item(key = "hint") {
+                    Text("Перетащите счёт за ⠿ (или долгим нажатием), затем «Готово»", color = C.Dim, fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 22.dp, top = 10.dp, bottom = 6.dp))
+                }
+                item(key = "reorder") {
+                    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.Card)) {
+                        order.forEachIndexed { i, a ->
+                            key(a.id) {
+                                val dragging = a.id == dragId
+                                fun onDrag(dy: Float) {
+                                    dragDy += dy
+                                    val idx = order.indexOfFirst { it.id == dragId }
+                                    if (idx < 0) return
+                                    if (dragDy > rowPx / 2 && idx < order.lastIndex) { order.add(idx + 1, order.removeAt(idx)); dragDy -= rowPx }
+                                    else if (dragDy < -rowPx / 2 && idx > 0) { order.add(idx - 1, order.removeAt(idx)); dragDy += rowPx }
+                                }
+                                Row(
+                                    Modifier.fillMaxWidth().height(ROW_H.dp).zIndex(if (dragging) 1f else 0f)
+                                        .graphicsLayer { translationY = if (dragging) dragDy else 0f }
+                                        .background(if (dragging) C.CardHi else C.Card)
+                                        .pointerInput(a.id) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = { dragId = a.id; dragDy = 0f },
+                                                onDragEnd = { dragId = null; dragDy = 0f }, onDragCancel = { dragId = null; dragDy = 0f }
+                                            ) { ch, amt -> ch.consume(); onDrag(amt.y) }
+                                        }
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CatIcon(a.icon, a.color, 32)
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(a.name, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1)
+                                    Text(money(bal[a.id] ?: 0.0, a.currency), color = C.Dim, fontSize = 13.sp)
+                                    Icon(Icons.Filled.DragHandle, "Перетащить", tint = C.Dim,
+                                        modifier = Modifier.padding(start = 8.dp).size(36.dp).pointerInput(a.id) {
+                                            detectDragGestures(
+                                                onDragStart = { dragId = a.id; dragDy = 0f },
+                                                onDragEnd = { dragId = null; dragDy = 0f }, onDragCancel = { dragId = null; dragDy = 0f }
+                                            ) { ch, amt -> ch.consume(); onDrag(amt.y) }
+                                        }.padding(6.dp))
+                                }
+                            }
+                        }
                     }
                 }
-                item(key = "g$cur") {
-                    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Card)) {
-                        list.forEachIndexed { i, a ->
-                            if (i > 0) HorizontalDivider(Modifier.padding(start = 70.dp), color = C.CardHi, thickness = 1.dp)
-                            Row(
-                                Modifier.fillMaxWidth().clickable { dialog = a }.padding(horizontal = 14.dp, vertical = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                CatIcon(a.icon, a.color, 42)
-                                Spacer(Modifier.width(14.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(a.name, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                                    if (a.hidden) Text("не учитывается в «Всего»", color = C.Dim, fontSize = 12.sp)
+            } else {
+                val groups = if (Appearance.accountsGrouped)
+                    accounts.groupBy { it.currency }.toList().sortedBy { if (it.first == base) "" else it.first }
+                else listOf("" to accounts)
+                groups.forEach { (cur, list) ->
+                    if (cur.isNotEmpty()) item(key = "h$cur") {
+                        val sum = list.filter { !it.hidden }.sumOf { bal[it.id] ?: 0.0 }
+                        Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 6.dp)) {
+                            Text("${symbol(cur)}  $cur", color = C.Dim, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                            Text(money(sum, cur), color = C.Dim, fontSize = 12.sp)
+                        }
+                    } else item(key = "sp") { Spacer(Modifier.height(12.dp)) }
+                    item(key = "g$cur") {
+                        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.Card)) {
+                            list.forEachIndexed { i, a ->
+                                if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = C.CardHi, thickness = 1.dp)
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { dialog = a }.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CatIcon(a.icon, a.color, 32)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(a.name, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                        if (a.hidden) Text("не учитывается в «Всего»", color = C.Dim, fontSize = 11.sp)
+                                    }
+                                    val b = bal[a.id] ?: 0.0
+                                    Text(money(b, a.currency), color = if (b < 0) C.Expense else C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                 }
-                                val b = bal[a.id] ?: 0.0
-                                Text(money(b, a.currency), color = if (b < 0) C.Expense else C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
                 }
             }
         }
-        Row(
+        if (!reorder) Row(
             Modifier.align(Alignment.BottomEnd).padding(20.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {

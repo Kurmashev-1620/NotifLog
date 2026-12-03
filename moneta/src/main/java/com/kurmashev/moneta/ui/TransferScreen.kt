@@ -266,10 +266,10 @@ fun TransferRow(t: TransferEntity, accs: Map<String, AccountEntity>, onClick: ()
     val f = accs[t.fromAccountId]; val to = accs[t.toAccountId]
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CatIcon("transfer", 0xFF56635D, 40)
+        CatIcon("transfer", 0xFF56635D, 34)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text("${f?.name ?: "?"} → ${to?.name ?: "?"}", color = C.Text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -218,7 +218,7 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                     else -> RoundedCornerShape(0.dp)
                 }
                 Column(Modifier.padding(horizontal = 16.dp).clip(shape).background(C.Card)) {
-                    if (i > 0) HorizontalDivider(Modifier.padding(start = 70.dp), color = C.CardHi, thickness = 1.dp)
+                    if (i > 0) HorizontalDivider(Modifier.padding(start = 58.dp), color = C.CardHi, thickness = 1.dp)
                     CategoryRow(s, shownCur, maxShare, canExpand, open, catBudget[s.category.id]?.amount,
                         onToggle = { if (open) expanded.remove(s.category.id) else expanded.add(s.category.id) },
                         subs = if (open) parts.map { (cid, sum) -> (cid?.let { id -> cats.firstOrNull { it.id == id }?.name } ?: "Без подкатегории") to sum } else emptyList()
@@ -364,18 +364,18 @@ private fun CategoryRow(
 ) {
     val col = C.cat(s.category.color)
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
+        Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            CatIcon(s.category.icon, s.category.color, 42)
-            Spacer(Modifier.width(14.dp))
+            CatIcon(s.category.icon, s.category.color, 34)
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(s.category.name, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                    Text(s.category.name, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(money(s.sum, cur), color = if (budget != null && s.sum > budget) C.Expense else C.Text,
-                        fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
-                Spacer(Modifier.height(7.dp))
+                Spacer(Modifier.height(5.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // полоска: доля категории (или заполнение бюджета)
                     val frac = if (budget != null) (s.sum / budget).coerceIn(0.0, 1.0) else (s.share / maxShare).coerceIn(0.0, 1.0)
@@ -394,9 +394,9 @@ private fun CategoryRow(
                     modifier = Modifier.size(28.dp).clip(CircleShape).clickable(onClick = onToggle).padding(2.dp))
             }
         }
-        if (subs.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = 70.dp, end = 14.dp, bottom = 8.dp)) {
+        if (subs.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = 58.dp, end = 12.dp, bottom = 6.dp)) {
             subs.forEach { (name, sum) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(6.dp).clip(CircleShape).background(if (name == "Без подкатегории") C.Dim else col))
                     Spacer(Modifier.width(10.dp))
                     Text(name, color = if (name == "Без подкатегории") C.Dim else C.Text, fontSize = 14.sp,
@@ -415,13 +415,13 @@ fun OpRow(o: OperationEntity, c: CategoryEntity?, subtitle: String, onClick: () 
     val base = MonetaApp.instance.prefs.baseCurrency
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CatIcon(c?.icon ?: "other", c?.color ?: 0xFF9AA5A0, 40)
+        CatIcon(c?.icon ?: "other", c?.color ?: 0xFF9AA5A0, 34)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(c?.name ?: "Без категории", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(c?.name ?: "Без категории", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank())
                 Text(subtitle, color = C.Dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

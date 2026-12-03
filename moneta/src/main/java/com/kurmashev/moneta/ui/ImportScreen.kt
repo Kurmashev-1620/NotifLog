@@ -121,7 +121,7 @@ fun ImportScreen(onBack: () -> Unit) {
             Text("Импорт", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
 
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 InfoCard("Из другого приложения учёта финансов",
                     "Выберите файл Excel (.xlsx) с листами «Расходы», «Доходы» и «Переводы». " +
