@@ -2,6 +2,7 @@ package com.kurmashev.moneta.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
@@ -248,6 +249,14 @@ private fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit
     var hidden by remember { mutableStateOf(acc?.hidden ?: false) }
     var iconKey by remember { mutableStateOf(acc?.icon ?: "card") }
     var curMenu by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try { val k = IconFiles.save(ctx, uri); iconKey = k } catch (_: Exception) {}
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onClose,
@@ -268,13 +277,21 @@ private fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit
                 Spacer(Modifier.height(8.dp))
                 BasicField(start, { start = it }, "Начальный остаток")
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("wallet", "card", "bank", "savings", "invest", "crypto").forEach { k ->
-                        Box(Modifier.clip(CircleShape).clickable { iconKey = k }
-                            .background(if (k == iconKey) C.Gold else Color.Transparent).padding(2.dp)) {
-                            CatIcon(k, 0xFF2C4A3F, 34)
+                Text("Иконка", color = C.Dim, fontSize = 12.sp)
+                Spacer(Modifier.height(4.dp))
+                val keys = listOf("wallet", "card", "bank", "savings", "invest", "crypto") + ART_ICONS.keys +
+                    listOfNotNull(iconKey.takeIf { it.startsWith("img:") })
+                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    keys.forEach { k ->
+                        Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable { iconKey = k }
+                            .background(if (k == iconKey) C.Gold else Color.Transparent).padding(3.dp)) {
+                            CatIcon(k, acc?.color ?: 0xFF2C4A3F, 38)
                         }
                     }
+                    // своё фото из галереи
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(C.CardHi).clickable { photoPicker.launch("image/*") },
+                        contentAlignment = Alignment.Center) { Icon(Icons.Filled.AddAPhoto, "Своё фото", tint = C.Text, modifier = Modifier.size(20.dp)) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(hidden, { hidden = it })

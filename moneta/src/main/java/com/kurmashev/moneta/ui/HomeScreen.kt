@@ -335,6 +335,7 @@ fun Donut(slices: List<CatSlice>, modifier: Modifier, center: @Composable Column
 
 @Composable
 fun CatIcon(key: String, color: Long, size: Int = 44) {
+    if (isCustomIcon(key)) { CustomIcon(key, size); return }
     val col = C.cat(color)
     if (Appearance.softIcons) {
         // минимализм: мягкая подложка цвета категории и цветная иконка
