@@ -53,7 +53,7 @@ object Updater {
         val num = tag.removePrefix("moneta-").toIntOrNull() ?: throw RuntimeException("Не понял номер сборки: $tag")
         if (num <= currentCode(ctx)) return@withContext null
         // Название и «что нового» — из API, если он доступен; без них тоже обновимся
-        var title = "Moneta, сборка $num"; var notes = ""; var size = 0L
+        var title = "ZENI, сборка $num"; var notes = ""; var size = 0L
         try {
             val a = URL("https://api.github.com/repos/Kurmashev-1620/NotifLog/releases/tags/$tag").openConnection() as HttpURLConnection
             a.connectTimeout = 8_000; a.readTimeout = 10_000

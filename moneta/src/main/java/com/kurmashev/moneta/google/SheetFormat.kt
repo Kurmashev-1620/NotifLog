@@ -172,7 +172,7 @@ object SheetFormat {
         val s = symbol(base)
         return listOf(
             "$dash!A1" to listOf(
-                listOf<Any>("Moneta — мои финансы"),
+                listOf<Any>("ZENI — мои финансы"),
                 listOf<Any>("Обновлено: ${f.format(Date(now))} · основная валюта: $base $s"),
                 listOf<Any>(""),
                 listOf<Any>("На счетах, $s", Math.round(d.total * 100) / 100.0, "Доходы за месяц", Math.round(d.monthIncome * 100) / 100.0,

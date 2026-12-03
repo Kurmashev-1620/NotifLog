@@ -19,6 +19,8 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.CandlestickChart
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -121,7 +123,14 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
             item {
                 Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Баланс", color = C.Dim, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Text("Баланс", color = C.Dim, fontSize = 14.sp)
+                        // 👁 скрыть / показать суммы
+                        Icon(if (Appearance.hideAmounts) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            if (Appearance.hideAmounts) "Показать суммы" else "Скрыть суммы", tint = C.Dim,
+                            modifier = Modifier.padding(start = 6.dp).size(30.dp).clip(CircleShape).clickable {
+                                Appearance.hideAmounts = !Appearance.hideAmounts; Privacy.hide = Appearance.hideAmounts; Appearance.save()
+                            }.padding(5.dp))
+                        Spacer(Modifier.weight(1f))
                         if (inbox.isNotEmpty()) Box(
                             Modifier.clip(RoundedCornerShape(50)).background(C.Gold.copy(alpha = 0.16f)).clickable(onClick = onInbox)
                                 .padding(horizontal = 10.dp, vertical = 5.dp)

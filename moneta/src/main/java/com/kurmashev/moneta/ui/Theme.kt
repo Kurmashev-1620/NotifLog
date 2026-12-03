@@ -30,6 +30,10 @@ data class Palette(
 )
 
 val THEMES = listOf(
+    // Фирменная тема ZENI: чистый чёрный (AMOLED), графитовые карточки, золотисто-жёлтый акцент,
+    // яркие зелёные доходы и красные расходы
+    Palette("zeni", "ZENI", false, 0xFF000000, 0xFF000000, 0xFF121212, 0xFF1C1C1C,
+        0xFFFFC21A, 0xFF000000, 0xFFF2C34E, 0xFFF5F5F7, 0xFF92969E, 0xFFFF304F, 0xFF00D084),
     Palette("emerald", "Изумруд", false, 0xFF0F1513, 0xFF1D352D, 0xFF18211E, 0xFF222D29,
         0xFFF2C14E, 0xFF1B1B1B, 0xFF5CC8A0, 0xFFEDEFE9, 0xFF97A29D, 0xFFF0776A, 0xFF6FD39B),
     Palette("graphite", "Графит", false, 0xFF0E0F11, 0xFF16181B, 0xFF16181B, 0xFF1F2226,
@@ -48,7 +52,7 @@ val THEMES = listOf(
 
 /** Настройки внешнего вида (раздел «Ещё» → «Внешний вид»). Меняются на лету — весь интерфейс перерисовывается. */
 object Appearance {
-    var themeId by mutableStateOf("emerald")
+    var themeId by mutableStateOf("zeni")
     var systemDark by mutableStateOf(true)         // для темы «Как в системе»
     var flatHeader by mutableStateOf(false)        // без цветной шапки — минимализм
     var softIcons by mutableStateOf(true)          // иконки на мягкой подложке вместо ярких кругов
@@ -58,7 +62,9 @@ object Appearance {
     var fontScale by mutableStateOf(1f)
     var brandFont by mutableStateOf(true)          // Manrope или системный шрифт
     var accountsGrouped by mutableStateOf(true)
-    var coloredAmounts by mutableStateOf(false)    // расходы красным, доходы зелёным    // счета по валютам или своим порядком
+    var coloredAmounts by mutableStateOf(false)    // расходы красным, доходы зелёным
+    var hideAmounts by mutableStateOf(false)       // 👁 скрыть суммы
+    var lockEnabled by mutableStateOf(false)       // вход по отпечатку / PIN телефона    // счета по валютам или своим порядком
 
     val palette: Palette get() = when (themeId) {
         "system" -> if (systemDark) THEMES[0] else THEMES.first { it.id == "light" }
@@ -69,17 +75,23 @@ object Appearance {
 
     fun load() {
         val s = p
-        themeId = s.getString("theme", "emerald") ?: "emerald"
+        themeId = s.getString("theme", "zeni") ?: "zeni"
         flatHeader = s.getBoolean("flat", false); softIcons = s.getBoolean("soft", true)
         calmColors = s.getBoolean("calm", true); chart = s.getString("chart", "donut") ?: "donut"
         navLabels = s.getBoolean("labels", true); fontScale = s.getFloat("scale", 1f); brandFont = s.getBoolean("font", true)
         accountsGrouped = s.getBoolean("accGrouped", true); coloredAmounts = s.getBoolean("colored", false)
+        hideAmounts = s.getBoolean("hide", false); com.kurmashev.moneta.data.Privacy.hide = hideAmounts; lockEnabled = s.getBoolean("lock", false)
+        // Переход на бренд ZENI: один раз включаем фирменный вид (потом можно поменять в «Внешнем виде»)
+        if (!s.getBoolean("zeniBrand", false)) {
+            themeId = "zeni"; coloredAmounts = true; flatHeader = true; softIcons = true
+            s.edit().putBoolean("zeniBrand", true).apply(); save()
+        }
     }
 
     fun save() {
         p.edit().putString("theme", themeId).putBoolean("flat", flatHeader).putBoolean("soft", softIcons)
             .putBoolean("calm", calmColors).putString("chart", chart).putBoolean("labels", navLabels)
-            .putFloat("scale", fontScale).putBoolean("font", brandFont).putBoolean("accGrouped", accountsGrouped).putBoolean("colored", coloredAmounts).apply()
+            .putFloat("scale", fontScale).putBoolean("font", brandFont).putBoolean("accGrouped", accountsGrouped).putBoolean("colored", coloredAmounts).putBoolean("hide", hideAmounts).putBoolean("lock", lockEnabled).apply()
     }
 }
 

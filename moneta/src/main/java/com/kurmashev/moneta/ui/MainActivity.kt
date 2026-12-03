@@ -42,8 +42,11 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : androidx.fragment.app.FragmentActivity() {
     companion object {
+        /** Приложение заблокировано — нужен отпечаток / PIN телефона */
+        val locked = mutableStateOf(false)
+        private var lastStop = 0L
         /** Куда перейти по нажатию на виджет или уведомление (add/EXPENSE, scan, budgets…) */
         val pendingRoute = mutableStateOf<String?>(null)
     }
@@ -56,6 +59,9 @@ class MainActivity : ComponentActivity() {
     // Синхронизация с Google при открытии и при сворачивании приложения
     override fun onStart() {
         super.onStart()
+        // вернулись больше чем через минуту — снова спросить отпечаток
+        if (Appearance.lockEnabled && lastStop > 0 && System.currentTimeMillis() - lastStop > 60_000) locked.value = true
+        if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!Appearance.lockEnabled)
         // Уведомления банков: держим службу живой и просим разрешение на свой значок (Android 13+)
         if (hasPushAccess(this)) {
             com.kurmashev.moneta.push.KeepAliveService.start(this)
@@ -70,6 +76,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        lastStop = System.currentTimeMillis()
         if (MonetaApp.instance.prefs.dirty) SyncWorker.soon(this, 3)
     }
 
@@ -87,9 +94,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Отпечаток / лицо или PIN-код телефона */
+    fun authenticate() {
+        val prompt = androidx.biometric.BiometricPrompt(this, androidx.core.content.ContextCompat.getMainExecutor(this),
+            object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) {
+                    locked.value = false
+                }
+            })
+        val info = androidx.biometric.BiometricPrompt.PromptInfo.Builder()
+            .setTitle("ZENI").setSubtitle("Подтвердите, что это вы")
+            .setAllowedAuthenticators(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            .build()
+        try { prompt.authenticate(info) } catch (_: Exception) { locked.value = false }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (Appearance.lockEnabled) locked.value = true
         intent?.getStringExtra("route")?.let { pendingRoute.value = it }
         watchSheet()
         setContent {
@@ -104,7 +128,8 @@ class MainActivity : ComponentActivity() {
                 }
                 var base by remember { mutableStateOf(MonetaApp.instance.prefs.baseCurrency) }
                 Surface(Modifier.fillMaxSize(), color = C.Bg) {
-                    if (base.isEmpty()) OnboardingScreen { base = it } else AppRoot()
+                    if (locked.value) LockScreen { authenticate() }
+                    else if (base.isEmpty()) OnboardingScreen { base = it } else AppRoot()
                 }
             }
         }
@@ -272,7 +297,7 @@ fun OnboardingScreen(onDone: (String) -> Unit) {
             contentAlignment = Alignment.Center
         ) { Text("M", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = C.Header) }
         Spacer(Modifier.height(20.dp))
-        Text("Добро пожаловать в Moneta", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = C.Text)
+        Text("Добро пожаловать в ZENI", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = C.Text)
         Spacer(Modifier.height(8.dp))
         Text(
             "Выберите основную валюту. В ней будут считаться итоги и диаграммы. " +
@@ -309,5 +334,26 @@ fun OnboardingScreen(onDone: (String) -> Unit) {
             modifier = Modifier.fillMaxWidth().height(54.dp),
             shape = RoundedCornerShape(16.dp)
         ) { Text("Начать", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+/** Экран блокировки: знак ZENI и кнопка «Разблокировать» (окно отпечатка открывается само) */
+@Composable
+private fun LockScreen(onUnlock: () -> Unit) {
+    LaunchedEffect(Unit) { onUnlock() }
+    Column(Modifier.fillMaxSize().background(C.Bg), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center) {
+        Box(Modifier.size(96.dp).clip(RoundedCornerShape(28.dp)).background(Color(0xFFFFC21A)), contentAlignment = Alignment.Center) {
+            Icon(androidx.compose.ui.res.painterResource(com.kurmashev.moneta.R.drawable.ic_zeni_fg), null, tint = Color.Unspecified,
+                modifier = Modifier.size(140.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("ZENI", color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text("Данные защищены", color = C.Dim, fontSize = 14.sp)
+        Spacer(Modifier.height(28.dp))
+        Button(onUnlock, colors = ButtonDefaults.buttonColors(containerColor = C.Gold, contentColor = C.OnAccent),
+            shape = RoundedCornerShape(24.dp), modifier = Modifier.height(52.dp)) {
+            Icon(Icons.Filled.Fingerprint, null); Spacer(Modifier.width(8.dp)); Text("Разблокировать", fontSize = 16.sp)
+        }
     }
 }

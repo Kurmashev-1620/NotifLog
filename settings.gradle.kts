@@ -15,4 +15,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "NotifLog"
-include(":app", ":finapp", ":moneta")
+// Старые NotifLog (app) и «Учёт финансов» (finapp) больше не собираются — их заменило приложение ZENI (moneta)
+include(":moneta")

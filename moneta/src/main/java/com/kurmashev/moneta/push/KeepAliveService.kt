@@ -49,7 +49,7 @@ class KeepAliveService : Service() {
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL)
         else Notification.Builder(this).setPriority(Notification.PRIORITY_MIN)
 
-        val n = b.setContentTitle("Moneta: учёт уведомлений банков")
+        val n = b.setContentTitle("ZENI: учёт уведомлений банков")
             .setContentText("Траты и доходы записываются автоматически")
             .setSmallIcon(R.drawable.ic_stat)
             .setContentIntent(open)

@@ -311,6 +311,18 @@ private fun ReviewReceipt(
     val total = evalExpr(totalText) ?: 0.0
     val split = ReceiptAi.split(items, total)
 
+    // Трата из уведомления банка на ту же сумму (±2 дня) — чек привяжется к ней, а не создаст дубль
+    val allOps by Store.ops.collectAsState()
+    val curNow = currency.trim().uppercase()
+    val candidates = remember(allOps, total, curNow, date) {
+        allOps.filter {
+            it.type == OpType.EXPENSE && it.receiptId == null && it.currency == curNow &&
+                kotlin.math.abs(it.amount - total) < 0.011 && kotlin.math.abs(it.date - date) <= 2 * 86_400_000L
+        }.sortedBy { kotlin.math.abs(it.date - date) }
+    }
+    var linkId by remember(candidates) { mutableStateOf(candidates.firstOrNull()?.id) }
+    val linkTo = candidates.firstOrNull { it.id == linkId }
+
     fun save() {
         val acc = account ?: run { Toast.makeText(ctx, "Выберите счёт", Toast.LENGTH_SHORT).show(); return }
         if (total <= 0) { Toast.makeText(ctx, "Проверьте итог", Toast.LENGTH_SHORT).show(); return }
@@ -318,6 +330,36 @@ private fun ReviewReceipt(
         scope.launch {
             val id = newId()
             val path = ReceiptImage.save(ctx, id, jpeg)
+            val t = linkTo
+            if (t != null) {
+                // ---- Привязка к существующей трате: товары и категории добавляются к ней ----
+                val byCat = LinkedHashMap<String, Double>()
+                split.forEach { (name, amt) ->
+                    val c = expenseCats.firstOrNull { it.name == name } ?: PushProcessor.pickCategory(cats, OpType.EXPENSE, null) ?: return@forEach
+                    byCat[c.id] = (byCat[c.id] ?: 0.0) + amt
+                }
+                val k = if (total > 0) t.amount / total else 1.0     // на случай копеечной разницы
+                val parts = byCat.entries.toList()
+                val others = parts.drop(1).map { (catId, amt) -> catId to Math.round(amt * k * 100) / 100.0 }
+                val mainAmount = Math.round((t.amount - others.sumOf { it.second }) * 100) / 100.0
+                val now = System.currentTimeMillis()
+                dao.upsertOperation(t.copy(categoryId = parts.firstOrNull()?.key ?: t.categoryId, amount = mainAmount,
+                    amountBase = mainAmount * t.rate, receiptId = id, comment = store.ifBlank { t.comment }, updatedAt = now))
+                others.forEach { (catId, amt) ->
+                    dao.upsertOperation(OperationEntity(
+                        type = OpType.EXPENSE, amount = amt, currency = t.currency, amountBase = amt * t.rate, rate = t.rate,
+                        accountId = t.accountId, categoryId = catId, date = t.date, comment = store.ifBlank { t.comment },
+                        source = Source.RECEIPT, receiptId = id, tripId = t.tripId
+                    ))
+                }
+                dao.upsertReceipt(
+                    ReceiptEntity(id = id, date = t.date, store = store.trim(), total = total, currency = t.currency, accountId = t.accountId,
+                        imagePath = path, itemsJson = ReceiptAi.itemsToJson(items))
+                )
+                Toast.makeText(ctx, "Чек привязан к трате из уведомления — без дубля", Toast.LENGTH_SHORT).show()
+                onSaved()
+                return@launch
+            }
             val cur = currency.trim().uppercase().ifEmpty { acc.currency }
             // Чек в одной валюте, счёт в другой (например, баты с тенговой карты) → пересчёт в валюту счёта
             val toAcc = if (cur == acc.currency) 1.0 else Rates.rate(dao, date, cur, acc.currency) ?: 1.0
@@ -333,7 +375,7 @@ private fun ReviewReceipt(
                     OperationEntity(
                         type = OpType.EXPENSE, amount = inAcc, currency = acc.currency, amountBase = inAcc * accToBase,
                         rate = accToBase, accountId = acc.id, categoryId = catId, date = date,
-                        comment = if (cur == acc.currency) store else "$store (${money(amt, cur)})",
+                        comment = if (cur == acc.currency) store else "$store (${moneyRaw(amt, cur)})",
                         source = Source.RECEIPT, receiptId = id, tripId = prefs.activeTripId.ifEmpty { null }
                     )
                 )
@@ -436,12 +478,30 @@ private fun ReviewReceipt(
                 }
             }
         }
+        // ---- Найдена такая же трата из уведомления ----
+        if (candidates.isNotEmpty()) Column(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text("Эта покупка уже записана из уведомления банка:", color = C.Text, fontSize = 13.sp)
+            candidates.take(3).forEach { o ->
+                val sel = o.id == linkId
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp))
+                    .background(if (sel) C.Gold.copy(alpha = 0.15f) else C.CardHi)
+                    .clickable { linkId = if (sel) null else o.id }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(sel, { linkId = if (sel) null else o.id }, colors = RadioButtonDefaults.colors(selectedColor = C.Gold))
+                    Column(Modifier.weight(1f)) {
+                        Text("−${money(o.amount, o.currency)} · ${o.comment.ifBlank { "без описания" }}", color = C.Text, fontSize = 14.sp)
+                        Text(dayTitle(o.date) + " " + SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date(o.date)), color = C.Dim, fontSize = 12.sp)
+                    }
+                }
+            }
+            Text(if (linkTo != null) "Чек добавит к ней товары и категории — второй траты не будет." else "Чек сохранится отдельной тратой.",
+                color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        }
         Row(Modifier.fillMaxWidth().background(C.Card).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onCancel, Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(14.dp)) {
                 Text("Пропустить", color = C.Text)
             }
             Button({ save() }, Modifier.weight(1f).height(52.dp), enabled = !saving && split.isNotEmpty(), shape = RoundedCornerShape(14.dp)) {
-                Text("Сохранить", fontWeight = FontWeight.SemiBold)
+                Text(if (linkTo != null) "Привязать чек" else "Сохранить", fontWeight = FontWeight.SemiBold)
             }
         }
     }

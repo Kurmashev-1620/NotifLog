@@ -21,25 +21,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Tests + build APKs
-        run: chmod +x gradlew && ./gradlew :finapp:testDebugUnitTest :moneta:testDebugUnitTest :app:assembleDebug :finapp:assembleDebug :moneta:assembleRelease
+        run: chmod +x gradlew && ./gradlew :moneta:testDebugUnitTest :moneta:assembleRelease
 
       - uses: actions/upload-artifact@v4
         with:
-          name: NotifLog-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Finance-apk
-          path: finapp/build/outputs/apk/debug/finapp-debug.apk
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Moneta-apk
+          name: ZENI-apk
           path: moneta/build/outputs/apk/release/moneta-release.apk
 
       # Готовый .apk в «Releases» — приложение само находит его и обновляется
-      - name: Publish Moneta release
+      - name: Publish ZENI release
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -53,7 +43,7 @@ jobs:
           fi
           git log -1 --pretty=%B | grep -v -e '^Co-Authored-By' -e '^Claude-Session' > notes.txt
           printf '\n\ncommit %s\n' "$GITHUB_SHA" >> notes.txt
-          gh release create "moneta-$VC" moneta.apk --title "Moneta $VN (сборка $VC)" --notes-file notes.txt --latest
+          gh release create "moneta-$VC" moneta.apk --title "ZENI $VN (сборка $VC)" --notes-file notes.txt --latest
           # храним только 5 последних сборок
           gh release list --limit 100 --json tagName -q '.[5:][].tagName' | xargs -r -n1 gh release delete --cleanup-tag -y
 
@@ -62,5 +52,4 @@ jobs:
         with:
           name: test-report
           path: |
-            finapp/build/reports/tests/
             moneta/build/reports/tests/

@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,19 +52,86 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
     val catMap = cats.associateBy { it.id }
     val accMap = accounts.associateBy { it.id }
     val transfers by Store.transfers.collectAsState()
+    // ---- Поиск и фильтры ----
+    var query by rememberSaveable { mutableStateOf("") }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var fType by rememberSaveable { mutableStateOf("all") }        // all | EXPENSE | INCOME | transfer
+    var fAcc by rememberSaveable { mutableStateOf<String?>(null) }
+    var fCat by rememberSaveable { mutableStateOf<String?>(null) }
+    var fSrc by rememberSaveable { mutableStateOf<String?>(null) }  // источник: PUSH | RECEIPT | MANUAL | IMPORT
+    var fReceipt by rememberSaveable { mutableStateOf(false) }
+    val root = remember(cats) { rootMap(cats) }
+    val q = query.trim().lowercase()
+    val qNum = q.replace(" ", "").replace(',', '.').toDoubleOrNull()
+    val fOps = remember(ops, q, fType, fAcc, fCat, fSrc, fReceipt, cats, accounts) {
+        ops.filter { o ->
+            (fType == "all" || fType == o.type) &&
+                (fAcc == null || o.accountId == fAcc) &&
+                (fCat == null || o.categoryId == fCat || root[o.categoryId] == fCat) &&
+                (fSrc == null || o.source == fSrc) &&
+                (!fReceipt || o.receiptId != null) &&
+                (q.isEmpty() || o.comment.lowercase().contains(q) || o.tags.lowercase().contains(q) ||
+                    (catMap[o.categoryId]?.name?.lowercase()?.contains(q) == true) ||
+                    (catMap[root[o.categoryId]]?.name?.lowercase()?.contains(q) == true) ||
+                    (accMap[o.accountId]?.name?.lowercase()?.contains(q) == true) ||
+                    (qNum != null && (kotlin.math.abs(o.amount - qNum) < 0.01 || money(o.amount).replace(" ", "").startsWith(q.replace(" ", "")))))
+        }
+    }
+    val fTr = remember(transfers, q, fType, fAcc, fCat, fSrc, fReceipt, accounts) {
+        if ((fType != "all" && fType != "transfer") || fCat != null || fSrc != null || fReceipt) emptyList()
+        else transfers.filter { t ->
+            (fAcc == null || t.fromAccountId == fAcc || t.toAccountId == fAcc) &&
+                (q.isEmpty() || t.comment.lowercase().contains(q) ||
+                    (accMap[t.fromAccountId]?.name?.lowercase()?.contains(q) == true) ||
+                    (accMap[t.toAccountId]?.name?.lowercase()?.contains(q) == true) ||
+                    (qNum != null && kotlin.math.abs(t.fromAmount - qNum) < 0.01))
+        }
+    }
+    val opsShown = if (fType == "transfer") emptyList() else fOps
+    val filtered = q.isNotEmpty() || fType != "all" || fAcc != null || fCat != null || fSrc != null || fReceipt
     // Переводы идут в общей ленте нейтральной строкой; в итоги дня не входят
-    val days = remember(ops, transfers) {
-        (ops.map { startOfDay(it.date) to (it as Any) } + transfers.map { startOfDay(it.date) to (it as Any) })
+    val days = remember(opsShown, fTr) {
+        (opsShown.map { startOfDay(it.date) to (it as Any) } + fTr.map { startOfDay(it.date) to (it as Any) })
             .groupBy({ it.first }, { it.second }).toSortedMap(compareByDescending { it })
             .mapValues { (_, v) -> v.sortedByDescending { if (it is OperationEntity) it.date else (it as TransferEntity).date } }
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Операции")
+        Row(Modifier.fillMaxWidth().background(C.Header).statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Операции", color = C.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            IconButton({ searchOpen = !searchOpen; if (!searchOpen) query = "" }) {
+                Icon(if (searchOpen) Icons.Filled.Close else Icons.Filled.Search, "Поиск", tint = C.Text)
+            }
+        }
         if (ops.isEmpty() && transfers.isEmpty()) {
             Empty("Операций пока нет", "Нажмите «+» на главной, чтобы добавить первую")
             return@Column
         }
+        if (searchOpen) Column(Modifier.padding(horizontal = 16.dp)) {
+            BasicField(query, { query = it }, "Магазин, категория, счёт или сумма", Modifier.fillMaxWidth())
+        }
+        // чипы фильтров
+        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf("all" to "Все", OpType.EXPENSE to "Расходы", OpType.INCOME to "Доходы", "transfer" to "Переводы").forEach { (k, l) ->
+                Chip(l, fType == k) { fType = k }
+            }
+            FilterMenu("Счёт", fAcc?.let { accMap[it]?.name }, accounts.map { it.id to it.name }) { fAcc = it }
+            FilterMenu("Категория", fCat?.let { catMap[it]?.name }, cats.filter { it.parentId == null }.sortedBy { it.name }.map { it.id to it.name }) { fCat = it }
+            FilterMenu("Источник", fSrc?.let { SOURCES[it] }, SOURCES.toList()) { fSrc = it }
+            Chip("📷 с чеком", fReceipt) { fReceipt = !fReceipt }
+            if (filtered) Text("Сбросить", color = C.Gold, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                .clickable { query = ""; fType = "all"; fAcc = null; fCat = null; fSrc = null; fReceipt = false }.padding(8.dp))
+        }
+        if (filtered) {
+            val exp = fOps.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase }
+            val inc = fOps.filter { it.type == OpType.INCOME }.sumOf { it.amountBase }
+            val base = MonetaApp.instance.prefs.baseCurrency
+            Text("Найдено: ${opsShown.size + fTr.size}" + (if (exp > 0) " · −${money(exp, base)}" else "") + (if (inc > 0) " · +${money(inc, base)}" else ""),
+                color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 22.dp))
+        }
+        if (days.isEmpty()) { Empty("Ничего не найдено", "Измените запрос или сбросьте фильтры"); return@Column }
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             days.forEach { (day, all) ->
                 val list = all.filterIsInstance<OperationEntity>()
@@ -348,6 +416,28 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
         Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(12.dp)) {
             MoreRow(Icons.Filled.CurrencyExchange, "Основная валюта", "$base ${symbol(base)} — нажмите, чтобы сменить") { pick = true }
             MoreRow(Icons.Filled.FileUpload, "Импорт из другого приложения", "xlsx: расходы, доходы, переводы", onImport)
+            // Защита: вход по отпечатку / лицу / PIN-коду телефона
+            run {
+                val ctx2 = androidx.compose.ui.platform.LocalContext.current
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(18.dp)).background(C.Card).padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.Fingerprint, null, tint = C.Text)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Вход по отпечатку", color = C.Text, fontSize = 16.sp)
+                        Text("или PIN-код телефона; спрашивает при открытии", color = C.Dim, fontSize = 12.sp)
+                    }
+                    Switch(Appearance.lockEnabled, { on ->
+                        val ok = androidx.biometric.BiometricManager.from(ctx2).canAuthenticate(
+                            androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                                androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+                        if (on && !ok) android.widget.Toast.makeText(ctx2, "Сначала включите блокировку экрана в настройках телефона", android.widget.Toast.LENGTH_LONG).show()
+                        else { Appearance.lockEnabled = on; Appearance.save() }
+                    }, colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold))
+                }
+            }
             MoreRow(Icons.Filled.Palette, "Внешний вид", "тема: ${Appearance.palette.name}, шрифт, иконки, размер текста", onAppearance)
             MoreRow(Icons.Filled.CandlestickChart, "График капитала", "свечи как на бирже: доходы и расходы в долларах", onCandles)
             MoreRow(Icons.Filled.Savings, "Бюджеты", "лимиты на месяц и категории, уведомления при превышении", onBudgets)
@@ -362,7 +452,7 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
                 onGoogle)
             MoreRow(Icons.Filled.NotificationsActive, "Уведомления банков",
                 if (hasPushAccess(ctx)) "включено — траты и доходы записываются сами" else "выключено — нажмите, чтобы включить", onPush)
-            val ver = remember { com.kurmashev.moneta.update.Updater.let { "Moneta ${it.currentName(ctx)} · сборка ${it.currentCode(ctx)}" } }
+            val ver = remember { com.kurmashev.moneta.update.Updater.let { "ZENI ${it.currentName(ctx)} · сборка ${it.currentCode(ctx)}" } }
             MoreRow(Icons.Filled.SystemUpdate, "Проверить обновления", ver) { scope.launch { checkUpdate(ctx, manual = true) } }
         }
     }
@@ -435,5 +525,20 @@ fun Empty(title: String, sub: String) {
         Text(title, color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         Text(sub, color = C.Dim, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+private val SOURCES = linkedMapOf(Source.PUSH to "Уведомление", Source.RECEIPT to "Чек", Source.MANUAL to "Вручную", Source.IMPORT to "Импорт")
+
+/** Чип-фильтр со списком вариантов */
+@Composable
+private fun FilterMenu(label: String, value: String?, options: List<Pair<String, String>>, onPick: (String?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Chip(value ?: "$label ▾", value != null) { open = true }
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem(text = { Text("Все") }, onClick = { onPick(null); open = false })
+            options.forEach { (id, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { onPick(id); open = false }) }
+        }
     }
 }

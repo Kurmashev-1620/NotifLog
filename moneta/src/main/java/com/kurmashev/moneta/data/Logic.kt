@@ -1,5 +1,8 @@
 package com.kurmashev.moneta.data
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Calendar
@@ -42,11 +45,20 @@ private val FMT = DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.US).appl
 })
 
 fun money(v: Double): String = FMT.format(v)
-fun money(v: Double, cur: String): String = "${FMT.format(v)} ${symbol(cur)}"
+fun money(v: Double, cur: String): String = if (Privacy.hide) "••• ${symbol(cur)}" else moneyRaw(v, cur)
+
+/** Сумма всегда видна (для таблицы, имён файлов и т. п.) */
+fun moneyRaw(v: Double, cur: String): String = "${FMT.format(v)} ${symbol(cur)}"
+
+/** 👁 Скрытие сумм на экране. Состояние Compose — экраны перерисовываются сразу. */
+object Privacy {
+    var hide by androidx.compose.runtime.mutableStateOf(false)
+}
 
 /** Короткая запись больших сумм: 9,79 млн */
 fun moneyShort(v: Double, cur: String): String =
-    if (kotlin.math.abs(v) >= 1_000_000) "${DecimalFormat("0.##", DecimalFormatSymbols(Locale.US).apply { decimalSeparator = ',' }).format(v / 1_000_000)} млн ${symbol(cur)}"
+    if (Privacy.hide) "••• ${symbol(cur)}"
+    else if (kotlin.math.abs(v) >= 1_000_000) "${DecimalFormat("0.##", DecimalFormatSymbols(Locale.US).apply { decimalSeparator = ',' }).format(v / 1_000_000)} млн ${symbol(cur)}"
     else money(v, cur)
 
 // ---------------- Периоды ----------------

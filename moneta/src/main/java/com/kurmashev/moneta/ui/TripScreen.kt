@@ -74,7 +74,7 @@ fun TripScreen(onBack: () -> Unit, onEdit: (String) -> Unit) {
                     Text("✈", fontSize = 44.sp)
                     Text("Режим путешествия", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(6.dp))
-                    Text("Выберите страну — Moneta создаст счета в местной валюте, траты будут сразу в ней, " +
+                    Text("Выберите страну — ZENI создаст счета в местной валюте, траты будут сразу в ней, " +
                         "а в конце покажет, сколько стоила поездка.", color = C.Dim, fontSize = 14.sp, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(12.dp))
                     Button({ starting = true }, colors = ButtonDefaults.buttonColors(containerColor = C.Gold, contentColor = C.OnAccent),

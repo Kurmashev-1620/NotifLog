@@ -145,7 +145,7 @@ object GoogleSync {
     private suspend fun create(token: String, tz: TimeZone): String {
         val prefs = MonetaApp.instance.prefs
         val body = JSONObject()
-            .put("properties", JSONObject().put("title", "Moneta — мои финансы").put("locale", "ru_RU").put("timeZone", tz.id))
+            .put("properties", JSONObject().put("title", "ZENI — мои финансы").put("locale", "ru_RU").put("timeZone", tz.id))
             .put("sheets", JSONArray(listOf(
                 sheet(0, SheetRows.DASH, 16, 0),
                 sheet(1, SheetRows.OPS, 13, 1),
@@ -417,7 +417,7 @@ object GoogleSync {
         val found = Http.json("GET", "$DRIVE/files?q=$q&spaces=drive&fields=files(id)&pageSize=5", token)
             ?.optJSONArray("files")?.optJSONObject(0)?.optString("id")
         val id = if (!found.isNullOrEmpty()) found else Http.json("POST", "$DRIVE/files?fields=id", token, JSONObject()
-            .put("name", "Moneta — чеки").put("mimeType", "application/vnd.google-apps.folder")
+            .put("name", "ZENI — чеки").put("mimeType", "application/vnd.google-apps.folder")
             .put("appProperties", JSONObject().put("moneta", "receipts")))!!.getString("id")
         prefs.receiptsFolderId = id
         return id
@@ -430,10 +430,10 @@ object GoogleSync {
         val folder = receiptsFolder(token)
         var n = 0
         for (r in pending) {
-            val name = com.kurmashev.moneta.receipt.ReceiptImage.driveName(Rates.day(r.date), r.store, money(r.total, r.currency))
+            val name = com.kurmashev.moneta.receipt.ReceiptImage.driveName(Rates.day(r.date), r.store, moneyRaw(r.total, r.currency))
             val b = "moneta${System.nanoTime()}"
             val meta = JSONObject().put("name", name).put("parents", JSONArray(listOf(folder)))
-                .put("description", "Чек: ${r.store}, ${money(r.total, r.currency)}").toString()
+                .put("description", "Чек: ${r.store}, ${moneyRaw(r.total, r.currency)}").toString()
             val head = "--$b\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$b\r\nContent-Type: image/jpeg\r\n\r\n"
             val body = head.toByteArray() + File(r.imagePath).readBytes() + "\r\n--$b--".toByteArray()
             val res = Http.request("POST", "$UPLOAD/files?uploadType=multipart&fields=id", token, body, "multipart/related; boundary=$b")
