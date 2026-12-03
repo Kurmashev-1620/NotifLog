@@ -35,10 +35,31 @@ import java.util.UUID
  *  - img:… — своё фото из галереи, ужатое до 128×128 (несколько килобайт).
  */
 
-/** Нарисованные иконки: ключ → название */
-val ART_ICONS = linkedMapOf(
-    "art:wallet_rm" to "Кошелёк красно-мятный"
+/** Слой рисунка: путь в координатах 100×100, цвет, толщина линии (0 — заливка) */
+class L(val d: String, val color: Long, val stroke: Float = 0f)
+/** Иконка: название, градиент фона (две точки), слои */
+class Art(val name: String, val bg1: Long, val bg2: Long, val layers: List<L>)
+
+/** Набор нарисованных иконок (без логотипов — своя графика в цветах ваших счетов) */
+val ARTS: Map<String, Art> = linkedMapOf(
+    "art:bank_burgundy" to Art("Банк бордовый", 0xFFA3123F, 0xFFD8466A, listOf(L("M50 18 L84 38 L16 38 Z", 0xFFFFFFFF), L("M24 44h9v26h-9zM45.5 44h9v26h-9zM67 44h9v26h-9z", 0xFFFFFFFF), L("M18 74h64v8H18z", 0xFFFFFFFF), L("M47 28h6v5h-6z", 0xFFD8466A))),
+    "art:bank_green_gold" to Art("Банк зелёно-золотой", 0xFF188A4D, 0xFF2BB673, listOf(L("M50 18 L84 38 L16 38 Z", 0xFFE2B266), L("M24 44h9v26h-9zM45.5 44h9v26h-9zM67 44h9v26h-9z", 0xFFFFFFFF), L("M18 74h64v8H18z", 0xFFE2B266))),
+    "art:house_red" to Art("Дом (жильё, ипотека)", 0xFFE2412F, 0xFFF4704F, listOf(L("M50 20 L84 48 H75 V80 H25 V48 H16 Z", 0xFFFFFFFF), L("M43 56h14v24H43z", 0xFFEA5640), L("M30 54h8v8h-8zM62 54h8v8h-8z", 0xFFEA5640))),
+    "art:trophy_silver" to Art("Кубок (депозит)", 0xFF26292E, 0xFF3A3E46, listOf(L("M32 22h36v16c0 14-8 22-18 22s-18-8-18-22z", 0xFFDADEE3), L("M32 28c-10 0-12 4-12 8 0 7 6 11 13 12", 0xFFDADEE3, 5f), L("M68 28c10 0 12 4 12 8 0 7-6 11-13 12", 0xFFDADEE3, 5f), L("M38 27h5v11c0 7 2 12 6 15-7-2-11-8-11-16z", 0xFFA9B0B9), L("M46 60h8v10h-8z", 0xFFC4CAD1), L("M34 70h32v9H34z", 0xFFDADEE3))),
+    "art:chart_green_gold" to Art("Инвестиции", 0xFF188A4D, 0xFF2BB673, listOf(L("M22 64h11v14H22zM39 54h11v24H39zM56 44h11v34H56z", 0xFFFFFFFF), L("M20 52 L40 38 L54 46 L76 26", 0xFFE2B266, 6f), L("M66 24h12v12", 0xFFE2B266, 6f))),
+    "art:coin_dark_yellow" to Art("Монета на тёмном (крипта)", 0xFF1C1E23, 0xFF2C3038, listOf(L("M50 20a30 30 0 1 0 .01 0z", 0xFFF0B90B), L("M50 29a21 21 0 1 0 .01 0z", 0xFF23262C), L("M50 36a14 14 0 1 0 .01 0z", 0xFFF0B90B), L("M50 43a7 7 0 1 0 .01 0z", 0xFF23262C))),
+    "art:candles_navy" to Art("Свечи (биржа)", 0xFF141A2C, 0xFF222944, listOf(L("M32 34v44", 0xFFFFFFFF, 3f), L("M27 44h10v22H27z", 0xFFFFFFFF), L("M50 20v46", 0xFFF2A93B, 3f), L("M45 28h10v28H45z", 0xFFF2A93B), L("M68 32v32", 0xFFFFFFFF, 3f), L("M63 38h10v18H63z", 0xFFFFFFFF))),
+    "art:card_gradient" to Art("Карта зелёно-синяя", 0xFF9BE15D, 0xFF1C9CE0, listOf(L("M20 30h60a7 7 0 0 1 7 7v28a7 7 0 0 1-7 7H20a7 7 0 0 1-7-7V37a7 7 0 0 1 7-7z", 0xFFFFFFFF), L("M13 40h74v9H13z", 0xFF1C8FD0), L("M22 56h13v9H22z", 0xFFE8C15A), L("M58 60h20v4H58z", 0xFFB9C6CF))),
+    "art:percent_mint" to Art("Процент (вклад)", 0xFF2A2E34, 0xFF3B4048, listOf(L("M71 24 L29 76", 0xFFD6DADF, 9f), L("M34 26a10 10 0 1 0 .01 0z", 0xFF4FE3A3), L("M34 33a3.5 3.5 0 1 0 .01 0z", 0xFF2F3339), L("M66 54a10 10 0 1 0 .01 0z", 0xFF4FE3A3), L("M66 61a3.5 3.5 0 1 0 .01 0z", 0xFF353A41))),
+    "art:bag_purple" to Art("Покупки (маркетплейс)", 0xFFC51DB4, 0xFF5A1A8C, listOf(L("M26 38h48l-4 42H30z", 0xFFFFFFFF), L("M40 40v-6a10 10 0 0 1 20 0v6", 0xFFFFFFFF, 5f), L("M38 48a3 3 0 1 0 .01 0zM62 48a3 3 0 1 0 .01 0z", 0xFF8E1BA0))),
+    "art:safe_teal" to Art("Сейф (накопления)", 0xFF0F6E73, 0xFF1BA3A0, listOf(L("M22 24h56a6 6 0 0 1 6 6v40a6 6 0 0 1-6 6H22a6 6 0 0 1-6-6V30a6 6 0 0 1 6-6z", 0xFFFFFFFF), L("M50 36a14 14 0 1 0 .01 0z", 0xFF157F80), L("M50 43a7 7 0 1 0 .01 0z", 0xFFFFFFFF), L("M22 76h10v6H22zM68 76h10v6H68z", 0xFFFFFFFF)))
 )
+
+/** Нарисованные иконки: ключ → название */
+val ART_ICONS: Map<String, String> = linkedMapOf("art:wallet_rm" to "Кошелёк красно-мятный") + ARTS.mapValues { it.value.name }
+
+private val pathCache = HashMap<String, androidx.compose.ui.graphics.Path>()
+private fun path(d: String) = pathCache.getOrPut(d) { androidx.compose.ui.graphics.vector.PathParser().parsePathString(d).toPath() }
 
 fun isCustomIcon(key: String) = key.startsWith("art:") || key.startsWith("img:")
 
@@ -47,10 +68,27 @@ fun CustomIcon(key: String, size: Int) {
     val shape = RoundedCornerShape((size * 0.32f).dp)
     when {
         key == "art:wallet_rm" -> WalletRedMint(size)
+        ARTS.containsKey(key) -> ArtIcon(ARTS.getValue(key), size)
         key.startsWith("img:") -> {
             val bmp = remember(key) { IconFiles.load(key) }
             if (bmp != null) Image(bmp, null, Modifier.size(size.dp).clip(shape), contentScale = ContentScale.Crop)
             else Box(Modifier.size(size.dp).clip(shape).background(C.CardHi))
+        }
+    }
+}
+
+@Composable
+private fun ArtIcon(a: Art, size: Int) {
+    Canvas(Modifier.size(size.dp)) {
+        val k = this.size.width / 100f
+        drawRoundRect(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(a.bg1), Color(a.bg2)), Offset.Zero, Offset(this.size.width, this.size.height)),
+            cornerRadius = CornerRadius(30 * k, 30 * k))
+        androidx.compose.ui.graphics.drawscope.scale(k, k, pivot = Offset.Zero) {
+            a.layers.forEach { l ->
+                if (l.stroke > 0) drawPath(path(l.d), Color(l.color), style = Stroke(l.stroke,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                else drawPath(path(l.d), Color(l.color))
+            }
         }
     }
 }
