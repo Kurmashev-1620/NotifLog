@@ -44,11 +44,14 @@ private val FMT = DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.US).appl
     groupingSeparator = ' '; decimalSeparator = ','
 })
 
-fun money(v: Double): String = FMT.format(v)
+/** Копейки-«хвосты» от сложения дробных чисел (−0,0000001) считаем нулём, чтобы не было «−0» */
+fun clean(v: Double): Double = if (kotlin.math.abs(v) < 0.005) 0.0 else v
+
+fun money(v: Double): String = FMT.format(clean(v))
 fun money(v: Double, cur: String): String = if (Privacy.hide) "••• ${symbol(cur)}" else moneyRaw(v, cur)
 
 /** Сумма всегда видна (для таблицы, имён файлов и т. п.) */
-fun moneyRaw(v: Double, cur: String): String = "${FMT.format(v)} ${symbol(cur)}"
+fun moneyRaw(v: Double, cur: String): String = "${FMT.format(clean(v))} ${symbol(cur)}"
 
 /** 👁 Скрытие сумм на экране. Состояние Compose — экраны перерисовываются сразу. */
 object Privacy {
@@ -175,7 +178,8 @@ fun balances(
         m[t.fromAccountId] = (m[t.fromAccountId] ?: 0.0) - t.fromAmount
         m[t.toAccountId] = (m[t.toAccountId] ?: 0.0) + t.toAmount
     }
-    return m
+    // округляем до копеек: иначе 0,1 + 0,2 − 0,3 даёт −0,0000…01, счёт красный и «−0 ₸»
+    return m.mapValues { Math.round(it.value * 100) / 100.0 }.mapValues { clean(it.value) }
 }
 
 // ---------------- Калькулятор ----------------
