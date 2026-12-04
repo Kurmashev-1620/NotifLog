@@ -28,6 +28,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -153,8 +155,8 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
             // ---- Расходы / Доходы — карточки-переключатели с суммами периода ----
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TypeCard("Расходы", "−" + moneyShort(expSum, base), C.Expense, expense, Modifier.weight(1f)) { expense = true }
-                    TypeCard("Доходы", "+" + moneyShort(incSum, base), C.Income, !expense, Modifier.weight(1f)) { expense = false }
+                    TypeCard("Расходы", "−" + money(expSum, base), C.Expense, expense, Modifier.weight(1f)) { expense = true }
+                    TypeCard("Доходы", "+" + money(incSum, base), C.Income, !expense, Modifier.weight(1f)) { expense = false }
                 }
             }
             // ---- Период ----
@@ -183,7 +185,7 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                         StackedBar(slices)
                     } else Donut(slices, Modifier.size(210.dp)) {
                         Text(if (expense) "расходы" else "доходы", color = C.Dim, fontSize = 12.sp)
-                        Text(moneyShort(periodSum, shownCur), color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                        FitText(money(periodSum, shownCur), C.Text, 24.sp, weight = FontWeight.Bold)
                         if (slices.isEmpty()) Text("нет операций", color = C.Dim, fontSize = 12.sp)
                         else if (filter != null) Text("только ${symbol(filter)}", color = C.Dim, fontSize = 12.sp)
                     }
@@ -267,8 +269,8 @@ private fun TypeCard(title: String, value: String, color: Color, selected: Boole
             Text(title, color = if (selected) C.Text else C.Dim, fontSize = 13.sp)
         }
         Spacer(Modifier.height(4.dp))
-        Text(value, color = if (Appearance.coloredAmounts) color.copy(alpha = if (selected) 1f else 0.6f) else if (selected) C.Text else C.Dim,
-            fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        FitText(value, if (Appearance.coloredAmounts) color.copy(alpha = if (selected) 1f else 0.6f) else if (selected) C.Text else C.Dim,
+            18.sp, weight = FontWeight.SemiBold)
     }
 }
 
@@ -391,8 +393,19 @@ fun Donut(slices: List<CatSlice>, modifier: Modifier, center: @Composable Column
                 }
             }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, content = center)
+        // по ширине отверстия кольца — длинная сумма уменьшится, а не обрежется
+        Column(Modifier.fillMaxWidth(0.66f), horizontalAlignment = Alignment.CenterHorizontally, content = center)
     }
+}
+
+/** Текст в одну строку, который уменьшает шрифт, пока не поместится (точные суммы вместо «1,21 млн») */
+@Composable
+fun FitText(text: String, color: Color, maxSize: TextUnit, minSize: TextUnit = 11.sp, weight: FontWeight? = null, modifier: Modifier = Modifier) {
+    var size by remember(text, maxSize) { mutableStateOf(maxSize) }
+    var ready by remember(text, maxSize) { mutableStateOf(false) }
+    Text(text, color = color, fontSize = size, fontWeight = weight, maxLines = 1, softWrap = false,
+        modifier = modifier.drawWithContent { if (ready) drawContent() },
+        onTextLayout = { r -> if (r.didOverflowWidth && size.value > minSize.value) size = (size.value * 0.9f).sp else ready = true })
 }
 
 @Composable
