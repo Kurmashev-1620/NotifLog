@@ -139,7 +139,11 @@ fun AddScreen(
     val yesterday = today - 86_400_000L
     val lastDay = allOps.firstOrNull { startOfDay(it.date) < yesterday }?.let { startOfDay(it.date) }
 
+    val hView = androidx.compose.ui.platform.LocalView.current
     fun save() {
+        // отклик: ошибка — двойной короткий, успех — один (ТЗ, легенда виброотклика)
+        val bad = amount == null || amount == 0.0 || (amount < 0 && (editing?.amount ?: 0.0) >= 0) || categoryId == null || account == null
+        if (bad) Haptic.error(hView)
         when {
             // отрицательная сумма допустима только у возврата, который уже был отрицательным
             amount == null || amount == 0.0 || (amount < 0 && (editing?.amount ?: 0.0) >= 0) -> { Toast.makeText(ctx, "Введите сумму", Toast.LENGTH_SHORT).show(); return }
@@ -167,6 +171,7 @@ fun AddScreen(
                 dao.upsertMerchantRule(MerchantRuleEntity(op.comment.trim().lowercase(), op.type, op.categoryId))
             }
             dao.upsertOperation(op)
+            Haptic.success(hView)
             prefs.lastAccountId = account.id
             // открыт старый период, а запись — на сегодня: подскажем, где её искать (дату тайно не меняем)
             if (viewTo > 0 && editing == null && (op.date < viewFrom || op.date >= viewTo))
@@ -391,11 +396,10 @@ fun AddScreen(
         }
     }
 
-    if (accDialog) AlertDialog(
-        onDismissRequest = { accDialog = false }, containerColor = C.Card,
-        title = { Text("Выберите счёт", color = C.Text) },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+    // выбор счёта — нижняя панель; избранные сверху
+    if (accDialog) ZeniSheet({ accDialog = false }) {
+        Text("Выберите счёт", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
+            LazyColumn(Modifier.heightIn(max = 480.dp)) {
                 listItems(accounts.sortedByDescending { it.favorite }, key = { it.id }) { a ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
@@ -413,9 +417,7 @@ fun AddScreen(
                     }
                 }
             }
-        },
-        confirmButton = { TextButton({ accDialog = false }) { Text("Отмена", color = C.Mint) } }
-    )
+    }
 
     if (calcOpen) CalculatorDialog(expr, onClose = { calcOpen = false }) { v ->
         expr = money(v).replace(" ", ""); calcOpen = false

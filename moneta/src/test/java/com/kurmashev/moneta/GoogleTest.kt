@@ -87,11 +87,31 @@ class GoogleTest {
         val row = v.indexOfFirst { it.getOrNull(1) == "Ноя 2026" }
         assertEquals(5000.0, v[row][2]); assertEquals(732.0, v[row][3])
         assertEquals(true, v.any { it.getOrNull(1) == "Продукты" })
+        // этап 2 дизайна: счета по типам (тип не назначен — «Не указан»), по валютам, последние операции
+        assertEquals(true, v.any { it.getOrNull(1) == "Не указан" })
+        assertEquals(true, v.any { r -> r.contains("Последние операции") })
+        assertEquals(true, v.any { it.getOrNull(1) == "Операций · ноя" })
         // все строки одной ширины, графики смотрят внутрь данных
         assertEquals(1, v.map { it.size }.toSet().size)
         d.charts.forEach { c -> assert(c.r1 <= d.rows && (c.series + c.domain).all { it < d.cols }) }
         Boards.all(input).forEach { b -> assertEquals(1, b.values().map { it.size }.toSet().size) }
         assertEquals("▰▰▰▰▰▱▱▱▱▱", Boards.bar(0.5))
+    }
+
+    /** Лист «Анализ»: выбранные фильтры сохраняются, формулы синтаксически целы (скобки и кавычки парные) */
+    @Test fun analysisSheet() {
+        val c = com.kurmashev.moneta.google.Analysis.cells("KZT", 2026, listOf(2025, 3))
+        val inputs = c.first { it.first == "B5" }.second
+        assertEquals(8, inputs.size)
+        assertEquals(2025, inputs[0][1]); assertEquals(3, inputs[1][1]); assertEquals("", inputs[2][1])
+        assertEquals(2026, com.kurmashev.moneta.google.Analysis.cells("KZT", 2026, emptyList()).first { it.first == "B5" }.second[0][1])
+        val formulas = c.flatMap { it.second }.flatten().filterIsInstance<String>().filter { it.startsWith("=") }
+        assert(formulas.size > 20)
+        formulas.forEach { f ->
+            assertEquals(f, f.count { it == '(' }, f.count { it == ')' })
+            assertEquals(f, 0, f.count { it == '"' } % 2)
+            assertEquals(f, f.count { it == '{' }, f.count { it == '}' })
+        }
     }
 
     @Test fun backupRoundTrip() {

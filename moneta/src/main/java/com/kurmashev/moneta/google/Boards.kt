@@ -152,7 +152,7 @@ object Boards {
     ) {
         val sym = symbol(base)
         val money = "#,##0\" $sym\""
-        val moneySigned = "+#,##0\" $sym\";[Color9]-#,##0\" $sym\";0\" $sym\""
+        val moneySigned = "+#,##0\" $sym\";[Red]-#,##0\" $sym\";0\" $sym\""
         val byId = cats.associateBy { it.id }
         val root = rootMap(cats)
         fun rootName(cid: String) = byId[root[cid] ?: cid]?.name ?: "Без категории"
@@ -180,7 +180,9 @@ object Boards {
 
         fun inBase(a: AccountEntity) = Rates.convertLatest(rates, balances[a.id] ?: 0.0, a.currency, base)
         val total = accounts.filter { !it.hidden }.sumOf { inBase(it) ?: 0.0 }
-        fun isSaving(a: AccountEntity) = a.icon in setOf("savings", "invest", "crypto") ||
+        /** Накопления: по типу счёта, если владелец его назначил; иначе — как раньше, по значку и названию */
+        fun isSaving(a: AccountEntity) = if (a.kind.isNotEmpty()) a.kind in setOf("deposit", "savings", "invest", "crypto") else
+            a.icon in setOf("savings", "invest", "crypto") ||
             a.name.lowercase().let { n -> listOf("депозит", "вклад", "накоп", "сбереж", "invest", "deposit").any { n.contains(it) } }
         val savings = accounts.filter { !it.hidden && isSaving(it) }.sumOf { inBase(it) ?: 0.0 }
 
@@ -209,8 +211,8 @@ object Boards {
     private const val DATE = "dd.mm.yyyy"
     private const val PCT = "0%"
     private const val NUM = "#,##0"
-    private const val NUM_SIGNED = "+#,##0;[Color9]-#,##0;0"
-    private const val CHANGE = "[Color9]▲ 0%;[Color10]▼ 0%;0%"   // для расходов рост — плохо (красный)
+    private const val NUM_SIGNED = "+#,##0;[Red]-#,##0;0"
+    private const val CHANGE = "[Red]▲ 0%;[Green]▼ 0%;0%"   // для расходов рост — плохо (красный)
 
     private fun stamp(i: Input): String {
         val f = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.US).apply { timeZone = i.tz }
@@ -257,8 +259,22 @@ object Boards {
         b.card(4, 12, "Накопления", i.r0(i.savings),
             if (i.total > 0) "${(i.savings / i.total * 100).roundToInt()}% капитала" else "депозиты и инвестиции", i.money)
 
+        // ---- второй ряд показателей: только факты из данных ----
+        val mOps = i.ops.filter { it.date >= m.from && it.date < m.to }
+        val pOps = i.ops.count { it.date >= pm.from && it.date < pm.to }
+        val mTr = i.transfers.count { it.date >= m.from && it.date < m.to }
+        val active = i.accounts.size
+        b.card(8, 1, "Операций · ${SHORT[i.nowKey % 12].lowercase()}", mOps.size.toDouble(), "прошлый месяц $pOps", "0")
+        b.card(8, 3, "Переводов · ${SHORT[i.nowKey % 12].lowercase()}", mTr.toDouble(), "между своими счетами", "0")
+        b.card(8, 5, "Чеков", i.receipts.toDouble(), "сохранено в приложении", "0")
+        b.card(8, 8, "Активных счетов", active.toDouble(), "в итоге: ${i.accounts.count { !it.hidden }}", "0")
+        val net = mInc - mExp; val pNet = pInc - pExp
+        b.card(8, 10, "Поток к прошлому месяцу", i.r0(net - pNet), "прошлый месяц ${if (pNet >= 0) "+" else "−"}${m0(abs(pNet))}", i.moneySigned)
+        b.card(8, 12, "Без курса", i.accounts.count { !it.hidden && i.inBase(it) == null && (i.balances[it.id] ?: 0.0) != 0.0 }.toDouble(),
+            "счетов не вошло в капитал", "0")
+
         // ---- 12 месяцев ----
-        var r = 9
+        var r = 13
         b.section(r, L, L + 6, "Доходы и расходы · 12 месяцев")
         b.section(r, R, R + 6, "Динамика")
         val keys = (11 downTo 0).map { i.nowKey - it }
@@ -272,9 +288,41 @@ object Boards {
             mapOf(1 to NUM, 2 to NUM, 3 to NUM_SIGNED, 4 to PCT, 5 to NUM),
             listOf("Итого за год", i.r0(sInc), i.r0(sExp), i.r0(sInc - sExp), i.ratio(sInc - sExp, sInc), ""))
         b.style(tStart + 1, tEnd - 1, L + 1, L + 2, St.POS)
-        b.charts += ChartSpec("COLUMN", "", tStart, tStart + 13, L, listOf(L + 1, L + 2), listOf(GREEN, RED),
+        b.charts += ChartSpec("COLUMN", "Доходы (зелёный) и расходы (красный)", tStart, tStart + 13, L, listOf(L + 1, L + 2), listOf(GREEN, RED),
             tStart, R, 170 + 5 * 104, 13 * 21 + 30)
         r = tEnd + 2
+
+        // ---- счета по типам | капитал ----
+        b.section(r, L, L + 6, "Счета по типам")
+        b.section(r, R, R + 6, "Капитал · 12 месяцев")
+        val byKind = i.accounts.filter { !it.hidden }.groupBy { if (AccountKind.known(it.kind)) it.kind else AccountKind.NONE }
+            .map { (k, l) -> Triple(AccountKind.label(k), l.size, l.sumOf { a -> i.inBase(a) ?: 0.0 }) }.sortedByDescending { it.third }
+        val kEnd = b.table(r + 1, L, listOf("Тип", "Счетов", "В ${i.sym}", "Доля"),
+            byKind.map { (n, c, v) -> listOf<Any?>(n, c, i.r0(v), i.ratio(v, i.total)) },
+            mapOf(2 to NUM_SIGNED, 3 to PCT), listOf("Итого", byKind.sumOf { it.second }, i.r0(i.total), 1.0))
+        if (i.accounts.none { it.kind.isNotEmpty() }) b.note(kEnd, L, "Типы счетов назначаются в приложении: счёт → карандаш → «Тип счёта»")
+        b.charts += ChartSpec("LINE", "Капитал на конец месяца", tStart, tStart + 13, L, listOf(L + 5), listOf(INK),
+            r + 1, R, 170 + 5 * 104, 260, legend = false)
+        r = max(kEnd + 1, r + 14) + 1
+
+        // ---- по валютам | последние операции ----
+        b.section(r, L, L + 6, "По валютам")
+        b.section(r, R, R + 6, "Последние операции")
+        val byCur = i.accounts.filter { !it.hidden }.groupBy { it.currency }.map { (c, l) ->
+            val native = l.sumOf { i.balances[it.id] ?: 0.0 }
+            val inB = l.mapNotNull { i.inBase(it) }.sumOf { it }
+            listOf<Any?>(c, native, if (l.all { i.inBase(it) != null }) i.r0(inB) else "нет курса", i.ratio(inB, i.total))
+        }.sortedByDescending { (it[2] as? Double) ?: 0.0 }
+        val curEnd = b.table(r + 1, L, listOf("Валюта", "Остаток", "В ${i.sym}", "Доля"), byCur,
+            mapOf(1 to "#,##0.00;-#,##0.00", 2 to NUM_SIGNED, 3 to PCT))
+        val accName0 = i.accounts.associate { it.id to it.name }
+        val recent = i.ops.sortedByDescending { it.date }.take(12)
+        val recEnd0 = if (recent.isEmpty()) { b.note(r + 1, R, "Операций пока нет"); r + 2 }
+        else b.table(r + 1, R, listOf("Дата", "Категория", "Счёт", "Сумма", "Валюта"),
+            recent.map { o -> listOf<Any?>(i.serial(o.date), i.byId[o.categoryId]?.let { c -> fullName(c, i.cats) } ?: "",
+                accName0[o.accountId] ?: "", if (o.type == OpType.INCOME) o.amount else -o.amount, o.currency) },
+            mapOf(0 to DATE, 3 to "+#,##0.00;[Red]-#,##0.00"))
+        r = max(curEnd, recEnd0) + 2
 
         // ---- категории месяца ----
         b.section(r, L, L + 6, "Расходы · $month")
@@ -425,7 +473,7 @@ object Boards {
             mapOf(1 to NUM, 2 to NUM, 3 to NUM_SIGNED, 4 to PCT, 5 to NUM, 6 to NUM),
             listOf("За всё время", i.r0(allInc), i.r0(allExp), i.r0(allInc - allExp), i.ratio(allInc - allExp, allInc),
                 i.r0(allExp / max(1, i.nowKey - i.firstKey + 1)), i.ops.size))
-        b.charts += ChartSpec("COLUMN", "", yStart, yStart + 1 + years.size, 1, listOf(2, 3), listOf(GREEN, RED),
+        b.charts += ChartSpec("COLUMN", "Доходы (зелёный) и расходы (красный) по годам", yStart, yStart + 1 + years.size, 1, listOf(2, 3), listOf(GREEN, RED),
             yStart, 9, 600, max(200, (years.size + 2) * 21 + 60))
         r = max(yEnd, yStart + 10) + 2
 

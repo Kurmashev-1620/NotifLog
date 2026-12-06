@@ -28,6 +28,11 @@ import androidx.compose.material.icons.filled.CandlestickChart
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -631,7 +636,15 @@ fun OpRow(o: OperationEntity, c: CategoryEntity?, subtitle: String, onClick: () 
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CatIcon(c?.icon ?: "other", c?.color ?: 0xFF9AA5A0, 34)
+        // значок источника в углу иконки: уведомление банка, чек, импорт, регулярный платёж, ручной ввод
+        Box {
+            CatIcon(c?.icon ?: "other", c?.color ?: 0xFF9AA5A0, 34)
+            val (src, label) = sourceIcon(o)
+            Box(Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 4.dp).size(16.dp).clip(CircleShape).background(C.Bg),
+                contentAlignment = Alignment.Center) {
+                Icon(src, label, tint = C.Dim, modifier = Modifier.size(11.dp))
+            }
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(c?.name ?: "Без категории", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -648,4 +661,13 @@ fun OpRow(o: OperationEntity, c: CategoryEntity?, subtitle: String, onClick: () 
             if (o.currency != base) Text("≈ ${money(o.amountBase, base)}", color = C.Dim, fontSize = 12.sp)
         }
     }
+}
+
+/** Источник операции — компактный значок (ТЗ этап 2). Регулярный платёж узнаём по метке, которую ставит сам планировщик. */
+fun sourceIcon(o: OperationEntity): Pair<androidx.compose.ui.graphics.vector.ImageVector, String> = when {
+    o.source == Source.PUSH -> Icons.Filled.Notifications to "Из уведомления банка"
+    o.source == Source.RECEIPT || o.receiptId != null -> Icons.Filled.ReceiptLong to "Из чека"
+    o.source == Source.IMPORT -> Icons.Filled.FileDownload to "Импорт"
+    o.tags.contains("регулярный") -> Icons.Filled.Repeat to "Регулярный платёж"
+    else -> Icons.Filled.Edit to "Вручную"
 }

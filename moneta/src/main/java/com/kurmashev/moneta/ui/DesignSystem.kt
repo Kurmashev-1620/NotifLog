@@ -277,3 +277,21 @@ fun ZeniEmptyState(title: String, sub: String, icon: ImageVector? = null, modifi
         Text(sub, color = C.Dim, fontSize = 13.sp, textAlign = TextAlign.Center)
     }
 }
+
+/**
+ * Нижняя панель ZENI (ТЗ 2.4, этап 2): скругление 26 dp, графитовый фон, ручка сверху,
+ * отступ под системную навигацию и клавиатуру. Открытие и закрытие — штатная анимация Material (≈250–300 мс).
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun ZeniSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = Z.rSheet, topEnd = Z.rSheet),
+        containerColor = C.Card, contentColor = C.Text, tonalElevation = 0.dp,
+        dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(ZC.Inactive)) }
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Z.gutter).navigationBarsPadding().imePadding().padding(bottom = 12.dp), content = content)
+    }
+}

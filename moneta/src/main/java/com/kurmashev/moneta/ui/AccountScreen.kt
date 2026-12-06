@@ -112,6 +112,8 @@ fun AccountScreen(
                     MiniStat("Доходы", "+" + money(inc, acc.currency), C.Income, Modifier.weight(1f))
                     MiniStat("Расходы", "−" + money(exp, acc.currency), C.Expense, Modifier.weight(1f))
                 }
+                // мини-график остатка: только по реальным операциям и переводам этого счёта
+                BalanceSpark(accountId, bal[acc.id] ?: 0.0, since, ops, transfers, acc.currency)
                 if (trIn != 0.0 || trOut != 0.0) Text("Переводы: пришло ${money(trIn, acc.currency)} · ушло ${money(trOut, acc.currency)}",
                     color = C.Dim, fontSize = 12.sp, style = Tnum, modifier = Modifier.padding(top = 6.dp, start = 4.dp))
                 Spacer(Modifier.height(10.dp))
@@ -154,5 +156,60 @@ private fun MiniStat(title: String, value: String, color: androidx.compose.ui.gr
     Column(modifier.clip(RoundedCornerShape(14.dp)).background(C.Card).padding(horizontal = 12.dp, vertical = 10.dp)) {
         Text(title, color = C.Dim, fontSize = 12.sp)
         FitText(value, if (Appearance.coloredAmounts) color else C.Text, 16.sp, weight = FontWeight.SemiBold)
+    }
+}
+
+/**
+ * Остаток счёта на конец каждого дня периода: сегодняшний баланс минус всё, что изменило его позже.
+ * Если за период нет ни одной записи, графика нет — рисовать «ровную линию» без данных не нужно.
+ */
+@Composable
+private fun BalanceSpark(accountId: String, balance: Double, since: Long, ops: List<OperationEntity>, transfers: List<TransferEntity>, cur: String) {
+    val pts = remember(accountId, balance, since, ops, transfers) {
+        val changes = ArrayList<Pair<Long, Double>>()
+        ops.filter { it.accountId == accountId }.forEach { changes += it.date to (if (it.type == OpType.INCOME) it.amount else -it.amount) }
+        transfers.forEach { t ->
+            if (t.fromAccountId == accountId && t.toAccountId != accountId) changes += t.date to -t.fromAmount
+            if (t.toAccountId == accountId && t.fromAccountId != accountId) changes += t.date to t.toAmount
+        }
+        val start = if (since > 0) since else (changes.minOfOrNull { it.first } ?: return@remember emptyList())
+        if (changes.none { it.first >= start }) return@remember emptyList()
+        val day = 86_400_000L
+        val today = startOfDay(System.currentTimeMillis()) + day
+        val days = ((today - startOfDay(start)) / day).toInt().coerceAtLeast(1)
+        val step = maxOf(1, days / 120)                         // не больше ~120 точек
+        val sorted = changes.sortedBy { it.first }
+        (0..days step step).map { k ->
+            val end = startOfDay(start) + (k + 1) * day
+            balance - sorted.filter { it.first >= end }.sumOf { it.second }
+        }.let { if (it.last() != balance) it + balance else it }
+    }
+    if (pts.size < 2) return
+    val gold = C.Gold
+    val grow = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(pts) { grow.snapTo(0f); grow.animateTo(1f, Motion.tween(Motion.CHART * 2)) }
+    val lo = pts.min(); val hi = pts.max()
+    Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp)) {
+        Row {
+            Text("Остаток", color = C.Dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            if (!Privacy.hide) Text("${money(lo, cur)} … ${money(hi, cur)}", color = C.Dim, fontSize = 11.sp, style = Tnum)
+        }
+        Spacer(Modifier.height(6.dp))
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(56.dp)) {
+            if (Privacy.hide) return@Canvas
+            val span = (hi - lo).takeIf { it > 0 } ?: 1.0
+            val n = pts.size - 1
+            val path = androidx.compose.ui.graphics.Path()
+            pts.forEachIndexed { k, v ->
+                val x = size.width * k / n
+                val y = size.height - (size.height * ((v - lo) / span)).toFloat()
+                if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            androidx.compose.ui.graphics.drawscope.clipRect(right = size.width * grow.value) {
+                val fill = androidx.compose.ui.graphics.Path().apply { addPath(path); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
+                drawPath(fill, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(gold.copy(alpha = 0.25f), gold.copy(alpha = 0f))))
+                drawPath(path, gold, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            }
+        }
     }
 }

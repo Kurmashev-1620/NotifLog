@@ -25,12 +25,28 @@ object SheetFormat {
     private const val FONT = "Roboto"
     private const val WHITE = 0xFFFFFFL
 
+    // Фирменные тёмные цвета ZENI для аналитических листов (Дашборд, Обзор, Бюджеты, Регулярные, Анализ).
+    // Листы с данными остаются светлыми: их правят на компьютере, там важна читаемость сетки.
+    const val D_BG = 0x000000L
+    const val D_CARD = 0x121212L
+    const val D_HI = 0x1C1C1CL
+    const val D_TEXT = 0xFFFFFFL
+    const val D_MUTED = 0x999999L
+    const val D_LINE = 0x262626L
+    const val D_GOLD = 0xFFC107L
+    const val D_GREEN = 0x00D084L
+    const val D_RED = 0xFF304FL
+    const val D_WARN = 0xFFC857L
+    /** Цвет графика на тёмном листе: светлые варианты вместо тёмных цветов светлой темы */
+    private fun darkColor(c: Long) = when (c) { INK -> D_GOLD; GREEN -> D_GREEN; RED -> D_RED; Boards.AMBER -> D_WARN; GRAY -> D_MUTED; else -> c }
+
     /** Лист таблицы: id, название, сводка ли это, ширина в столбцах, закреплённых строк */
     data class SheetDef(val id: Int, val title: String, val board: Boolean, val cols: Int)
 
     val SHEETS = listOf(
         SheetDef(Boards.DASH_ID, SheetRows.DASH, true, 26),
         SheetDef(Boards.OVERVIEW_ID, Boards.OVERVIEW, true, 26),
+        SheetDef(Analysis.ID, Analysis.TITLE, true, 28),
         SheetDef(1, SheetRows.OPS, false, 16),
         SheetDef(2, SheetRows.TRANSFERS, false, 11),
         SheetDef(3, SheetRows.ACCOUNTS, false, 12),
@@ -107,6 +123,12 @@ object SheetFormat {
     private fun width(sheet: Int, c0: Int, c1: Int, px: Int) = dims(sheet, "COLUMNS", c0, c1, JSONObject().put("pixelSize", px), "pixelSize")
     private fun height(sheet: Int, r0: Int, r1: Int, px: Int) = dims(sheet, "ROWS", r0, r1, JSONObject().put("pixelSize", px), "pixelSize")
     private fun hideCol(sheet: Int, c: Int) = dims(sheet, "COLUMNS", c, c + 1, JSONObject().put("hiddenByUser", true), "hiddenByUser")
+
+    /** Базовый вид тёмного аналитического листа: чёрный фон, белый текст */
+    private fun darkBase(sheet: Int, wrap: String) = repeat(whole(sheet), JSONObject()
+        .put("textFormat", JSONObject().put("fontFamily", FONT).put("fontSize", 10).put("foregroundColor", rgb(D_TEXT)))
+        .put("verticalAlignment", "MIDDLE").put("wrapStrategy", wrap)
+        .put("backgroundColor", rgb(D_BG)), "userEnteredFormat")
 
     /** Базовый вид всех ячеек листа (сбрасывает прежнее оформление) */
     private fun base(sheet: Int, wrap: String) = repeat(whole(sheet), JSONObject()
@@ -272,7 +294,7 @@ object SheetFormat {
         val r = ArrayList<JSONObject>()
         oldCharts.forEach { r += JSONObject().put("deleteEmbeddedObject", JSONObject().put("objectId", it)) }
         r += JSONObject().put("unmergeCells", JSONObject().put("range", whole(s)))
-        r += base(s, "OVERFLOW_CELL")
+        r += darkBase(s, "OVERFLOW_CELL")
         r += borders(range(s, 0, maxOf(b.rows, 1), 0, maxOf(b.cols, 1)),
             top = JSONObject().put("style", "NONE"), bottom = JSONObject().put("style", "NONE"),
             left = JSONObject().put("style", "NONE"), right = JSONObject().put("style", "NONE"))
@@ -294,31 +316,32 @@ object SheetFormat {
     private fun style(sheet: Int, x: Styled): List<JSONObject> {
         val g = range(sheet, x.a.r0, x.a.r1, x.a.c0, x.a.c1)
         return when (x.st) {
-            St.TITLE -> listOf(styleText(g, size = 24, bold = true, color = INK))
-            St.SUBTITLE -> listOf(styleText(g, size = 9, color = MUTED))
-            St.SECTION -> listOf(styleText(g, size = 12, bold = true, color = INK), borders(g, bottom = border(INK)))
-            St.HEAD -> listOf(styleText(g, size = 9, bold = true, color = MUTED), borders(g, bottom = border(LINE)))
+            St.TITLE -> listOf(styleText(g, size = 24, bold = true, color = D_TEXT))
+            St.SUBTITLE -> listOf(styleText(g, size = 9, color = D_MUTED))
+            // раздел: белый заголовок, тонкая жёлтая линия снизу
+            St.SECTION -> listOf(styleText(g, size = 12, bold = true, color = D_TEXT), borders(g, bottom = border(D_GOLD)))
+            St.HEAD -> listOf(styleText(g, size = 9, bold = true, color = D_MUTED), borders(g, bottom = border(D_LINE)))
             St.HEAD_R -> listOf(
-                styleText(g, size = 9, bold = true, color = MUTED), borders(g, bottom = border(LINE)),
+                styleText(g, size = 9, bold = true, color = D_MUTED), borders(g, bottom = border(D_LINE)),
                 repeat(g, JSONObject().put("horizontalAlignment", "RIGHT"), "userEnteredFormat.horizontalAlignment")
             )
             St.CARD -> listOf(
-                repeat(g, JSONObject().put("backgroundColor", rgb(SOFT)).put("padding", JSONObject().put("left", 12).put("right", 8))
+                repeat(g, JSONObject().put("backgroundColor", rgb(D_CARD)).put("padding", JSONObject().put("left", 12).put("right", 8))
                     .put("horizontalAlignment", "LEFT"),
                     "userEnteredFormat.backgroundColor,userEnteredFormat.padding,userEnteredFormat.horizontalAlignment"),
-                borders(g, left = border(WHITE, "SOLID_THICK"), right = border(WHITE, "SOLID_THICK"))
+                borders(g, left = border(D_BG, "SOLID_THICK"), right = border(D_BG, "SOLID_THICK"))
             )
-            St.CARD_LABEL -> listOf(styleText(g, size = 9, color = MUTED),
+            St.CARD_LABEL -> listOf(styleText(g, size = 9, color = D_MUTED),
                 repeat(g, JSONObject().put("verticalAlignment", "BOTTOM"), "userEnteredFormat.verticalAlignment"))
-            St.CARD_VALUE -> listOf(styleText(g, size = 18, bold = true, color = INK))
-            St.CARD_SUB -> listOf(styleText(g, size = 9, color = MUTED),
+            St.CARD_VALUE -> listOf(styleText(g, size = 18, bold = true, color = D_TEXT))
+            St.CARD_SUB -> listOf(styleText(g, size = 9, color = D_MUTED),
                 repeat(g, JSONObject().put("verticalAlignment", "TOP"), "userEnteredFormat.verticalAlignment"))
-            St.TOTAL -> listOf(styleText(g, bold = true), borders(g, top = border(LINE)))
-            St.POS -> listOf(styleText(g, color = GREEN))
-            St.NEG -> listOf(styleText(g, color = RED))
-            St.WARN -> listOf(styleText(g, color = Boards.AMBER))
-            St.MUTED -> listOf(styleText(g, color = MUTED))
-            St.NOTE -> listOf(styleText(g, size = 9, color = MUTED, italic = true))
+            St.TOTAL -> listOf(styleText(g, bold = true, color = D_TEXT), borders(g, top = border(D_LINE)))
+            St.POS -> listOf(styleText(g, color = D_GREEN))
+            St.NEG -> listOf(styleText(g, color = D_RED))
+            St.WARN -> listOf(styleText(g, color = D_WARN))
+            St.MUTED -> listOf(styleText(g, color = D_MUTED))
+            St.NOTE -> listOf(styleText(g, size = 9, color = D_MUTED, italic = true))
             St.BOLD -> listOf(styleText(g, bold = true))
         }
     }
@@ -331,24 +354,101 @@ object SheetFormat {
         val series = c.series.mapIndexed { k, col ->
             JSONObject().put("series", src(sheet, c.r0, c.r1, col))
                 .put("targetAxis", if (bar) "BOTTOM_AXIS" else "LEFT_AXIS")
-                .put("color", rgb(c.colors.getOrElse(k) { INK }))
+                .put("color", rgb(darkColor(c.colors.getOrElse(k) { INK })))
                 .apply { if (c.kind == "LINE") put("lineStyle", JSONObject().put("width", 2)) }
         }
         val basic = JSONObject()
             .put("chartType", c.kind)
-            .put("legendPosition", if (c.legend) "BOTTOM_LEGEND" else "NO_LEGEND")
+            // на тёмном фоне подпись легенды не перекрашивается — ряды называем в заголовке графика
+            .put("legendPosition", "NO_LEGEND")
+            .put("axis", JSONArray(listOf("BOTTOM_AXIS", "LEFT_AXIS").map { p ->
+                JSONObject().put("position", p).put("format", JSONObject().put("foregroundColor", rgb(D_MUTED)).put("fontSize", 9))
+            }))
             .put("headerCount", 1)
             .put("domains", JSONArray(listOf(JSONObject().put("domain", src(sheet, c.r0, c.r1, c.domain)))))
             .put("series", JSONArray(series))
         if (c.kind == "LINE") basic.put("lineSmoothing", true)
         val spec = JSONObject().put("basicChart", basic).put("fontName", FONT)
-            .put("backgroundColor", rgb(WHITE)).put("hiddenDimensionStrategy", "SHOW_ALL")
+            .put("backgroundColor", rgb(D_CARD)).put("hiddenDimensionStrategy", "SHOW_ALL")
         if (c.title.isNotEmpty()) spec.put("title", c.title)
+            .put("titleTextFormat", JSONObject().put("foregroundColor", rgb(D_TEXT)).put("fontSize", 11).put("bold", true))
         return JSONObject().put("addChart", JSONObject().put("chart", JSONObject()
             .put("spec", spec)
-            .put("border", JSONObject().put("color", rgb(WHITE)))
+            .put("border", JSONObject().put("color", rgb(D_BG)))
             .put("position", JSONObject().put("overlayPosition", JSONObject()
                 .put("anchorCell", JSONObject().put("sheetId", sheet).put("rowIndex", c.row).put("columnIndex", c.col))
                 .put("widthPixels", c.width).put("heightPixels", c.height)))))
+    }
+
+    // ======================= Лист «Анализ» =======================
+
+    /** Оформление, проверки ввода и графики листа «Анализ». Только при перестройке раскладки. */
+    fun analysis(oldCharts: List<Int>): JSONArray {
+        val s = Analysis.ID
+        val r = ArrayList<JSONObject>()
+        oldCharts.forEach { r += JSONObject().put("deleteEmbeddedObject", JSONObject().put("objectId", it)) }
+        r += JSONObject().put("unmergeCells", JSONObject().put("range", whole(s)))
+        r += darkBase(s, "CLIP")
+        r += height(s, 0, 600, 22)
+        r += width(s, 0, 1, 24); r += width(s, 1, 2, 170); r += width(s, 2, 3, 150); r += width(s, 3, 4, 240)
+        r += width(s, 4, 5, 110); r += width(s, 5, 6, 150); r += width(s, 6, 7, 130); r += width(s, 7, 8, 150); r += width(s, 8, 9, 110)
+        r += width(s, 9, 12, 110); r += width(s, 12, 13, 24); r += width(s, 13, 26, 100)
+        (24..27).forEach { r += hideCol(s, it) }                     // Y, Z, AA — служебные
+        r += styleText(range(s, 1, 2, 1, 2), size = 24, bold = true, color = D_TEXT); r += height(s, 1, 2, 44)
+        r += styleText(range(s, 2, 3, 1, 4), size = 9, color = D_MUTED)
+        // заголовки блоков — серые прописные, жёлтая линия
+        listOf(range(s, 3, 4, 1, 4), range(s, 3, 4, 5, 7), range(s, 3, 4, 8, 12), range(s, 19, 20, 1, 3), range(s, 19, 20, 4, 6),
+            range(s, 19, 20, 7, 9), range(s, 19, 20, 10, 12), range(s, 39, 40, 1, 8)).forEach { g ->
+            r += styleText(g, size = 9, bold = true, color = D_MUTED); r += borders(g, bottom = border(D_GOLD))
+        }
+        // фильтры: подписи, жёлтые ячейки ввода с чёрным текстом, подсказки
+        r += styleText(range(s, 4, 12, 1, 2), color = D_TEXT)
+        r += repeat(range(s, 4, 12, 2, 3), JSONObject().put("backgroundColor", rgb(D_GOLD))
+            .put("textFormat", JSONObject().put("foregroundColor", rgb(0x000000)).put("bold", true)),
+            "userEnteredFormat.backgroundColor,userEnteredFormat.textFormat.foregroundColor,userEnteredFormat.textFormat.bold")
+        r += borders(range(s, 4, 12, 2, 3), bottom = border(D_BG), top = border(D_BG))
+        r += styleText(range(s, 4, 12, 3, 4), size = 9, color = D_MUTED)
+        r += numFmt(range(s, 4, 5, 2, 3), "NUMBER", "0")
+        r += numFmt(range(s, 6, 8, 2, 3), "DATE", "dd.mm.yyyy")
+        fun rule(row: Int, cond: JSONObject) = JSONObject().put("setDataValidation", JSONObject()
+            .put("range", range(s, row, row + 1, 2, 3)).put("rule", JSONObject().put("condition", cond).put("strict", false).put("showCustomUi", true)))
+        fun list(vararg v: String) = JSONObject().put("type", "ONE_OF_LIST").put("values", JSONArray(v.map { JSONObject().put("userEnteredValue", it) }))
+        fun ref(a1: String) = JSONObject().put("type", "ONE_OF_RANGE").put("values", JSONArray(listOf(JSONObject().put("userEnteredValue", a1))))
+        r += rule(5, list(*(1..12).map { it.toString() }.toTypedArray()))
+        r += rule(6, JSONObject().put("type", "DATE_IS_VALID"))
+        r += rule(7, JSONObject().put("type", "DATE_IS_VALID"))
+        r += rule(8, ref("=\$AA\$2:\$AA\$60"))
+        r += rule(9, ref("='${SheetRows.ACCOUNTS}'!\$B\$2:\$B"))
+        r += rule(10, ref("='${SheetRows.CATEGORIES}'!\$B\$2:\$B"))
+        // показатели
+        r += styleText(range(s, 4, 12, 5, 6), color = D_MUTED)
+        r += styleText(range(s, 4, 10, 6, 7), size = 12, bold = true, color = D_TEXT)
+        r += numFmt(range(s, 4, 6, 6, 7), "NUMBER", "#,##0.00")
+        r += numFmt(range(s, 6, 7, 6, 7), "NUMBER", "+#,##0.00;[Red]-#,##0.00;0")
+        r += numFmt(range(s, 7, 8, 6, 7), "NUMBER", "0")
+        r += numFmt(range(s, 8, 9, 6, 7), "NUMBER", "#,##0.00")
+        r += numFmt(range(s, 9, 10, 6, 7), "PERCENT", "0%")
+        r += styleText(range(s, 4, 5, 6, 7), size = 12, bold = true, color = D_GREEN)
+        r += styleText(range(s, 5, 6, 6, 7), size = 12, bold = true, color = D_RED)
+        // помесячно
+        r += styleText(range(s, 4, 5, 8, 12), size = 9, bold = true, color = D_MUTED)
+        r += numFmt(range(s, 5, 17, 9, 11), "NUMBER", "#,##0")
+        r += numFmt(range(s, 5, 17, 11, 12), "NUMBER", "+#,##0;[Red]-#,##0;0")
+        r += styleText(range(s, 5, 17, 9, 10), color = D_GREEN)
+        // группировки и список
+        listOf(1, 4, 7, 10).forEach { c ->
+            r += styleText(range(s, 20, 21, c, c + 2), size = 9, bold = true, color = D_MUTED)
+            r += borders(range(s, 20, 21, c, c + 2), bottom = border(D_LINE))
+            r += numFmt(range(s, 21, 37, c + 1, c + 2), "NUMBER", "#,##0")
+        }
+        r += styleText(range(s, 40, 41, 1, 8), size = 9, bold = true, color = D_MUTED)
+        r += borders(range(s, 40, 41, 1, 8), bottom = border(D_LINE))
+        r += numFmt(range(s, 41, 600, 1, 2), "DATE", "dd.mm.yyyy")
+        r += numFmt(range(s, 41, 600, 5, 6), "NUMBER", "#,##0.00")
+        // графики: помесячно и по категориям
+        r += chart(s, ChartSpec("COLUMN", "Доходы (зелёный) и расходы (красный) по месяцам", 4, 17, 8, listOf(9, 10),
+            listOf(GREEN, RED), 3, 13, 620, 300))
+        r += chart(s, ChartSpec("BAR", "Расходы по категориям", 20, 36, 1, listOf(2), listOf(INK), 19, 13, 620, 380))
+        return JSONArray(r)
     }
 }

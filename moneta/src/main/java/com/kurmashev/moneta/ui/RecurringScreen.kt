@@ -101,8 +101,8 @@ fun RecurringScreen(onBack: () -> Unit) {
                 }
             }
         }
-        FloatingActionButton({ newOne = true }, containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp)) { Icon(Icons.Filled.Add, "Добавить") }
+        FloatingActionButton({ newOne = true }, containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(Z.gutter).size(Z.fab)) { Icon(Icons.Filled.Add, "Добавить") }
     }
 
     if (newOne) RecurringDialog(null, null) { newOne = false }

@@ -38,8 +38,8 @@ fun ScreenTitle(text: String) {
     // Крупный заголовок слева — спокойнее и читается сразу
     Box(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-            .background(C.Header).statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 14.dp)
-    ) { Text(text, color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
+            .background(C.Header).statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 12.dp)
+    ) { Text(text, color = C.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
 }
 
 // ======================= Операции (лента по дням) =======================
@@ -150,7 +150,7 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
                 item(key = "g$day") {
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Card).padding(vertical = 2.dp)) {
                         all.forEachIndexed { i, x ->
-                            if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = C.CardHi, thickness = 1.dp)
+                            if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = ZC.Divider, thickness = 1.dp)
                             if (x is OperationEntity) {
                                 val sub = listOfNotNull(accMap[x.accountId]?.name, x.comment.ifBlank { null }).joinToString(" · ")
                                 OpRow(x, catMap[x.categoryId], sub) { onEdit(x.id) }
@@ -453,11 +453,27 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onClose,
-        containerColor = C.Card,
-        title = { Text(if (acc == null) "Новый счёт" else "Счёт", color = C.Text) },
-        text = {
+    // ТЗ этап 2: нижняя панель вместо окна. «Сохранить» — вверху, закрытие счёта — в самом низу, далеко от него
+    fun save() {
+        if (name.isBlank()) return
+        val v = evalExpr(start) ?: 0.0
+        scope.launch {
+            MonetaApp.dao.upsertAccount(
+                (acc ?: AccountEntity(name = name, currency = cur)).copy(
+                    name = name.trim(), currency = cur, initialBalance = v, hidden = hidden,
+                    icon = iconKey, aliases = aliases.trim(), kind = kind, favorite = favorite, updatedAt = System.currentTimeMillis()
+                )
+            )
+            onClose()
+        }
+    }
+    ZeniSheet(onClose) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClose) { Text("Отмена", color = C.Dim) }
+            Text(if (acc == null) "Новый счёт" else "Счёт", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            TextButton({ save() }, enabled = name.isNotBlank()) { Text("Сохранить", color = if (name.isNotBlank()) C.Gold else ZC.Inactive, fontWeight = FontWeight.SemiBold) }
+        }
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 BasicField(name, { name = it }, "Название (Kaspi Gold, Наличные…)")
                 Spacer(Modifier.height(8.dp))
@@ -521,25 +537,9 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
                     Text("Закрытый счёт уходит в архив вместе с историей; его можно вернуть.", color = C.Dim, fontSize = 11.sp,
                         modifier = Modifier.padding(top = 4.dp))
                 }
+                Spacer(Modifier.height(12.dp))
             }
-        },
-        confirmButton = {
-            TextButton({
-                if (name.isBlank()) return@TextButton
-                val v = evalExpr(start) ?: 0.0
-                scope.launch {
-                    MonetaApp.dao.upsertAccount(
-                        (acc ?: AccountEntity(name = name, currency = cur)).copy(
-                            name = name.trim(), currency = cur, initialBalance = v, hidden = hidden,
-                            icon = iconKey, aliases = aliases.trim(), kind = kind, favorite = favorite, updatedAt = System.currentTimeMillis()
-                        )
-                    )
-                    onClose()
-                }
-            }) { Text("Сохранить", color = C.Gold) }
-        },
-        dismissButton = { TextButton(onClose) { Text("Отмена", color = C.Dim) } }
-    )
+    }
 }
 
 // ======================= Ещё / настройки =======================
@@ -557,19 +557,41 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("Ещё")
         Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(12.dp)) {
-            MoreRow(Icons.Filled.CurrencyExchange, "Основная валюта", "$base ${symbol(base)} — нажмите, чтобы сменить") { pick = true }
-            MoreRow(Icons.Filled.FileUpload, "Импорт из другого приложения", "xlsx: расходы, доходы, переводы", onImport)
-            // Защита: вход по отпечатку / лицу / PIN-коду телефона
-            run {
+            // ТЗ этап 2: «Ещё» по функциональным группам — те же пункты, ничего не убрано
+            val p = MonetaApp.instance.prefs
+            MoreGroup("Учёт") {
+                MoreRow(Icons.Filled.Category, "Категории", "добавить, изменить, подкатегории, удалить", first = true, onClick = onCategories)
+                MoreRow(Icons.Filled.Savings, "Бюджеты", "лимиты на месяц и категории, уведомления при превышении", onClick = onBudgets)
+                MoreRow(Icons.Filled.EventRepeat, "Регулярные платежи", "аренда, связь, подписки, зарплата — напоминания", onClick = onRecurring)
+                MoreRow(Icons.Filled.Flight, "Режим путешествия",
+                    if (p.activeTripId.isNotEmpty()) "идёт поездка — нажмите, чтобы посмотреть итог" else "страна, счета в местной валюте, итог поездки",
+                    onClick = onTrip)
+            }
+            MoreGroup("Аналитика") {
+                MoreRow(Icons.Filled.Insights, "Аналитика", "сбережения, расход в день, что изменилось, где тратите больше", first = true, onClick = onAnalytics)
+                MoreRow(Icons.Filled.CandlestickChart, "График капитала", "свечи как на бирже: доходы и расходы в долларах", onClick = onCandles)
+            }
+            MoreGroup("Данные и синхронизация") {
+                MoreRow(Icons.Filled.CloudSync, "Google Таблица и резервная копия",
+                    when { !p.googleOn -> "не подключено"; p.needSignIn -> "нужно войти заново"; else -> p.googleEmail.ifEmpty { "подключено" } },
+                    first = true, onClick = onGoogle)
+                MoreRow(Icons.Filled.NotificationsActive, "Уведомления банков",
+                    if (hasPushAccess(ctx)) "включено — траты и доходы записываются сами" else "выключено — нажмите, чтобы включить", onClick = onPush)
+                MoreRow(Icons.Filled.FileUpload, "Импорт из другого приложения", "xlsx: расходы, доходы, переводы", onClick = onImport)
+                MoreRow(Icons.Filled.FileDownload, "Экспорт", "операции в Excel или CSV за месяц, год или всё время") { exporting = true }
+                MoreRow(Icons.Filled.CurrencyExchange, "Основная валюта", "$base ${symbol(base)} — нажмите, чтобы сменить") { pick = true }
+            }
+            if (exporting) ExportDialog { exporting = false }
+            MoreGroup("Приложение") {
+                MoreRow(Icons.Filled.Palette, "Внешний вид", "тема: ${Appearance.palette.name}, шрифт, иконки, размер текста", first = true, onClick = onAppearance)
+                // Защита: вход по отпечатку / лицу / PIN-коду телефона
                 val ctx2 = androidx.compose.ui.platform.LocalContext.current
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(18.dp)).background(C.Card).padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Filled.Fingerprint, null, tint = C.Text)
-                    Spacer(Modifier.width(16.dp))
+                HorizontalDivider(Modifier.padding(start = 52.dp), color = ZC.Divider, thickness = 1.dp)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Fingerprint, null, tint = C.Gold)
+                    Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Вход по отпечатку", color = C.Text, fontSize = 16.sp)
+                        Text("Вход по отпечатку", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         Text("или PIN-код телефона; спрашивает при открытии", color = C.Dim, fontSize = 12.sp)
                     }
                     Switch(Appearance.lockEnabled, { on ->
@@ -580,27 +602,10 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
                         else { Appearance.lockEnabled = on; Appearance.save() }
                     }, colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold))
                 }
+                MoreRow(Icons.Filled.HealthAndSafety, "Состояние ZENI", "работают ли уведомления, синхронизация, резервные копии", onClick = onStatus)
+                val ver = remember { com.kurmashev.moneta.update.Updater.let { "ZENI ${it.currentName(ctx)} · сборка ${it.currentCode(ctx)}" } }
+                MoreRow(Icons.Filled.SystemUpdate, "Проверить обновления", ver) { scope.launch { checkUpdate(ctx, manual = true) } }
             }
-            MoreRow(Icons.Filled.Palette, "Внешний вид", "тема: ${Appearance.palette.name}, шрифт, иконки, размер текста", onAppearance)
-            MoreRow(Icons.Filled.CandlestickChart, "График капитала", "свечи как на бирже: доходы и расходы в долларах", onCandles)
-            MoreRow(Icons.Filled.EventRepeat, "Регулярные платежи", "аренда, связь, подписки, зарплата — напоминания", onRecurring)
-            MoreRow(Icons.Filled.Savings, "Бюджеты", "лимиты на месяц и категории, уведомления при превышении", onBudgets)
-            MoreRow(Icons.Filled.Flight, "Режим путешествия",
-                if (MonetaApp.instance.prefs.activeTripId.isNotEmpty()) "идёт поездка — нажмите, чтобы посмотреть итог" else "страна, счета в местной валюте, итог поездки",
-                onTrip)
-            MoreRow(Icons.Filled.Category, "Категории", "добавить, изменить, подкатегории, удалить", onCategories)
-            MoreRow(Icons.Filled.FileDownload, "Экспорт", "операции в Excel или CSV за месяц, год или всё время") { exporting = true }
-            if (exporting) ExportDialog { exporting = false }
-            MoreRow(Icons.Filled.Insights, "Аналитика", "сбережения, расход в день, что изменилось, где тратите больше", onAnalytics)
-            MoreRow(Icons.Filled.HealthAndSafety, "Состояние ZENI", "работают ли уведомления, синхронизация, резервные копии", onStatus)
-            val p = MonetaApp.instance.prefs
-            MoreRow(Icons.Filled.CloudSync, "Google Таблица и резервная копия",
-                when { !p.googleOn -> "не подключено"; p.needSignIn -> "нужно войти заново"; else -> p.googleEmail.ifEmpty { "подключено" } },
-                onGoogle)
-            MoreRow(Icons.Filled.NotificationsActive, "Уведомления банков",
-                if (hasPushAccess(ctx)) "включено — траты и доходы записываются сами" else "выключено — нажмите, чтобы включить", onPush)
-            val ver = remember { com.kurmashev.moneta.update.Updater.let { "ZENI ${it.currentName(ctx)} · сборка ${it.currentCode(ctx)}" } }
-            MoreRow(Icons.Filled.SystemUpdate, "Проверить обновления", ver) { scope.launch { checkUpdate(ctx, manual = true) } }
         }
     }
     if (pick) AlertDialog(
@@ -649,19 +654,28 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
     }
 }
 
+/** Группа пунктов «Ещё»: подпись и одна карточка */
 @Composable
-private fun MoreRow(ic: ImageVector, title: String, sub: String, onClick: () -> Unit) {
+private fun MoreGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Text(title.uppercase(), color = C.Dim, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp,
+        modifier = Modifier.padding(start = 10.dp, top = 14.dp, bottom = 6.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Z.rCard)).background(C.Card), content = content)
+}
+
+@Composable
+private fun MoreRow(ic: ImageVector, title: String, sub: String, first: Boolean = false, onClick: () -> Unit) {
+    if (!first) HorizontalDivider(Modifier.padding(start = 52.dp), color = ZC.Divider, thickness = 1.dp)
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(C.Card)
-            .clickable(onClick = onClick).padding(14.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(ic, null, tint = C.Mint)
+        Icon(ic, null, tint = C.Gold)
         Spacer(Modifier.width(14.dp))
-        Column {
-            Text(title, color = C.Text, fontSize = 16.sp)
-            Text(sub, color = C.Dim, fontSize = 13.sp)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(sub, color = C.Dim, fontSize = 12.sp)
         }
+        Icon(Icons.Filled.ChevronRight, null, tint = ZC.Inactive, modifier = Modifier.size(20.dp))
     }
 }
 

@@ -119,8 +119,8 @@ fun CategoryScreen(
     }
     // ZENI-006: «+» прямо в категории — новая операция сразу в ней (и в подкатегории, если открыта она)
     if (cat != null) FloatingActionButton(
-        { onAdd(cat.type, cat.id, r.from, r.to) }, containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp)
+        { onAdd(cat.type, cat.id, r.from, r.to) }, containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(Z.gutter).size(Z.fab)
     ) { Icon(Icons.Filled.Add, "Добавить в «${cat.name}»") }
     }
 }

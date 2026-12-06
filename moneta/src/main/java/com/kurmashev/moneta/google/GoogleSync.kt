@@ -480,9 +480,29 @@ object GoogleSync {
         try {
             Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", SheetFormat.theme()))
         } catch (e: GoogleApiException) { if (e.code == 401) throw e }
+        // лист «Анализ»: формулы и фильтры. Ошибка здесь не мешает синхронизации данных
+        try { writeAnalysis(token, id) } catch (e: GoogleApiException) {
+            if (e.code == 401) throw e
+            android.util.Log.w("ZENI", "Лист «Анализ»: ${e.message}")
+        }
         // имя файла на Диске — то же
         try { Http.json("PATCH", "$DRIVE/files/$id", token, JSONObject().put("name", SheetFormat.TITLE)) } catch (_: Exception) {}
         prefs.sheetLayout = mark
+    }
+
+    /** Лист «Анализ»: выбранные владельцем фильтры сохраняются, остальное пишется заново (формулы — USER_ENTERED) */
+    private suspend fun writeAnalysis(token: String, id: String) {
+        val t = "'${Analysis.TITLE}'"
+        val keep = try { read(token, id, "$t!${Analysis.RANGE_INPUTS}").map { it.getOrNull(0) } } catch (_: Exception) { emptyList() }
+        Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(listOf("$t!A1:AB600"))))
+        val base = MonetaApp.instance.prefs.baseCurrency
+        val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val data = JSONArray(Analysis.cells(base, year, keep).map { (a1, rows) ->
+            JSONObject().put("range", "$t!$a1").put("values", JSONArray(rows.map { JSONArray(it) }))
+        })
+        Http.json("POST", "$SHEETS/$id/values:batchUpdate", token,
+            JSONObject().put("valueInputOption", "USER_ENTERED").put("data", data))
+        Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", SheetFormat.analysis(emptyList())))
     }
 
     // ======================= Чеки: фото на Диск и лист «Чеки» =======================

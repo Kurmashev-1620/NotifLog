@@ -100,8 +100,8 @@ fun CategoriesScreen(initialType: String = OpType.EXPENSE, onBack: () -> Unit) {
             }
         }
         FloatingActionButton(
-            onClick = { edit = EditReq(null, null) }, containerColor = C.Gold, contentColor = C.OnAccent, shape = CircleShape,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).size(60.dp)
+            onClick = { edit = EditReq(null, null) }, containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(Z.gutter).size(Z.fab)
         ) { Icon(Icons.Filled.Add, "Новая категория") }
     }
 
