@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -205,7 +206,7 @@ private fun BalanceSpark(accountId: String, balance: Double, since: Long, ops: L
                 val y = size.height - (size.height * ((v - lo) / span)).toFloat()
                 if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
-            androidx.compose.ui.graphics.drawscope.clipRect(right = size.width * grow.value) {
+            clipRect(right = size.width * grow.value) {
                 val fill = androidx.compose.ui.graphics.Path().apply { addPath(path); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
                 drawPath(fill, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(gold.copy(alpha = 0.25f), gold.copy(alpha = 0f))))
                 drawPath(path, gold, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
