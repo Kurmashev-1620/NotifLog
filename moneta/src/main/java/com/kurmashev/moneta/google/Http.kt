@@ -44,6 +44,18 @@ object Http {
         }
     }
 
+    /** Скачать файл (фото чека с Диска) */
+    suspend fun bytes(url: String, token: String): ByteArray = withContext(Dispatchers.IO) {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 20_000; c.readTimeout = 60_000
+            c.setRequestProperty("Authorization", "Bearer $token")
+            val code = c.responseCode
+            if (code >= 400) throw GoogleApiException(code, "HTTP $code")
+            c.inputStream.use { it.readBytes() }
+        } finally { c.disconnect() }
+    }
+
     /** Суть ошибки Google — поле "message" из ответа */
     fun short(e: Exception): String {
         val m = e.message ?: return "?"

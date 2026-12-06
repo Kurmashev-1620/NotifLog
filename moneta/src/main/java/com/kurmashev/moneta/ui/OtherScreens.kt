@@ -167,7 +167,7 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
 private const val ROW_H = 52
 
 @Composable
-fun AccountsScreen(onTransfer: () -> Unit = {}) {
+fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
     val dao = MonetaApp.dao
     val base = MonetaApp.instance.prefs.baseCurrency
     val accounts by Store.accounts.collectAsState()
@@ -273,7 +273,8 @@ fun AccountsScreen(onTransfer: () -> Unit = {}) {
                             list.forEachIndexed { i, a ->
                                 if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = C.CardHi, thickness = 1.dp)
                                 Row(
-                                    Modifier.fillMaxWidth().clickable { dialog = a }.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    // нажатие — история счёта с кнопкой «+»; изменить счёт — карандаш там же
+                                    Modifier.fillMaxWidth().clickable { onOpen(a.id) }.padding(horizontal = 12.dp, vertical = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     CatIcon(a.icon, a.color, 32)
@@ -317,7 +318,7 @@ fun AccountsScreen(onTransfer: () -> Unit = {}) {
 }
 
 @Composable
-private fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
+fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(acc?.name ?: "") }
     var cur by remember { mutableStateOf(acc?.currency ?: base) }

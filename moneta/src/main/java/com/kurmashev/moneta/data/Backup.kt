@@ -9,10 +9,11 @@ object Backup {
     fun toJson(
         base: String, accounts: List<AccountEntity>, categories: List<CategoryEntity>,
         ops: List<OperationEntity>, transfers: List<TransferEntity>,
-        trips: List<TripEntity> = emptyList(), budgets: List<BudgetEntity> = emptyList(), recurring: List<RecurringEntity> = emptyList()
+        trips: List<TripEntity> = emptyList(), budgets: List<BudgetEntity> = emptyList(), recurring: List<RecurringEntity> = emptyList(),
+        receipts: List<ReceiptEntity> = emptyList()
     ): String {
         val o = JSONObject()
-        o.put("app", "ZENI"); o.put("version", 2); o.put("base", base); o.put("created", System.currentTimeMillis())
+        o.put("app", "ZENI"); o.put("version", 3); o.put("base", base); o.put("created", System.currentTimeMillis())
         o.put("accounts", JSONArray(accounts.map { a ->
             JSONObject().put("id", a.id).put("name", a.name).put("currency", a.currency)
                 .put("initialBalance", a.initialBalance).put("icon", a.icon).put("color", a.color)
@@ -46,6 +47,13 @@ object Backup {
             JSONObject().put("id", b.id).put("categoryId", b.categoryId ?: JSONObject.NULL).put("tripId", b.tripId ?: JSONObject.NULL)
                 .put("amount", b.amount).put("currency", b.currency).put("updatedAt", b.updatedAt).put("deleted", b.deleted)
         }))
+        // v3: чеки (данные и позиции со связями на операции; само фото — на Google Диске по driveFileId)
+        o.put("receipts", JSONArray(receipts.map { r ->
+            JSONObject().put("id", r.id).put("date", r.date).put("store", r.store).put("total", r.total).put("currency", r.currency)
+                .put("accountId", r.accountId).put("itemsJson", r.itemsJson).put("driveFileId", r.driveFileId ?: JSONObject.NULL)
+                .put("status", r.status).put("checksum", r.checksum).put("createdAt", r.createdAt)
+                .put("updatedAt", r.updatedAt).put("deleted", r.deleted)
+        }))
         o.put("recurring", JSONArray(recurring.map { r ->
             JSONObject().put("id", r.id).put("name", r.name).put("type", r.type).put("amount", r.amount).put("currency", r.currency)
                 .put("accountId", r.accountId).put("categoryId", r.categoryId).put("period", r.period).put("nextDate", r.nextDate)
@@ -58,7 +66,8 @@ object Backup {
         val base: String, val accounts: List<AccountEntity>, val categories: List<CategoryEntity>,
         val ops: List<OperationEntity>, val transfers: List<TransferEntity>,
         val trips: List<TripEntity> = emptyList(), val budgets: List<BudgetEntity> = emptyList(),
-        val recurring: List<RecurringEntity> = emptyList()
+        val recurring: List<RecurringEntity> = emptyList(),
+        val receipts: List<ReceiptEntity> = emptyList()
     )
 
     private fun JSONObject.strOrNull(k: String): String? = if (isNull(k) || !has(k)) null else getString(k)
@@ -102,6 +111,13 @@ object Backup {
                 RecurringEntity(r.getString("id"), r.getString("name"), r.optString("type", OpType.EXPENSE), r.getDouble("amount"),
                     r.getString("currency"), r.getString("accountId"), r.getString("categoryId"), r.optString("period", "month"),
                     r.getLong("nextDate"), r.optBoolean("remind", true), r.optLong("updatedAt"), r.optBoolean("deleted"))
+            },
+            o.optJSONArray("receipts").list { r ->
+                ReceiptEntity(id = r.getString("id"), date = r.getLong("date"), store = r.optString("store"), total = r.optDouble("total", 0.0),
+                    currency = r.optString("currency"), accountId = r.optString("accountId"), imagePath = "",
+                    itemsJson = r.optString("itemsJson", "[]"), driveFileId = r.strOrNull("driveFileId"),
+                    updatedAt = r.optLong("updatedAt"), deleted = r.optBoolean("deleted"),
+                    status = r.optString("status", ReceiptStatus.CONFIRMED), checksum = r.optString("checksum"), createdAt = r.optLong("createdAt"))
             }
         )
     }
@@ -125,6 +141,16 @@ object Backup {
         c.budgets.filter { (buds[it.id]?.updatedAt ?: -1) < it.updatedAt }.forEach { dao.upsertBudget(it); n++ }
         val recs = dao.recurringOnce().associateBy { it.id }
         c.recurring.filter { (recs[it.id]?.updatedAt ?: -1) < it.updatedAt }.forEach { dao.upsertRecurring(it); n++ }
+        // чеки: фото на этом телефоне может не быть — путь к файлу оставляем свой, фото подтянется с Диска при открытии.
+        // Незавершённое распознавание из копии не восстанавливаем как «в работе» — только как ошибку, чтобы не потерять.
+        val have = dao.allReceiptIds().toHashSet()
+        val dir = java.io.File(com.kurmashev.moneta.MonetaApp.instance.filesDir, "receipts")
+        c.receipts.filter { it.id !in have }.forEach { r ->
+            val st = if (r.status in ReceiptStatus.ACTIVE) ReceiptStatus.FAILED else r.status
+            dao.upsertReceipt(r.copy(imagePath = java.io.File(dir, "${r.id}.jpg").absolutePath, status = st,
+                error = if (st != r.status) "Восстановлен из копии до распознавания — повторите" else r.error))
+            n++
+        }
         return n
     }
 }

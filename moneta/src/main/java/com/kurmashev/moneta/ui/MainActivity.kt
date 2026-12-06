@@ -270,7 +270,12 @@ fun AppRoot() {
             composable("receipt/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
                 ReceiptScreen(it.arguments?.getString("id") ?: "") { nav.popBackStack() }
             }
-            composable("accounts") { AccountsScreen(onTransfer = { nav.navigate("transfer/new") }) }
+            composable("accounts") { AccountsScreen(onTransfer = { nav.navigate("transfer/new") }, onOpen = { id -> nav.navigate("account/$id") }) }
+            composable("account/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
+                AccountScreen(it.arguments?.getString("id") ?: "", onBack = { nav.popBackStack() },
+                    onEdit = { id -> nav.navigate("edit/$id") }, onTransfer = { id -> nav.navigate("transfer/$id") },
+                    onAdd = { acc -> nav.navigate("add/EXPENSE?acc=$acc") })
+            }
             composable("more") {
                 MoreScreen(onImport = { nav.navigate("import") }, onGoogle = { nav.navigate("google") }, onPush = { nav.navigate("push") },
                     onCategories = { nav.navigate("categories/EXPENSE") }, onTrip = { nav.navigate("trip") },

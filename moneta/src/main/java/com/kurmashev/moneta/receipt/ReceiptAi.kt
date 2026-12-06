@@ -17,7 +17,9 @@ data class ReceiptItem(
     val qty: Double,
     val price: Double,
     val sum: Double,
-    val category: String
+    val category: String,
+    /** Какая операция учитывает эту позицию (после сохранения чека) — связь «товар → платёж» */
+    val opId: String? = null
 )
 
 data class ReceiptData(
@@ -234,13 +236,14 @@ object ReceiptAi {
 
     fun itemsToJson(items: List<ReceiptItem>): String = JSONArray(items.map {
         JSONObject().put("name", it.name).put("qty", it.qty).put("price", it.price).put("sum", it.sum).put("category", it.category)
+            .apply { if (it.opId != null) put("opId", it.opId) }
     }).toString()
 
     fun itemsFromJson(json: String): List<ReceiptItem> = try {
         val a = JSONArray(json.ifBlank { "[]" })
         (0 until a.length()).map { a.getJSONObject(it) }.map {
             ReceiptItem(it.optString("name"), it.optDouble("qty", 1.0), it.optDouble("price", 0.0), it.optDouble("sum", 0.0),
-                it.optString("category", "Другое"))
+                it.optString("category", "Другое"), if (it.has("opId")) it.optString("opId") else null)
         }
     } catch (_: Exception) { emptyList() }
 }

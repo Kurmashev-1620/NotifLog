@@ -6,6 +6,7 @@ plugins {
 
 android {
     namespace = "com.kurmashev.moneta"
+    testOptions { unitTests { isIncludeAndroidResources = true; isReturnDefaultValues = true } }
     compileSdk = 34
 
     defaultConfig {
@@ -14,7 +15,7 @@ android {
         targetSdk = 34
         // Номер сборки GitHub Actions — каждая новая сборка «новее» предыдущей, обновление ставится поверх
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 9
-        versionName = "1.4"
+        versionName = "1.4.1"
     }
 
     signingConfigs {
@@ -69,4 +70,9 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")
+    // Приёмочные тесты на «виртуальном Android» (Robolectric): миграция базы, чеки, уведомления
+    testImplementation("org.robolectric:robolectric:4.12.2")
+    testImplementation("androidx.test:core:1.5.0")
+    testImplementation("androidx.work:work-testing:2.9.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
 }

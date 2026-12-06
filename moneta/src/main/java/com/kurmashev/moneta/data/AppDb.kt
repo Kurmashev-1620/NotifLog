@@ -76,6 +76,10 @@ interface MonetaDao {
     @Query("SELECT * FROM accounts WHERE deleted = 0")
     suspend fun accountsOnce(): List<AccountEntity>
 
+    /** Все счета, включая закрытые (удалённые) — для связей в истории */
+    @Query("SELECT * FROM accounts")
+    suspend fun allAccountsOnce(): List<AccountEntity>
+
     @Query("SELECT * FROM categories WHERE deleted = 0")
     suspend fun categoriesOnce(): List<CategoryEntity>
 

@@ -17,26 +17,26 @@ object ReceiptPlan {
         companion object { fun of(s: String?) = values().firstOrNull { it.name == s } ?: ITEMS }
     }
 
-    /** Строка будущей записи: категория (название), сумма в валюте чека, комментарий */
-    data class Line(val category: String, val amount: Double, val comment: String)
+    /** Строка будущей записи: категория (название), сумма в валюте чека, комментарий, какие позиции чека в неё входят */
+    data class Line(val category: String, val amount: Double, val comment: String, val items: List<Int> = emptyList())
 
     fun build(items: List<ReceiptItem>, total: Double, mode: Mode, store: String): List<Line> {
         if (total <= 0) return emptyList()
-        val real = items.filter { it.sum > 0 }
-        if (real.isEmpty()) return listOf(Line(items.firstOrNull()?.category ?: "Другое", round2(total), store))
+        val real = items.withIndex().filter { it.value.sum > 0 }
+        if (real.isEmpty()) return listOf(Line(items.firstOrNull()?.category ?: "Другое", round2(total), store, items.indices.toList()))
         return when (mode) {
             Mode.ONE -> {
-                val main = real.groupBy { it.category }.maxByOrNull { e -> e.value.sumOf { it.sum } }!!.key
-                listOf(Line(main, round2(total), store))
+                val main = real.groupBy { it.value.category }.maxByOrNull { e -> e.value.sumOf { it.value.sum } }!!.key
+                listOf(Line(main, round2(total), store, real.map { it.index }))
             }
             Mode.CATEGORIES -> {
-                val groups = real.groupBy { it.category }.entries.sortedByDescending { e -> e.value.sumOf { it.sum } }
-                val amounts = allocate(groups.map { e -> e.value.sumOf { it.sum } }, total)
-                groups.mapIndexed { i, e -> Line(e.key, amounts[i], names(e.value)) }
+                val groups = real.groupBy { it.value.category }.entries.sortedByDescending { e -> e.value.sumOf { it.value.sum } }
+                val amounts = allocate(groups.map { e -> e.value.sumOf { it.value.sum } }, total)
+                groups.mapIndexed { i, e -> Line(e.key, amounts[i], names(e.value.map { it.value }), e.value.map { it.index }) }
             }
             Mode.ITEMS -> {
-                val amounts = allocate(real.map { it.sum }, total)
-                real.mapIndexed { i, it -> Line(it.category, amounts[i], itemComment(it)) }
+                val amounts = allocate(real.map { it.value.sum }, total)
+                real.mapIndexed { i, it -> Line(it.value.category, amounts[i], itemComment(it.value), listOf(it.index)) }
             }
         }
     }

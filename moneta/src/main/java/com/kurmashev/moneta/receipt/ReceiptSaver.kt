@@ -68,20 +68,26 @@ object ReceiptSaver {
             }
 
             val now = System.currentTimeMillis()
+            // позиция чека → операция, которая её учитывает (сохраняется в позициях чека)
+            val opOf = HashMap<Int, String>()
+            fun linked() = d.items.mapIndexed { k, it -> it.copy(opId = opOf[k]) }
             if (link != null) {
                 // ---- Привязка к уже записанной трате: те же деньги, разложенные по строкам чека ----
                 val amounts = ReceiptPlan.allocate(lines.map { it.amount }, link.amount)
                 lines.forEachIndexed { i, l ->
                     val cat = categoryFor(l.category)
+                    // доли той же оплаты получают ID «<id траты>-<n>» — при удалении чека их можно собрать обратно в одну трату
+                    val opId = if (i == 0) link.id else "${link.id}-$i"
+                    l.items.forEach { k -> opOf[k] = opId }
                     if (i == 0) dao.upsertOperation(link.copy(categoryId = cat.id, amount = amounts[0], amountBase = r2(amounts[0] * link.rate),
                         receiptId = r.id, comment = l.comment.ifBlank { link.comment }, updatedAt = now))
-                    else dao.upsertOperation(OperationEntity(
+                    else dao.upsertOperation(OperationEntity(id = opId,
                         type = OpType.EXPENSE, amount = amounts[i], currency = link.currency, amountBase = r2(amounts[i] * link.rate), rate = link.rate,
                         accountId = link.accountId, categoryId = cat.id, date = link.date, comment = l.comment,
                         source = Source.PUSH, receiptId = r.id, tripId = link.tripId))
                 }
                 dao.upsertReceipt(r.copy(status = ReceiptStatus.CONFIRMED, store = d.store.trim(), total = d.total, currency = cur,
-                    date = link.date, accountId = link.accountId, itemsJson = ReceiptAi.itemsToJson(d.items), updatedAt = now))
+                    date = link.date, accountId = link.accountId, itemsJson = ReceiptAi.itemsToJson(linked()), updatedAt = now))
                 return@withTransaction Outcome.Saved(lines.size, true)
             }
 
@@ -90,14 +96,16 @@ object ReceiptSaver {
             val amounts = ReceiptPlan.allocate(lines.map { it.amount }, inAccTotal)
             lines.forEachIndexed { i, l ->
                 val cat = categoryFor(l.category)
-                dao.upsertOperation(OperationEntity(
+                val opId = newId()
+                l.items.forEach { k -> opOf[k] = opId }
+                dao.upsertOperation(OperationEntity(id = opId,
                     type = OpType.EXPENSE, amount = amounts[i], currency = d.account.currency, amountBase = r2(amounts[i] * accToBase),
                     rate = accToBase, accountId = d.account.id, categoryId = cat.id, date = d.date,
                     comment = if (cur == d.account.currency) l.comment else "${l.comment} (${moneyRaw(l.amount, cur)})",
                     source = Source.RECEIPT, receiptId = r.id, tripId = trip))
             }
             dao.upsertReceipt(r.copy(status = ReceiptStatus.CONFIRMED, store = d.store.trim(), total = d.total, currency = cur,
-                date = d.date, accountId = d.account.id, itemsJson = ReceiptAi.itemsToJson(d.items), updatedAt = now))
+                date = d.date, accountId = d.account.id, itemsJson = ReceiptAi.itemsToJson(linked()), updatedAt = now))
             app.prefs.lastAccountId = d.account.id
             Outcome.Saved(lines.size, false)
         }
@@ -120,7 +128,7 @@ object ReceiptSaver {
             val ops = dao.opsOfReceipt(id)
             if (ops.any { it.source == Source.PUSH }) {
                 // покупка подтверждена банком — реальное списание остаётся одной операцией на всю сумму, без чека
-                val keep = ops.minByOrNull { it.date }!!
+                val keep = ops.firstOrNull { o -> ops.any { it.id.startsWith(o.id + "-") } } ?: ops.minByOrNull { it.date }!!
                 val sum = r2(ops.sumOf { it.amount })
                 dao.upsertOperation(keep.copy(amount = sum, amountBase = r2(sum * keep.rate), receiptId = null, updatedAt = now))
                 ops.filter { it.id != keep.id }.forEach { dao.upsertOperation(it.copy(deleted = true, updatedAt = now)) }

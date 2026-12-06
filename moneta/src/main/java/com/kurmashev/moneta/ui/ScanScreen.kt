@@ -333,7 +333,20 @@ fun ReceiptScreen(id: String, onBack: () -> Unit) {
 
 @Composable
 private fun Photo(r: ReceiptEntity) {
-    val bmp = remember(r.imagePath) {
+    val ctx = LocalContext.current
+    var ver by remember { mutableStateOf(0) }
+    var note by remember { mutableStateOf("") }
+    // после восстановления на новом телефоне файла нет — подтягиваем фото с Google Диска
+    LaunchedEffect(r.id) {
+        if (!File(r.imagePath).exists() && r.driveFileId != null) {
+            note = "Загружаю фото с Google Диска…"
+            note = try { if (com.kurmashev.moneta.google.GoogleSync.fetchReceiptPhoto(ctx.applicationContext, r)) "" else "Фото нет" }
+                   catch (e: Exception) { "Не удалось загрузить фото: ${e.message}" }
+            ver++
+        }
+    }
+    if (note.isNotEmpty()) Text(note, color = C.Dim, fontSize = 12.sp)
+    val bmp = remember(r.imagePath, ver) {
         try { BitmapFactory.decodeFile(r.imagePath)?.asImageBitmap() } catch (_: Exception) { null }
     }
     if (bmp != null) Image(bmp, "Фото чека", Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Fit)

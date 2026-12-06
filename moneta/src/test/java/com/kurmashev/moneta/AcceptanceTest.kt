@@ -1,0 +1,207 @@
+package com.kurmashev.moneta
+
+import android.content.Context
+import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
+import com.kurmashev.moneta.data.*
+import com.kurmashev.moneta.push.PushProcessor
+import com.kurmashev.moneta.receipt.ReceiptAi
+import com.kurmashev.moneta.receipt.ReceiptItem
+import com.kurmashev.moneta.receipt.ReceiptPlan
+import com.kurmashev.moneta.receipt.ReceiptSaver
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Приёмочные проверки на настоящей базе Room в эмулированном Android (Robolectric):
+ * миграция v7 → v8 на данных, подтверждение чека (идемпотентность, одно списание, привязка к уведомлению, удаление),
+ * обработка уведомлений через PushProcessor с базой (счёт из заголовка, перевод из двух уведомлений, чек → уведомление).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class AcceptanceTest {
+
+    private lateinit var ctx: Context
+    private val dao get() = MonetaApp.dao
+
+    @Before fun setUp() {
+        ctx = ApplicationProvider.getApplicationContext()
+        WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
+        MonetaApp.instance.prefs.baseCurrency = "KZT"
+    }
+
+    // ---------------- Миграция v7 → v8 ----------------
+
+    /** Схема v7 получается из нынешней (v8) удалением столбцов, добавленных миграцией 7→8 */
+    private fun v7Schema(): List<String> {
+        val tmp = Room.databaseBuilder(ctx, AppDb::class.java, "schema-v8.db").allowMainThreadQueries().build()
+        val sql = ArrayList<String>()
+        tmp.openHelper.writableDatabase.query("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT IN ('room_master_table','android_metadata','sqlite_sequence')").use { c ->
+            while (c.moveToNext()) sql += c.getString(0)
+        }
+        tmp.close()
+        val added = listOf("aliases", "accountId`, `toAccountId", "reason", "status", "attempts", "error", "resultJson", "model", "createdAt", "checksum")
+        return sql.map { s ->
+            var t = s
+            if (t.contains("TABLE `accounts`")) t = t.replace(Regex(",\\s*`aliases` TEXT NOT NULL"), "")
+            if (t.contains("TABLE `push_inbox`"))
+                t = t.replace(Regex(",\\s*`accountId` TEXT"), "").replace(Regex(",\\s*`toAccountId` TEXT"), "").replace(Regex(",\\s*`reason` TEXT NOT NULL"), "")
+            if (t.contains("TABLE `receipts`"))
+                listOf("status" to "TEXT", "attempts" to "INTEGER", "error" to "TEXT", "resultJson" to "TEXT", "model" to "TEXT",
+                    "createdAt" to "INTEGER", "checksum" to "TEXT").forEach { (c, ty) -> t = t.replace(Regex(",\\s*`$c` $ty NOT NULL"), "") }
+            t
+        }.also { list -> assertTrue("v7 без новых столбцов", list.none { s -> s.contains("`checksum`") || s.contains("`aliases`") }); added.size }
+    }
+
+    @Test fun migration7to8_keepsData() = runBlocking {
+        val schema = v7Schema()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(ctx).name("mig.db").callback(object : SupportSQLiteOpenHelper.Callback(7) {
+                override fun onCreate(db: SupportSQLiteDatabase) { schema.forEach { db.execSQL(it) } }
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+            }).build())
+        val w = helper.writableDatabase
+        w.execSQL("INSERT INTO accounts (id,name,currency,initialBalance,icon,color,hidden,sort,updatedAt,deleted) VALUES ('a1','Kaspi Gold','KZT',100.0,'card',0,0,0,1,0)")
+        w.execSQL("INSERT INTO receipts (id,date,store,total,currency,accountId,imagePath,itemsJson,driveFileId,updatedAt,deleted) VALUES ('r1',1,'KC BAZAR',650.0,'BDT','a1','/x.jpg','[]',NULL,1,0)")
+        w.execSQL("INSERT INTO push_inbox (id,time,sourceKey,app,title,text,amount,currency,type,merchant,score,status) VALUES ('p1',1,'k','Kaspi','t','x',5.0,'KZT',NULL,'',3,0)")
+        helper.close()
+
+        // Room откроет базу v7, выполнит все миграции и сверит схему с сущностями — при расхождении будет исключение
+        val db = Room.databaseBuilder(ctx, AppDb::class.java, "mig.db")
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+            .allowMainThreadQueries().build()
+        val d = db.dao()
+        val a = d.accountsOnce().single()
+        assertEquals("Kaspi Gold", a.name); assertEquals(100.0, a.initialBalance, 0.0); assertEquals("", a.aliases)
+        val r = d.receipt("r1")!!
+        assertEquals(ReceiptStatus.CONFIRMED, r.status); assertEquals(650.0, r.total, 0.0); assertEquals(0, r.attempts)
+        assertEquals("", d.pendingPush(0, 10).single().reason)
+        db.close()
+    }
+
+    // ---------------- Чек ----------------
+
+    private fun items() = listOf(
+        ReceiptItem("Молоко", 2.0, 120.0, 240.0, "Продукты"), ReceiptItem("Яйца", 1.0, 150.0, 150.0, "Продукты"),
+        ReceiptItem("Рис", 2.0, 80.0, 160.0, "Продукты"), ReceiptItem("Шампунь", 1.0, 450.0, 450.0, "Гигиена"),
+        ReceiptItem("Моющее средство", 1.0, 250.0, 250.0, "Химия"))
+
+    private suspend fun setupCats(): AccountEntity {
+        listOf("Продукты" to "cart", "Гигиена" to "health", "Химия" to "home", "Другое" to "other").forEach { (n, i) ->
+            dao.upsertCategory(CategoryEntity(name = n, type = OpType.EXPENSE, icon = i, color = 0))
+        }
+        val acc = AccountEntity(name = "Kaspi Gold", currency = "KZT")
+        dao.upsertAccount(acc)
+        return acc
+    }
+
+    private suspend fun newReceipt(): String {
+        val id = newId()
+        dao.upsertReceipt(ReceiptEntity(id = id, date = System.currentTimeMillis(), store = "KC BAZAR", total = 1250.0, currency = "KZT",
+            accountId = "", imagePath = "", itemsJson = ReceiptAi.itemsToJson(items()), status = ReceiptStatus.READY))
+        return id
+    }
+
+    @Test fun receipt_fiveItems_onePayment_idempotent() = runBlocking {
+        val acc = setupCats()
+        val rid = newReceipt()
+        val draft = ReceiptSaver.Draft(rid, "KC BAZAR", System.currentTimeMillis(), "KZT", 1250.0, items(), ReceiptPlan.Mode.ITEMS, true, acc, null)
+        val out = ReceiptSaver.confirm(draft)
+        assertTrue("$out", out is ReceiptSaver.Outcome.Saved)
+        // повторное подтверждение (двойное нажатие) — ничего не добавляет
+        assertTrue(ReceiptSaver.confirm(draft) is ReceiptSaver.Outcome.AlreadySaved)
+        val ops = dao.opsOfReceipt(rid)
+        assertEquals(5, ops.size)
+        assertEquals(1250.0, ops.sumOf { it.amount }, 0.001)
+        assertEquals(1250.0, balances(listOf(acc), dao.operationsOnce(), emptyList())[acc.id]!! * -1, 0.001)
+        // магазин — подкатегория в каждой из трёх категорий, без дублей
+        val cats = dao.categoriesOnce()
+        val subs = cats.filter { it.parentId != null && it.name == "KC BAZAR" }
+        assertEquals(3, subs.size)
+        assertTrue(ops.all { o -> subs.any { it.id == o.categoryId } })
+        // позиции знают свои операции
+        val saved = ReceiptAi.itemsFromJson(dao.receipt(rid)!!.itemsJson)
+        assertTrue(saved.all { it.opId != null && ops.any { o -> o.id == it.opId } })
+        // второй чек того же магазина не создаёт новых подкатегорий (в т.ч. «KC BAZAR Ltd.»)
+        val rid2 = newReceipt()
+        ReceiptSaver.confirm(draft.copy(receiptId = rid2, store = "KC BAZAR Ltd."))
+        assertEquals(3, dao.categoriesOnce().count { it.parentId != null })
+    }
+
+    @Test fun receipt_linkedToPush_noDoubleCharge_andDeleteRestores() = runBlocking {
+        val acc = setupCats()
+        val push = OperationEntity(type = OpType.EXPENSE, amount = 1250.0, currency = "KZT", amountBase = 1250.0, accountId = acc.id,
+            categoryId = dao.categoriesOnce().first { it.name == "Другое" }.id, date = System.currentTimeMillis(), comment = "KC BAZAR", source = Source.PUSH)
+        dao.upsertOperation(push)
+        val rid = newReceipt()
+        val out = ReceiptSaver.confirm(ReceiptSaver.Draft(rid, "KC BAZAR", push.date, "KZT", 1250.0, items(), ReceiptPlan.Mode.CATEGORIES, false, acc, push.id))
+        assertTrue(out is ReceiptSaver.Outcome.Saved && out.linked)
+        val all = dao.operationsOnce()
+        assertEquals("одно списание", 1250.0, all.sumOf { it.amount }, 0.001)
+        assertEquals(3, all.size)
+        assertNotNull(all.firstOrNull { it.id == push.id && it.receiptId == rid })
+        // удалить чек — трата из уведомления снова одна, на всю сумму
+        ReceiptSaver.delete(rid)
+        val after = dao.operationsOnce()
+        assertEquals(1, after.size); assertEquals(push.id, after[0].id); assertEquals(1250.0, after[0].amount, 0.001)
+    }
+
+    // ---------------- Уведомления с базой ----------------
+
+    @Test fun push_kaspiTitle_goesToAccount_notComment() = runBlocking {
+        val acc = setupCats()
+        val nb = " "
+        val ok = PushProcessor.handle(dao, "KZT", "kz.kaspi.mobile", "Kaspi.kz", "Kaspi Gold", "Покупка: 12${nb}450 ₸ SUPERMARKET. Доступно: 487${nb}400 ₸",
+            System.currentTimeMillis())
+        assertTrue(ok)
+        val op = dao.operationsOnce().single()
+        assertEquals(acc.id, op.accountId); assertEquals(12450.0, op.amount, 0.0); assertEquals("SUPERMARKET", op.comment)
+    }
+
+    @Test fun push_twoSidesOfTransfer_becomeOneTransfer() = runBlocking {
+        val kaspi = setupCats()
+        val dep = AccountEntity(name = "Депозит Отбасы", currency = "KZT"); dao.upsertAccount(dep)
+        val t = System.currentTimeMillis()
+        PushProcessor.handle(dao, "KZT", "kz.kaspi.mobile", "Kaspi.kz", "Kaspi Gold", "Перевод 70 000 ₸ клиенту", t)
+        PushProcessor.handle(dao, "KZT", "kz.otbasy", "Отбасы", "Депозит Отбасы", "Поступил перевод 70 000 ₸", t + 60_000)
+        val tr = dao.transfersOnce()
+        assertEquals(1, tr.size)
+        assertEquals(kaspi.id, tr[0].fromAccountId); assertEquals(dep.id, tr[0].toAccountId)
+        assertEquals(0, dao.operationsOnce().size)
+    }
+
+    @Test fun push_afterSavedReceipt_isNotDoubleCharged() = runBlocking {
+        val acc = setupCats()
+        val rid = newReceipt()
+        ReceiptSaver.confirm(ReceiptSaver.Draft(rid, "KC BAZAR", System.currentTimeMillis(), "KZT", 1250.0, items(), ReceiptPlan.Mode.ITEMS, false, acc, null))
+        PushProcessor.handle(dao, "KZT", "kz.kaspi.mobile", "Kaspi.kz", "Kaspi Gold", "Покупка 1 250 ₸ KC BAZAR", System.currentTimeMillis() + 120_000)
+        val ops = dao.operationsOnce()
+        assertEquals(5, ops.size)
+        assertEquals(1250.0, ops.sumOf { it.amount }, 0.001)
+        assertTrue(ops.all { it.source == Source.PUSH })
+    }
+
+    // ---------------- Целостность ----------------
+
+    @Test fun integrity_reportsClosedAccountHistory_withoutChanging() = runBlocking {
+        val acc = setupCats()
+        val closed = AccountEntity(name = "KASPI DEPOSIT", currency = "KZT", deleted = true); dao.upsertAccount(closed)
+        dao.upsertTransfer(TransferEntity(fromAccountId = closed.id, toAccountId = acc.id, fromAmount = 100.0, toAmount = 100.0, date = 1))
+        dao.upsertTransfer(TransferEntity(fromAccountId = "missing", toAccountId = acc.id, fromAmount = 5.0, toAmount = 5.0, date = 2))
+        val r = Integrity.check(dao.allAccountsOnce(), dao.operationsOnce(), dao.transfersOnce(), dao.categoriesOnce(), dao.receiptsOnce(), "KZT")
+        assertEquals(1, r.first { it.code == "TR_CLOSED_ACC" }.count)
+        assertEquals(1, r.first { it.code == "TR_NO_ACC" }.count)
+        assertEquals(2, dao.transfersOnce().size) // ничего не исправлено автоматически
+    }
+}

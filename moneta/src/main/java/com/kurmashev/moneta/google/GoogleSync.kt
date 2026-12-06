@@ -76,7 +76,8 @@ object GoogleSync {
                 pulled > 0 -> "Готово. Из таблицы принято изменений: $pulled"
                 uploaded > 0 -> "Синхронизировано. Фото чеков на Диске: +$uploaded"
                 else -> "Синхронизировано"
-            } + (styleError?.let { " (оформление таблицы не применилось: $it)" } ?: ""))
+            } + (styleError?.let { " (оформление таблицы не применилось: $it)" } ?: "") +
+                (if (lastUnresolved > 0) ". Переводов без счёта в таблице: $lastUnresolved — не восстановлены, проверьте" else ""))
         } catch (e: GoogleApiException) {
             when {
                 e.code == 401 -> { prefs.needSignIn = true; Result(false, "Нужно заново войти в Google", true) }
@@ -179,11 +180,17 @@ object GoogleSync {
 
     // ======================= Забрать изменения с компьютера =======================
 
+    /** Сколько строк переводов при последней синхронизации не удалось связать со счетами (их не выдумываем) */
+    @Volatile var lastUnresolved = 0
+
     private suspend fun pull(
         dao: MonetaDao, token: String, id: String, base: String, tz: TimeZone, hashes: MutableMap<String, String>
     ): Int {
         var changes = 0
+        var unresolvedTransfers = 0
         val accs = dao.accountsOnce().toMutableList()
+        // все счета, включая закрытые: связи в истории ищем по ID
+        val allAcc = dao.allAccountsOnce().associateBy { it.id }.toMutableMap()
         val cats = dao.categoriesOnce().toMutableList()
         // удалённое в приложении (в т.ч. «Импорт → Заменить все данные») из таблицы не возвращаем
         val goneAcc = dao.deletedAccountIds().toHashSet()
@@ -193,16 +200,19 @@ object GoogleSync {
         val goneTrips = dao.deletedTripIds().toHashSet()
 
         // Счета и категории: только добавляем отсутствующие (нужно при восстановлении на новом телефоне)
-        for (r in read(token, id, "'${SheetRows.ACCOUNTS}'!A2:I")) {
+        for (r in read(token, id, "'${SheetRows.ACCOUNTS}'!A2:J")) {
             val aid = SheetRows.str(r.getOrNull(0)); val name = SheetRows.str(r.getOrNull(1))
-            if (name.isEmpty() || aid in goneAcc || accs.any { it.id == aid || it.name.equals(name, true) }) continue
+            val closed = SheetRows.str(r.getOrNull(9)).isNotEmpty()
+            if (name.isEmpty() || aid in goneAcc || allAcc.containsKey(aid)) continue
+            // закрытый счёт восстанавливаем закрытым — чтобы история переводов не потеряла его, а баланс не изменился
+            if (!closed && accs.any { it.name.equals(name, true) }) continue
             val a = AccountEntity(
                 id = aid.ifEmpty { newId() }, name = name, currency = SheetRows.str(r.getOrNull(2)).uppercase().ifEmpty { base },
                 initialBalance = SheetRows.num(r.getOrNull(3)) ?: 0.0, hidden = SheetRows.str(r.getOrNull(6)).isNotEmpty(),
                 icon = SheetRows.str(r.getOrNull(7)).ifEmpty { Importer.guessIcon(name, true) },
-                aliases = SheetRows.str(r.getOrNull(8))
+                aliases = SheetRows.str(r.getOrNull(8)), deleted = closed
             )
-            dao.upsertAccount(a); accs.add(a); changes++
+            dao.upsertAccount(a); allAcc[a.id] = a; if (!closed) accs.add(a); changes++
         }
         val catRows = read(token, id, "'${SheetRows.CATEGORIES}'!A2:F")
         for (r in catRows) {
@@ -260,7 +270,7 @@ object GoogleSync {
         } catch (_: GoogleApiException) { /* листа ещё нет */ }
 
         // Операции
-        val rows = read(token, id, "'${SheetRows.OPS}'!A2:N")
+        val rows = read(token, id, "'${SheetRows.OPS}'!A2:P")
         val local = dao.operationsOnce().associateBy { it.id }
         val seen = HashSet<String>()
         for (r in rows) {
@@ -280,7 +290,14 @@ object GoogleSync {
             val type = SheetRows.typeFrom(SheetRows.str(r.getOrNull(2)))
             val accName = SheetRows.str(r.getOrNull(8))
             val curCell = SheetRows.str(r.getOrNull(4)).uppercase()
-            val acc = account(accName, curCell)
+            // счёт: по ID из таблицы; если в таблице сменили название счёта на другой свой счёт — по названию
+            val byId = allAcc[SheetRows.str(r.getOrNull(14))]
+            val acc = when {
+                byId != null && (accName.isEmpty() || accName.equals(byId.name, true)) -> byId
+                accName.isNotEmpty() -> account(accName, curCell)
+                byId != null -> byId
+                else -> account(accName, curCell)
+            }
             val cur = curCell.ifEmpty { acc.currency }
             val cat = category(SheetRows.str(r.getOrNull(7)), type)
             val (amountBase, rate) = baseAmount(amount, cur, base, SheetRows.num(r.getOrNull(6)), SheetRows.num(r.getOrNull(5)), existing)
@@ -293,7 +310,8 @@ object GoogleSync {
                 comment = SheetRows.str(r.getOrNull(9)), tags = SheetRows.str(r.getOrNull(10)),
                 rateManual = cur != base, updatedAt = System.currentTimeMillis(), deleted = false,
                 tripId = SheetRows.str(r.getOrNull(13)).takeIf { it.isNotEmpty() }
-                    ?.let { n -> trips.firstOrNull { it.name.equals(n, true) }?.id } ?: existing?.tripId
+                    ?.let { n -> trips.firstOrNull { it.name.equals(n, true) }?.id } ?: existing?.tripId,
+                receiptId = SheetRows.str(r.getOrNull(15)).ifEmpty { null } ?: existing?.receiptId
             )
             dao.upsertOperation(op)
             changes++
@@ -307,17 +325,26 @@ object GoogleSync {
 
         // Переводы: добавляем отсутствующие (восстановление)
         val trs = dao.transfersOnce().associateBy { it.id }
-        for (r in read(token, id, "'${SheetRows.TRANSFERS}'!A2:I")) {
+        for (r in read(token, id, "'${SheetRows.TRANSFERS}'!A2:K")) {
             val tid = SheetRows.str(r.getOrNull(0))
             if (tid.isEmpty() || tid in goneTr || trs.containsKey(tid)) continue
             val date = SheetRows.num(r.getOrNull(1))?.let { SheetRows.serialToMs(it, tz) } ?: continue
             val fa = SheetRows.num(r.getOrNull(4)) ?: continue
-            val from = account(SheetRows.str(r.getOrNull(2)), SheetRows.str(r.getOrNull(5)).uppercase())
-            val to = account(SheetRows.str(r.getOrNull(3)), SheetRows.str(r.getOrNull(7)).uppercase())
+            // Сначала по ID (в т.ч. закрытые счета), потом по названию. Пустое название и неизвестный ID —
+            // не выдумываем счёт «Без счёта», а пропускаем строку (раньше так создавался фиктивный счёт)
+            suspend fun side(nameCol: Int, curCol: Int, idCol: Int): AccountEntity? {
+                allAcc[SheetRows.str(r.getOrNull(idCol))]?.let { return it }
+                val n = SheetRows.str(r.getOrNull(nameCol))
+                return if (n.isEmpty()) null else account(n, SheetRows.str(r.getOrNull(curCol)).uppercase())
+            }
+            val from = side(2, 5, 9); val to = side(3, 7, 10)
+            if (from == null || to == null) { unresolvedTransfers++; continue }
             dao.upsertTransfer(TransferEntity(tid, from.id, to.id, fa, SheetRows.num(r.getOrNull(6)) ?: fa, date,
                 SheetRows.str(r.getOrNull(8))))
             changes++
         }
+        if (unresolvedTransfers > 0) android.util.Log.w("ZENI", "Переводы без счёта в таблице, не восстановлены: $unresolvedTransfers")
+        lastUnresolved = unresolvedTransfers
         return changes
     }
 
@@ -361,13 +388,19 @@ object GoogleSync {
 
         val trips = dao.tripsOnce()
         val tripMap = trips.associateBy { it.id }
-        val opRows = ops.map { SheetRows.opRow(it, catMap, accMap, tz, tripMap) }
+        // имена закрытых счетов тоже нужны: иначе в истории пустые ячейки «Со счёта / На счёт»
+        val closedAcc = dao.allAccountsOnce().filter { it.deleted }
+        val allAccMap = accMap + closedAcc.associateBy { it.id }
+        val opRows = ops.map { SheetRows.opRow(it, catMap, allAccMap, tz, tripMap) }
         hashes.clear()
         ops.forEachIndexed { i, o -> hashes[o.id] = SheetRows.hash(opRows[i], OPS_W) }
 
         val accRows = accs.map { a ->
             SheetRows.accountRow(a, bal[a.id] ?: 0.0, Rates.convertLatest(rates, bal[a.id] ?: 0.0, a.currency, base))
         }
+        // закрытые счета — в конце списка с пометкой «Закрыт» (остаток по ним уже переведён или списан)
+        val closedBal = balances(closedAcc, ops, trs)
+        val closedRows = closedAcc.map { a -> SheetRows.accountRow(a, closedBal[a.id] ?: 0.0, null) }
         // в таблицу — только сохранённые чеки; распознаваемые и отклонённые остаются на телефоне
         val receipts = dao.receiptsOnce().filter { it.status == ReceiptStatus.CONFIRMED }
         val tripSheet = TripTables.build(trips, ops, cats, rates, base, tz)
@@ -380,8 +413,10 @@ object GoogleSync {
 
         Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(listOf(
             "'${SheetRows.RECEIPTS}'!A1:I", "'${SheetRows.TRIPS}'!A1:J2000",
-            "'${SheetRows.OPS}'!A1:N", "'${SheetRows.TRANSFERS}'!A1:I", "'${SheetRows.ACCOUNTS}'!A1:I",
+            "'${SheetRows.OPS}'!A1:P", "'${SheetRows.TRANSFERS}'!A1:K", "'${SheetRows.ACCOUNTS}'!A1:J",
             "'${SheetRows.CATEGORIES}'!A1:J"
+        ) + listOfNotNull(
+            sheets[ReceiptTables.ITEMS_ID]?.let { "'${it.title}'!A1:N" }, sheets[ReceiptTables.MERCHANTS_ID]?.let { "'${it.title}'!A1:J" }
         ) + boards.map { "'${title(it)}'!A1:Z3000" })))
 
         val data = JSONArray()
@@ -389,13 +424,22 @@ object GoogleSync {
             data.put(JSONObject().put("range", range).put("values", JSONArray(rows.map { JSONArray(it) })))
         }
         put("'${SheetRows.OPS}'!A1", listOf(SheetRows.opsHeader(base)) + opRows)
-        put("'${SheetRows.TRANSFERS}'!A1", listOf(SheetRows.TRANSFERS_HEADER) + trs.map { SheetRows.transferRow(it, accMap, tz) })
-        put("'${SheetRows.ACCOUNTS}'!A1", listOf(SheetRows.ACCOUNTS_HEADER) + accRows)
+        put("'${SheetRows.TRANSFERS}'!A1", listOf(SheetRows.TRANSFERS_HEADER) + trs.map { SheetRows.transferRow(it, allAccMap, tz) })
+        put("'${SheetRows.ACCOUNTS}'!A1", listOf(SheetRows.ACCOUNTS_HEADER) + accRows + closedRows)
         put("'${SheetRows.CATEGORIES}'!A1", listOf(SheetRows.categoriesHeader(base)) + cats.map { c ->
             SheetRows.categoryRow(c, c.parentId?.let { p -> cats.firstOrNull { it.id == p }?.name } ?: "", stats[c.id], tz) })
         put("'${SheetRows.RECEIPTS}'!A1", listOf(SheetRows.RECEIPTS_HEADER) + receipts.map { SheetRows.receiptRow(it, accMap, tz) })
         put("'${SheetRows.TRIPS}'!A1", tripSheet.rows)
         boards.forEach { b -> put("'${title(b)}'!A1", b.values()) }
+        // позиции чеков и продавцы — отдельными листами, связи по ID
+        val opById = ops.associateBy { it.id }
+        sheets[ReceiptTables.ITEMS_ID]?.let { sh ->
+            put("'${sh.title}'!A1", listOf(ReceiptTables.ITEMS_HEADER) + ReceiptTables.items(receipts, opById, catMap, allAccMap, tz))
+        }
+        sheets[ReceiptTables.MERCHANTS_ID]?.let { sh ->
+            put("'${sh.title}'!A1", listOf(ReceiptTables.MERCHANTS_HEADER) +
+                ReceiptTables.merchants(receipts, ops.filter { it.receiptId != null }.groupBy { it.receiptId!! }, catMap, base, tz))
+        }
 
         Http.json("POST", "$SHEETS/$id/values:batchUpdate", token,
             JSONObject().put("valueInputOption", "RAW").put("data", data))
@@ -492,12 +536,24 @@ object GoogleSync {
             .filter { it.name.startsWith("moneta-backup-") }
     }
 
+    /** Фото чека после восстановления на новом телефоне: берём с Google Диска по driveFileId */
+    suspend fun fetchReceiptPhoto(ctx: Context, r: ReceiptEntity): Boolean {
+        val fid = r.driveFileId ?: return false
+        val token = GoogleAuth.silentToken(ctx) ?: return false
+        val b = Http.bytes("$DRIVE/files/$fid?alt=media", token)
+        val f = File(r.imagePath.ifEmpty { File(File(ctx.filesDir, "receipts").apply { mkdirs() }, "${r.id}.jpg").absolutePath })
+        f.parentFile?.mkdirs(); f.writeBytes(b)
+        if (r.imagePath.isEmpty()) MonetaApp.dao.upsertReceipt(r.copy(imagePath = f.absolutePath))
+        return true
+    }
+
     suspend fun downloadBackup(token: String, fileId: String): String =
         Http.request("GET", "$DRIVE/files/$fileId?alt=media", token, null, null)
 
     private suspend fun backup(dao: MonetaDao, token: String, base: String) {
-        val json = Backup.toJson(base, dao.accountsOnce(), dao.categoriesOnce(), dao.operationsOnce(), dao.transfersOnce(),
-            dao.tripsOnce(), dao.budgetsOnce(), dao.recurringOnce())
+        // счета — вместе с закрытыми: на них ссылается история переводов
+        val json = Backup.toJson(base, dao.allAccountsOnce(), dao.categoriesOnce(), dao.operationsOnce(), dao.transfersOnce(),
+            dao.tripsOnce(), dao.budgetsOnce(), dao.recurringOnce(), dao.receiptsOnce())
         val name = "moneta-backup-${Rates.day(System.currentTimeMillis())}.json"
         val files = listBackups(token)
         val same = files.firstOrNull { it.name == name }

@@ -20,7 +20,7 @@ import org.json.JSONObject
  *   Путешествия · Чеки · Бюджеты · Регулярные — подробности
  */
 object SheetFormat {
-    const val LAYOUT = 2            // версия раскладки: при изменении старые таблицы перестраиваются
+    const val LAYOUT = 3            // версия раскладки: при изменении старые таблицы перестраиваются
     const val TITLE = "ZENI — мои финансы"
     private const val FONT = "Roboto"
     private const val WHITE = 0xFFFFFFL
@@ -31,12 +31,14 @@ object SheetFormat {
     val SHEETS = listOf(
         SheetDef(Boards.DASH_ID, SheetRows.DASH, true, 26),
         SheetDef(Boards.OVERVIEW_ID, Boards.OVERVIEW, true, 26),
-        SheetDef(1, SheetRows.OPS, false, 14),
-        SheetDef(2, SheetRows.TRANSFERS, false, 9),
-        SheetDef(3, SheetRows.ACCOUNTS, false, 9),
+        SheetDef(1, SheetRows.OPS, false, 16),
+        SheetDef(2, SheetRows.TRANSFERS, false, 11),
+        SheetDef(3, SheetRows.ACCOUNTS, false, 10),
         SheetDef(4, SheetRows.CATEGORIES, false, 10),
         SheetDef(6, SheetRows.TRIPS, false, 10),
         SheetDef(5, SheetRows.RECEIPTS, false, 9),
+        SheetDef(ReceiptTables.ITEMS_ID, ReceiptTables.ITEMS, false, 14),
+        SheetDef(ReceiptTables.MERCHANTS_ID, ReceiptTables.MERCHANTS, false, 10),
         SheetDef(Boards.BUDGETS_ID, Boards.BUDGETS, true, 26),
         SheetDef(Boards.RECURRING_ID, Boards.RECURRING, true, 26)
     )
@@ -188,7 +190,8 @@ object SheetFormat {
             r += hideCol(id, 0)
         }
         // Операции: ID Дата Тип Сумма Валюта Сумма_в_осн Курс Категория Счёт Комментарий Теги Источник Изменено Поездка
-        sheet(1, 14, listOf(1..1 to 130, 2..2 to 80, 4..4 to 70, 6..6 to 90, 7..8 to 170, 9..9 to 260, 10..10 to 150, 12..12 to 130, 13..13 to 160))
+        sheet(1, 16, listOf(1..1 to 130, 2..2 to 80, 4..4 to 70, 6..6 to 90, 7..8 to 170, 9..9 to 260, 10..10 to 150, 12..12 to 130, 13..13 to 160, 14..15 to 120))
+        r += styleText(columns(1, 14, 16), color = MUTED)
         r += numFmt(columns(1, 1, 2), "DATE_TIME", DATE_TIME)
         r += numFmt(columns(1, 12, 13), "DATE_TIME", DATE_TIME)
         r += numFmt(columns(1, 3, 4), "NUMBER", MONEY)
@@ -204,12 +207,13 @@ object SheetFormat {
                 .put("format", JSONObject().put("textFormat", JSONObject().put("foregroundColor", rgb(GREEN))))))
         )
         // Переводы
-        sheet(2, 9, listOf(1..1 to 130, 2..3 to 170, 5..5 to 70, 7..7 to 70, 8..8 to 260))
+        sheet(2, 11, listOf(1..1 to 130, 2..3 to 170, 5..5 to 70, 7..7 to 70, 8..8 to 260, 9..10 to 120))
+        r += styleText(columns(2, 9, 11), color = MUTED)
         r += numFmt(columns(2, 1, 2), "DATE_TIME", DATE_TIME)
         r += numFmt(columns(2, 4, 5), "NUMBER", MONEY)
         r += numFmt(columns(2, 6, 7), "NUMBER", MONEY)
         // Счета
-        sheet(3, 8, listOf(1..1 to 200, 2..2 to 70, 3..5 to 140))
+        sheet(3, 10, listOf(1..1 to 200, 2..2 to 70, 3..5 to 140, 8..8 to 220, 9..9 to 80))
         r += numFmt(columns(3, 3, 6), "NUMBER", MONEY)
         r += styleText(columns(3, 7, 8), color = MUTED)
         // Категории
@@ -220,6 +224,13 @@ object SheetFormat {
         r += numFmt(columns(4, 9, 10), "DATE", "dd.mm.yyyy")
         // Чеки
         sheet(5, 9, listOf(1..1 to 130, 2..2 to 180, 4..4 to 70, 5..5 to 80, 6..6 to 150, 7..7 to 280, 8..8 to 420))
+        // Позиции чеков и продавцы — только для просмотра, связи по ID
+        sheet(ReceiptTables.ITEMS_ID, 14, listOf(0..1 to 110, 2..2 to 90, 3..3 to 160, 4..4 to 110, 5..5 to 240, 6..8 to 80, 9..9 to 60, 10..11 to 150, 12..12 to 110, 13..13 to 140))
+        r += numFmt(columns(ReceiptTables.ITEMS_ID, 2, 3), "DATE", "dd.mm.yyyy")
+        r += numFmt(columns(ReceiptTables.ITEMS_ID, 7, 9), "NUMBER", MONEY)
+        sheet(ReceiptTables.MERCHANTS_ID, 10, listOf(0..0 to 110, 1..1 to 200, 2..2 to 260, 3..3 to 260, 4..5 to 80, 6..6 to 120, 7..7 to 60, 8..9 to 100))
+        r += numFmt(columns(ReceiptTables.MERCHANTS_ID, 6, 7), "NUMBER", "#,##0.00")
+        r += numFmt(columns(ReceiptTables.MERCHANTS_ID, 8, 10), "DATE", "dd.mm.yyyy")
         r += numFmt(columns(5, 1, 2), "DATE_TIME", DATE_TIME)
         r += numFmt(columns(5, 3, 4), "NUMBER", MONEY)
         // Путешествия: оформление строк — при каждой записи (tripsFormat), здесь только ширины

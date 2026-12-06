@@ -37,10 +37,11 @@ object SheetRows {
 
     fun opsHeader(base: String) = listOf(
         "ID", "Дата", "Тип", "Сумма", "Валюта", "Сумма в $base", "Курс", "Категория", "Счёт",
-        "Комментарий", "Теги", "Источник", "Изменено", "Поездка"
+        "Комментарий", "Теги", "Источник", "Изменено", "Поездка", "ID счёта", "ID чека"
     )
-    val TRANSFERS_HEADER = listOf("ID", "Дата", "Со счёта", "На счёт", "Списано", "Валюта", "Зачислено", "Валюта", "Комментарий")
-    val ACCOUNTS_HEADER = listOf("ID", "Счёт", "Валюта", "Начальный остаток", "Баланс", "Баланс в основной", "Не в итого", "Иконка", "Названия в уведомлениях")
+    val TRANSFERS_HEADER = listOf("ID", "Дата", "Со счёта", "На счёт", "Списано", "Валюта", "Зачислено", "Валюта", "Комментарий",
+        "ID со счёта", "ID на счёт")
+    val ACCOUNTS_HEADER = listOf("ID", "Счёт", "Валюта", "Начальный остаток", "Баланс", "Баланс в основной", "Не в итого", "Иконка", "Названия в уведомлениях", "Закрыт")
     fun categoriesHeader(base: String) = listOf("ID", "Название", "Тип", "Иконка", "Цвет", "Родитель",
         "Операций", "Всего, ${symbol(base)}", "За 12 мес., ${symbol(base)}", "Последняя")
 
@@ -77,20 +78,22 @@ object SheetRows {
         listOf(
             o.id, msToSerial(o.date, tz), typeName(o.type), round2(o.amount), o.currency, round2(o.amountBase),
             round8(o.rate), cats[o.categoryId]?.name ?: "", accs[o.accountId]?.name ?: "",
-            o.comment, o.tags, sourceName(o.source), msToSerial(o.updatedAt, tz), o.tripId?.let { trips[it]?.name } ?: ""
+            o.comment, o.tags, sourceName(o.source), msToSerial(o.updatedAt, tz), o.tripId?.let { trips[it]?.name } ?: "",
+            // связи по ID, а не по названию: переименование или закрытие счёта их не рвёт (восстановление на новом телефоне)
+            o.accountId, o.receiptId ?: ""
         )
 
     fun transferRow(t: TransferEntity, accs: Map<String, AccountEntity>, tz: TimeZone): List<Any> {
         val f = accs[t.fromAccountId]; val to = accs[t.toAccountId]
         return listOf(
             t.id, msToSerial(t.date, tz), f?.name ?: "", to?.name ?: "", round2(t.fromAmount), f?.currency ?: "",
-            round2(t.toAmount), to?.currency ?: "", t.comment
+            round2(t.toAmount), to?.currency ?: "", t.comment, t.fromAccountId, t.toAccountId
         )
     }
 
     fun accountRow(a: AccountEntity, balance: Double, balanceBase: Double?): List<Any> = listOf(
         a.id, a.name, a.currency, round2(a.initialBalance), round2(balance), balanceBase?.let { round2(it) } ?: "",
-        if (a.hidden) "да" else "", a.icon, a.aliases
+        if (a.hidden) "да" else "", a.icon, a.aliases, if (a.deleted) "да" else ""
     )
 
     /** Сколько операций у категории, сумма за всё время и за 12 месяцев, дата последней (для листа «Категории») */

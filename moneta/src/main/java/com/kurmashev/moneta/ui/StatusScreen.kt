@@ -27,6 +27,7 @@ import com.kurmashev.moneta.MonetaApp
 import com.kurmashev.moneta.data.*
 import com.kurmashev.moneta.google.SyncWorker
 import com.kurmashev.moneta.update.Updater
+import kotlinx.coroutines.launch
 
 private enum class Lvl { OK, WARN, BAD }
 
@@ -94,6 +95,7 @@ fun StatusScreen(onBack: () -> Unit) {
 
                 Group("Данные")
                 Line(Lvl.OK, "Операций / счетов", "${ops.size} / ${accounts.size}")
+                IntegrityBlock()
                 Line(Lvl.OK, "Версия", "ZENI ${Updater.currentName(ctx)} · сборка ${Updater.currentCode(ctx)}")
                 Text("Красный — нужно исправить, жёлтый — желательно. Чаще всего записи пропадают, когда выключено чтение уведомлений или телефон усыпляет приложение.",
                     color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
@@ -119,4 +121,41 @@ private fun Line(l: Lvl, title: String, value: String, action: String? = null, o
         if (action != null) Text(action, color = C.Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onAction).padding(8.dp))
     }
+}
+
+/** Проверка целостности: только отчёт, ничего не исправляет (решения — за владельцем) */
+@Composable
+private fun IntegrityBlock() {
+    val base = MonetaApp.instance.prefs.baseCurrency
+    var result by remember { mutableStateOf<List<com.kurmashev.moneta.data.Integrity.Issue>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    Group("Проверка целостности")
+    if (result == null) Line(Lvl.OK, "Проверить связи и суммы", "счета, переводы, категории, чеки ↔ операции ↔ позиции",
+        if (busy) null else "Проверить") {
+        busy = true
+        scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val dao = MonetaApp.dao
+            val r = com.kurmashev.moneta.data.Integrity.check(dao.allAccountsOnce(), dao.operationsOnce(), dao.transfersOnce(),
+                dao.categoriesOnce(), dao.receiptsOnce(), base)
+            result = r; busy = false
+        }
+    }
+    result?.forEach { i ->
+        val lvl = when (i.level) {
+            com.kurmashev.moneta.data.Integrity.Level.ERROR -> Lvl.BAD
+            com.kurmashev.moneta.data.Integrity.Level.WARN -> Lvl.WARN
+            else -> Lvl.OK
+        }
+        Line(lvl, i.title, if (i.count == 0) "нет" else "${i.count}" + if (open == i.code) "" else " — подробнее",
+            if (i.count > 0) (if (open == i.code) "Скрыть" else "Показать") else null) { open = if (open == i.code) null else i.code }
+        if (open == i.code) Column(Modifier.padding(start = 22.dp)) {
+            i.examples.forEach { Text(it, color = C.Dim, fontSize = 12.sp) }
+            if (i.count > i.examples.size) Text("…и ещё ${i.count - i.examples.size}", color = C.Dim, fontSize = 12.sp)
+            if (i.hint.isNotEmpty()) Text(i.hint, color = C.Text, fontSize = 12.sp)
+        }
+    }
+    if (result != null) Text("Проверка ничего не меняет. Исторические записи исправляются только вручную, после проверки.",
+        color = C.Dim, fontSize = 12.sp)
 }
