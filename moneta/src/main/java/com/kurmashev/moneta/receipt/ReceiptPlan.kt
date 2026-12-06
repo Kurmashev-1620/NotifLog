@@ -58,12 +58,12 @@ object ReceiptPlan {
         if (weights.isEmpty()) return emptyList()
         if (sum <= 0) return weights.mapIndexed { i, _ -> if (i == 0) cents / 100.0 else 0.0 }
         val exact = weights.map { it / sum * cents }
-        val floor = exact.map { Math.floor(it).toLong() }.toMutableList()
+        val floor = LongArray(exact.size) { Math.floor(exact[it]).toLong() }
         var rest = cents - floor.sum()
         val order = exact.indices.sortedByDescending { exact[it] - floor[it] }
         var k = 0
-        while (rest > 0) { floor[order[k % order.size]] += 1; rest--; k++ }
-        while (rest < 0) { floor[order[k % order.size]] -= 1; rest++; k++ }
+        while (rest > 0) { val j = order[k % order.size]; floor[j] = floor[j] + 1L; rest--; k++ }
+        while (rest < 0) { val j = order[k % order.size]; floor[j] = floor[j] - 1L; rest++; k++ }
         return floor.map { it / 100.0 }
     }
 
