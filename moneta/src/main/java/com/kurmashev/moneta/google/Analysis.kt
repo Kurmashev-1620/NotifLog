@@ -103,5 +103,34 @@ object Analysis {
         return out
     }
 
+    /**
+     * Формулы пишутся с USER_ENTERED, а Google разбирает их по языку таблицы: в ru_RU и других локалях с десятичной
+     * запятой разделитель аргументов — «;», столбцов в массиве {…} — «\\». Проверено на таблице с ru_RU:
+     * формулы с запятыми дают #ERROR!. Строки в кавычках не трогаются.
+     */
+    fun localize(f: String, commaDecimal: Boolean): String {
+        if (!commaDecimal || !f.startsWith("=")) return f
+        val out = StringBuilder(); val stack = ArrayList<Char>(); var quoted = false
+        for (ch in f) {
+            if (ch == '"') { quoted = !quoted; out.append(ch); continue }
+            if (quoted) { out.append(ch); continue }
+            when (ch) {
+                '(', '{' -> stack.add(ch)
+                ')', '}' -> if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+            }
+            if (ch == ',') out.append(if (stack.lastOrNull() == '{') '\\' else ';') else out.append(ch)
+        }
+        return out.toString()
+    }
+
+    /** Десятичная запятая в локали таблицы (ru_RU, de_DE…) */
+    fun commaDecimal(locale: String): Boolean =
+        java.text.DecimalFormatSymbols(java.util.Locale.forLanguageTag(locale.replace('_', '-'))).decimalSeparator == ','
+
+    fun cellsFor(base: String, year: Int, keep: List<Any?>, locale: String): List<Pair<String, List<List<Any>>>> {
+        val comma = commaDecimal(locale)
+        return cells(base, year, keep).map { (a, rows) -> a to rows.map { r -> r.map { v -> if (v is String) localize(v, comma) else v } } }
+    }
+
     val MONTHS = listOf("Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь")
 }

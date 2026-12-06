@@ -497,7 +497,10 @@ object GoogleSync {
         Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(listOf("$t!A1:AB600"))))
         val base = MonetaApp.instance.prefs.baseCurrency
         val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        val data = JSONArray(Analysis.cells(base, year, keep).map { (a1, rows) ->
+        val locale = try {
+            Http.json("GET", "$SHEETS/$id?fields=properties.locale", token)?.optJSONObject("properties")?.optString("locale") ?: ""
+        } catch (_: Exception) { "" }.ifEmpty { "ru_RU" }
+        val data = JSONArray(Analysis.cellsFor(base, year, keep, locale).map { (a1, rows) ->
             JSONObject().put("range", "$t!$a1").put("values", JSONArray(rows.map { JSONArray(it) }))
         })
         Http.json("POST", "$SHEETS/$id/values:batchUpdate", token,

@@ -114,6 +114,20 @@ class GoogleTest {
         }
     }
 
+    /** Формулы под русскую локаль таблицы (проверено на настоящей Google Таблице ru_RU: с запятыми — #ERROR!) */
+    @Test fun analysisFormulasLocalized() {
+        val A = com.kurmashev.moneta.google.Analysis
+        assertEquals("=IF(C9=\"\";\"KZT\";C9)", A.localize("=IF(C9=\"\",\"KZT\",C9)", true))
+        assertEquals("=SUM({1\\2})", A.localize("=SUM({1,2})", true))
+        assertEquals("=QUERY({FILTER(A;B)\\FILTER(C;D)};\"select Col1, sum(Col2)\";0)",
+            A.localize("=QUERY({FILTER(A,B),FILTER(C,D)},\"select Col1, sum(Col2)\",0)", true))
+        assertEquals("=IF(1,2,3)", A.localize("=IF(1,2,3)", false))
+        assert(A.commaDecimal("ru_RU")); assert(!A.commaDecimal("en_US"))
+        // в русской локали в формулах не остаётся запятых вне кавычек
+        A.cellsFor("KZT", 2026, emptyList(), "ru_RU").flatMap { it.second }.flatten().filterIsInstance<String>()
+            .filter { it.startsWith("=") }.forEach { f -> assert(!f.replace(Regex("\"[^\"]*\""), "").contains(',')) { f } }
+    }
+
     @Test fun backupRoundTrip() {
         val json = Backup.toJson("KZT", listOf(acc), listOf(cat), listOf(op.copy(importKey = "k#0")), emptyList())
         val c = Backup.fromJson(json)
