@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
@@ -32,8 +33,9 @@ data class Palette(
 val THEMES = listOf(
     // Фирменная тема ZENI: чистый чёрный (AMOLED), графитовые карточки, золотисто-жёлтый акцент,
     // яркие зелёные доходы и красные расходы
+    // Значения — по ТЗ «Design Modernization», раздел 2.1
     Palette("zeni", "ZENI", false, 0xFF000000, 0xFF000000, 0xFF121212, 0xFF1C1C1C,
-        0xFFFFC21A, 0xFF000000, 0xFFF2C34E, 0xFFF5F5F7, 0xFF92969E, 0xFFFF304F, 0xFF00D084),
+        0xFFFFC107, 0xFF000000, 0xFFFFC857, 0xFFFFFFFF, 0xFF999999, 0xFFFF304F, 0xFF00D084),
     Palette("emerald", "Изумруд", false, 0xFF0F1513, 0xFF1D352D, 0xFF18211E, 0xFF222D29,
         0xFFF2C14E, 0xFF1B1B1B, 0xFF5CC8A0, 0xFFEDEFE9, 0xFF97A29D, 0xFFF0776A, 0xFF6FD39B),
     Palette("graphite", "Графит", false, 0xFF0E0F11, 0xFF16181B, 0xFF16181B, 0xFF1F2226,
@@ -57,7 +59,7 @@ object Appearance {
     var flatHeader by mutableStateOf(false)        // без цветной шапки — минимализм
     var softIcons by mutableStateOf(true)          // иконки на мягкой подложке вместо ярких кругов
     var calmColors by mutableStateOf(true)         // приглушённые цвета категорий
-    var chart by mutableStateOf("donut")           // donut | bar
+    var chart by mutableStateOf("bar")             // bar | donut
     var navLabels by mutableStateOf(true)          // подписи у вкладок внизу
     var fontScale by mutableStateOf(1f)
     var brandFont by mutableStateOf(true)          // Manrope или системный шрифт
@@ -85,6 +87,11 @@ object Appearance {
         if (!s.getBoolean("zeniBrand", false)) {
             themeId = "zeni"; coloredAmounts = true; flatHeader = true; softIcons = true
             s.edit().putBoolean("zeniBrand", true).apply(); save()
+        }
+        // Дизайн 1.5 (ТЗ 3.7): распределение по категориям по умолчанию — горизонтальная полоса, не кольцо.
+        // Один раз; дальше выбор пользователя в «Внешнем виде» сохраняется.
+        if (!s.getBoolean("design15", false)) {
+            chart = "bar"; s.edit().putBoolean("design15", true).apply(); save()
         }
     }
 
@@ -146,7 +153,13 @@ fun MonetaTheme(content: @Composable () -> Unit) {
         secondaryContainer = C.CardHi, onSecondaryContainer = C.Text, primaryContainer = C.Gold, onPrimaryContainer = C.OnAccent
     )
     val fam = if (Appearance.brandFont) Manrope else FontFamily.Default
-    val ty = Typography()
+    // Табличные цифры во всём приложении: суммы в столбцах выравниваются, числа при анимации не «прыгают»
+    val ty = Typography().let { t0 ->
+        fun TextStyle.n() = copy(fontFeatureSettings = "tnum")
+        Typography(t0.displayLarge.n(), t0.displayMedium.n(), t0.displaySmall.n(), t0.headlineLarge.n(), t0.headlineMedium.n(),
+            t0.headlineSmall.n(), t0.titleLarge.n(), t0.titleMedium.n(), t0.titleSmall.n(), t0.bodyLarge.n(), t0.bodyMedium.n(),
+            t0.bodySmall.n(), t0.labelLarge.n(), t0.labelMedium.n(), t0.labelSmall.n())
+    }
     val typography = Typography(
         displayLarge = ty.displayLarge.copy(fontFamily = fam), displayMedium = ty.displayMedium.copy(fontFamily = fam),
         displaySmall = ty.displaySmall.copy(fontFamily = fam), headlineLarge = ty.headlineLarge.copy(fontFamily = fam),

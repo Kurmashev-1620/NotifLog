@@ -115,7 +115,7 @@ fun DeleteAccountFlow(acc: AccountEntity, onCancel: () -> Unit, onDeleted: () ->
                             dao.deleteOpsOfAccount(acc.id, now); dao.deleteTransfersOfAccount(acc.id, now)
                         }
                     }
-                    Text("Ошиблись? Удалённый счёт можно восстановить: «Счета» → «Удалённые счета» внизу списка.",
+                    Text("Ошиблись? Закрытый счёт можно вернуть: «Счета» → «Архив».",
                         color = C.Dim, fontSize = 12.sp)
                 }
             },
@@ -237,19 +237,20 @@ fun DeletedAccountsDialog(onClose: () -> Unit) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         CatIcon(a.icon, a.color, 32); Spacer(Modifier.width(10.dp))
                         Text(a.name, color = C.Text, modifier = Modifier.weight(1f))
-                        TextButton({
-                            scope.launch {
-                                val now = System.currentTimeMillis()
-                                // история, удалённая вместе со счётом (в пределах минуты до удаления), возвращается тоже
-                                dao.restoreOpsOfAccount(a.id, a.updatedAt - 60_000, now)
-                                dao.restoreTransfersOfAccount(a.id, a.updatedAt - 60_000, now)
-                                dao.upsertAccount(a.copy(deleted = false, updatedAt = now))
-                            }
-                        }) { Text("Восстановить", color = C.Mint) }
+                        TextButton({ scope.launch { restoreAccount(a) } }) { Text("Восстановить", color = C.Mint) }
                     }
                 }
             }
         },
         confirmButton = { TextButton(onClose) { Text("Готово", color = C.Gold) } }
     )
+}
+
+/** Вернуть закрытый счёт из архива — вместе с историей, удалённой вместе с ним (в пределах минуты до закрытия) */
+suspend fun restoreAccount(a: AccountEntity) {
+    val dao = MonetaApp.dao
+    val now = System.currentTimeMillis()
+    dao.restoreOpsOfAccount(a.id, a.updatedAt - 60_000, now)
+    dao.restoreTransfersOfAccount(a.id, a.updatedAt - 60_000, now)
+    dao.upsertAccount(a.copy(deleted = false, updatedAt = now))
 }

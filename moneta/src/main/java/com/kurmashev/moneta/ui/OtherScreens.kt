@@ -1,5 +1,6 @@
 package com.kurmashev.moneta.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -179,6 +180,10 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
     var newAcc by remember { mutableStateOf(false) }
     var showDeleted by remember { mutableStateOf(false) }
     val deletedAccs by remember { MonetaApp.dao.deletedAccounts() }.collectAsState(emptyList())
+    // ТЗ 6: режимы просмотра. «Тип» и «Избранное» требуют новых полей счёта — ждут согласования (docs/ZENI-AUDIT.md, раздел 12)
+    var archive by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val collapsed = remember { mutableStateListOf<String>().apply { addAll(AccountGroups.load()) } }
+    val rates by Store.rates.collectAsState()
     val scope = rememberCoroutineScope()
     // режим «изменить порядок» — перетаскивание
     var reorder by remember { mutableStateOf(false) }
@@ -199,15 +204,26 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
                                 reorder = false
                             }
                         }) { Text("Готово", color = C.Gold, fontWeight = FontWeight.SemiBold) }
-                        else {
-                            Chip("По валютам", Appearance.accountsGrouped) { Appearance.accountsGrouped = !Appearance.accountsGrouped; Appearance.save() }
+                        else if (!archive) {
                             IconButton({ order.clear(); order.addAll(accounts); Appearance.accountsGrouped = false; Appearance.save(); reorder = true }) {
                                 Icon(Icons.Filled.SwapVert, "Изменить порядок", tint = C.Text)
                             }
                         }
                     }
                     Text("Всего, в ${symbol(base)} по сегодняшнему курсу", color = C.Dim, fontSize = 12.sp)
-                    Text(money(total.first, base), color = C.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    ZeniAmount(total.first, base, 30.sp)
+                    if (!reorder) {
+                        Spacer(Modifier.height(12.dp))
+                        val modes = listOf("all", "cur", "arch")
+                        val mode = if (archive) "arch" else if (Appearance.accountsGrouped) "cur" else "all"
+                        ZeniSegmented(modes, mode, { when (it) { "all" -> "Все"; "cur" -> "По валютам"; else -> "Архив" + if (deletedAccs.isNotEmpty()) " · ${deletedAccs.size}" else "" } },
+                            modifier = Modifier.padding(end = 8.dp)) {
+                            when (it) {
+                                "arch" -> archive = true
+                                else -> { archive = false; Appearance.accountsGrouped = it == "cur"; Appearance.save() }
+                            }
+                        }
+                    }
                 }
             }
             if (reorder) {
@@ -256,49 +272,75 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
                         }
                     }
                 }
+            } else if (archive) {
+                // ---- Архив: закрытые счета. История и связи сохранены, счёт можно вернуть ----
+                if (deletedAccs.isEmpty()) item(key = "archEmpty") {
+                    ZeniEmptyState("Архив пуст", "Закрытые счета будут здесь — с полной историей и возможностью вернуть.",
+                        Icons.Filled.Inventory2)
+                } else item(key = "arch") {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().clip(RoundedCornerShape(Z.rCard)).background(C.Card)) {
+                        deletedAccs.forEachIndexed { i, a ->
+                            if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = ZC.Divider, thickness = 1.dp)
+                            // последняя запись по счёту — реальная дата из истории, а не догадка о дате закрытия
+                            val last = maxOf(ops.filter { it.accountId == a.id }.maxOfOrNull { it.date } ?: 0L,
+                                transfers.filter { it.fromAccountId == a.id || it.toAccountId == a.id }.maxOfOrNull { it.date } ?: 0L)
+                            Row(Modifier.fillMaxWidth().clickable { onOpen(a.id) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.graphicsLayer { alpha = 0.6f }) { CatIcon(a.icon, a.color, 32) }
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(a.name, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    Text("${a.currency} · Закрыт" + if (last > 0) " · последняя запись ${dayShort(last)}" else "",
+                                        color = C.Dim, fontSize = 12.sp, maxLines = 1)
+                                }
+                                Text("Вернуть", color = C.Mint, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).background(ZC.Elevated)
+                                        .clickable { scope.launch { restoreAccount(a) } }.padding(horizontal = 12.dp, vertical = 7.dp))
+                            }
+                        }
+                    }
+                    Text("Нажмите на счёт — откроется его история. Операции закрытых счетов остаются в статистике.",
+                        color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 22.dp))
+                }
             } else {
                 val groups = if (Appearance.accountsGrouped)
                     accounts.groupBy { it.currency }.toList().sortedBy { if (it.first == base) "" else it.first }
                 else listOf("" to accounts)
                 groups.forEach { (cur, list) ->
+                    val open = cur.isEmpty() || cur !in collapsed
                     if (cur.isNotEmpty()) item(key = "h$cur") {
+                        // заголовок группы: валюта, число счетов, сумма; нажатие сворачивает (состояние запоминается)
                         val sum = list.filter { !it.hidden }.sumOf { bal[it.id] ?: 0.0 }
-                        Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 6.dp)) {
-                            Text("${symbol(cur)}  $cur", color = C.Dim, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                            Text(money(sum, cur), color = C.Dim, fontSize = 12.sp)
+                        val inBase = if (cur == base) null else Rates.convertLatest(rates, sum, cur, base)
+                        val rot by androidx.compose.animation.core.animateFloatAsState(if (open) 0f else -90f, Motion.tween(Motion.GROUP), label = "g")
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 10.dp).clip(RoundedCornerShape(12.dp))
+                            .clickable { if (open) collapsed.add(cur) else collapsed.remove(cur); AccountGroups.save(collapsed) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.ExpandMore, if (open) "Свернуть" else "Развернуть", tint = C.Dim,
+                                modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = rot })
+                            Spacer(Modifier.width(6.dp))
+                            Text("${symbol(cur)}  $cur · ${list.size}", color = C.Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(money(sum, cur), color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium, style = Tnum)
+                                if (inBase != null) Text("≈ ${money(inBase, base)}", color = C.Dim, fontSize = 11.sp, style = Tnum)
+                            }
                         }
                     } else item(key = "sp") { Spacer(Modifier.height(12.dp)) }
                     item(key = "g$cur") {
-                        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.Card)) {
+                        AnimatedVisibility(open, enter = Motion.expandIn, exit = Motion.collapseOut) {
+                        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(Z.rCard)).background(C.Card)) {
                             list.forEachIndexed { i, a ->
-                                if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = C.CardHi, thickness = 1.dp)
-                                Row(
-                                    // нажатие — история счёта с кнопкой «+»; изменить счёт — карандаш там же
-                                    Modifier.fillMaxWidth().clickable { onOpen(a.id) }.padding(horizontal = 12.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    CatIcon(a.icon, a.color, 32)
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(a.name, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                                        if (a.hidden) Text("не учитывается в «Всего»", color = C.Dim, fontSize = 11.sp)
-                                    }
-                                    val b = bal[a.id] ?: 0.0
-                                    Text(money(b, a.currency), color = if (b < 0) C.Expense else C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                }
+                                if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = ZC.Divider, thickness = 1.dp)
+                                AccountRow(a, bal[a.id] ?: 0.0, base, rates, showCurrency = !Appearance.accountsGrouped) { onOpen(a.id) }
                             }
+                        }
                         }
                     }
                 }
-                if (deletedAccs.isNotEmpty()) item(key = "deleted") {
-                    Text("Удалённые счета (${deletedAccs.size}) — восстановить", color = C.Dim, fontSize = 13.sp,
-                        modifier = Modifier.padding(start = 22.dp, top = 18.dp).clip(RoundedCornerShape(8.dp))
-                            .clickable { showDeleted = true }.padding(6.dp))
-                }
             }
         }
-        if (!reorder) Row(
-            Modifier.align(Alignment.BottomEnd).padding(20.dp),
+        if (!reorder && !archive) Row(
+            Modifier.align(Alignment.BottomEnd).padding(Z.gutter),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (accounts.size >= 2) ExtendedFloatingActionButton(
@@ -306,8 +348,8 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
                 icon = { Icon(Icons.Filled.SwapHoriz, null, tint = C.Gold) }, text = { Text("Перевести") }
             )
             FloatingActionButton(
-                onClick = { newAcc = true }, containerColor = C.Gold, contentColor = C.OnAccent, shape = CircleShape,
-                modifier = Modifier.size(60.dp)
+                onClick = { newAcc = true }, containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.size(Z.fab)
             ) { Icon(Icons.Filled.Add, "Новый счёт") }
         }
     }
@@ -316,6 +358,38 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
     if (showDeleted) DeletedAccountsDialog { showDeleted = false }
     dialog?.let { a -> AccountDialog(a, base) { dialog = null } }
 }
+
+/** Строка счёта (ТЗ 6.3): ноль — нейтрально, минус — красным, плюс — обычным цветом (не зелёным); эквивалент в основной валюте */
+@Composable
+fun AccountRow(a: AccountEntity, b: Double, base: String, rates: List<RateEntity>, showCurrency: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        CatIcon(a.icon, a.color, 34)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(a.name, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val sub = listOfNotNull(if (showCurrency) a.currency else null, if (a.hidden) "не в «Всего»" else null).joinToString(" · ")
+            if (sub.isNotEmpty()) Text(sub, color = C.Dim, fontSize = 12.sp, maxLines = 1)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            val zero = kotlin.math.abs(b) < 0.005
+            Text(money(b, a.currency), color = if (zero) C.Dim else if (b < 0) C.Expense else C.Text, fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold, style = Tnum, maxLines = 1)
+            if (a.currency != base && !zero) Rates.convertLatest(rates, b, a.currency, base)?.let {
+                Text("≈ ${money(it, base)}", color = C.Dim, fontSize = 12.sp, style = Tnum, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** Свёрнутые группы на экране «Счета» — запоминаются между запусками */
+object AccountGroups {
+    private val p get() = MonetaApp.instance.getSharedPreferences("appearance", 0)
+    fun load(): Set<String> = p.getStringSet("accCollapsed", emptySet()) ?: emptySet()
+    fun save(v: Collection<String>) { p.edit().putStringSet("accCollapsed", v.toSet()).apply() }
+}
+
+private fun dayShort(ms: Long) = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale("ru")).format(java.util.Date(ms))
 
 @Composable
 fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
@@ -381,6 +455,15 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
                 BasicField(aliases, { aliases = it }, "Как называется в уведомлениях")
                 Text("Через запятую: «Kaspi Gold, Каспи Голд, *1234». По этим словам и цифрам карты уведомление банка " +
                     "попадёт на этот счёт, даже если у банка несколько счетов.", color = C.Dim, fontSize = 11.sp)
+                // ТЗ 6.6: закрытие — отдельное действие с подтверждением, не рядом с «Сохранить»
+                if (acc != null) {
+                    Spacer(Modifier.height(18.dp))
+                    HorizontalDivider(color = ZC.Divider, thickness = 1.dp)
+                    Spacer(Modifier.height(12.dp))
+                    ZeniSecondaryButton("Закрыть или удалить счёт…", Modifier.fillMaxWidth(), danger = true) { deleting = true }
+                    Text("Закрытый счёт уходит в архив вместе с историей; его можно вернуть.", color = C.Dim, fontSize = 11.sp,
+                        modifier = Modifier.padding(top = 4.dp))
+                }
             }
         },
         confirmButton = {
@@ -398,12 +481,7 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
                 }
             }) { Text("Сохранить", color = C.Gold) }
         },
-        dismissButton = {
-            Row {
-                if (acc != null) TextButton({ deleting = true }) { Text("Удалить", color = C.Expense, fontSize = 13.sp) }
-                TextButton(onClose) { Text("Отмена", color = C.Dim) }
-            }
-        }
+        dismissButton = { TextButton(onClose) { Text("Отмена", color = C.Dim) } }
     )
 }
 

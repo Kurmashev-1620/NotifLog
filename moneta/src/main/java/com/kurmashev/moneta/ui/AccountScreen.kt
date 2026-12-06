@@ -9,6 +9,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,7 +30,7 @@ import com.kurmashev.moneta.data.*
 @Composable
 fun AccountScreen(
     accountId: String, onBack: () -> Unit, onEdit: (String) -> Unit, onTransfer: (String) -> Unit,
-    onAdd: (accountId: String) -> Unit
+    onAdd: (accountId: String) -> Unit, onNewTransfer: () -> Unit = {}
 ) {
     val base = MonetaApp.instance.prefs.baseCurrency
     val accounts by Store.accounts.collectAsState()
@@ -42,10 +44,26 @@ fun AccountScreen(
     val accMap = (accounts + gone).associateBy { it.id }
     val catMap = cats.associateBy { it.id }
 
+    // ТЗ 6.4: период и фильтр по виду записи
+    var span by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(1) }      // месяцев: 1, 3, 6, 12; 0 — всё время
+    var kind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("all") }    // all | exp | inc | tr
+    val since = remember(span) {
+        if (span == 0) 0L else java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.DAY_OF_MONTH, 1); set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0); add(java.util.Calendar.MONTH, -(span - 1))
+        }.timeInMillis
+    }
+    val accOps = remember(ops, accountId, since) { ops.filter { it.accountId == accountId && it.date >= since } }
+    val accTr = remember(transfers, accountId, since) { transfers.filter { (it.fromAccountId == accountId || it.toAccountId == accountId) && it.date >= since } }
+    // итоги периода — в валюте счёта; возврат (отрицательный расход) уменьшает расходы
+    val inc = accOps.filter { it.type == OpType.INCOME }.sumOf { it.amount }
+    val exp = accOps.filter { it.type == OpType.EXPENSE }.sumOf { it.amount }
+    val trIn = accTr.filter { it.toAccountId == accountId && it.fromAccountId != accountId }.sumOf { it.toAmount }
+    val trOut = accTr.filter { it.fromAccountId == accountId && it.toAccountId != accountId }.sumOf { it.fromAmount }
     // история: операции и переводы этого счёта, по дням
-    val rows = remember(ops, transfers, accountId) {
-        (ops.filter { it.accountId == accountId }.map { it.date to (it as Any) } +
-            transfers.filter { it.fromAccountId == accountId || it.toAccountId == accountId }.map { it.date to (it as Any) })
+    val rows = remember(accOps, accTr, kind) {
+        ((if (kind == "tr") emptyList() else accOps.filter { kind == "all" || (kind == "exp") == (it.type == OpType.EXPENSE) }.map { it.date to (it as Any) }) +
+            (if (kind == "all" || kind == "tr") accTr.map { it.date to (it as Any) } else emptyList()))
             .sortedByDescending { it.first }
     }
     val days = rows.groupBy { startOfDay(it.first) }.toSortedMap(compareByDescending { it })
@@ -65,13 +83,35 @@ fun AccountScreen(
                 }
                 if (acc != null) {
                     val b = bal[acc.id] ?: 0.0
-                    Text(money(b, acc.currency), color = if (b < 0) C.Expense else C.Text, fontSize = 30.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                    Text(if (acc.deleted) "Счёт закрыт — история сохранена" else "${rows.size} записей",
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        ZeniAmount(b, acc.currency, 32.sp, color = if (b < -0.004) C.Expense else C.Text)
+                    }
+                    Text(if (acc.deleted) "${acc.currency} · Закрыт — история сохранена" else acc.currency + if (acc.hidden) " · не в «Всего»" else "",
                         color = C.Dim, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 }
             }
-            if (rows.isEmpty()) { Empty("Нет операций", "По этому счёту пока ничего нет"); return@Column }
+            if (acc != null) Column(Modifier.padding(horizontal = Z.gutter).padding(top = 12.dp)) {
+                // итоги периода
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MiniStat("Доходы", "+" + money(inc, acc.currency), C.Income, Modifier.weight(1f))
+                    MiniStat("Расходы", "−" + money(exp, acc.currency), C.Expense, Modifier.weight(1f))
+                }
+                if (trIn != 0.0 || trOut != 0.0) Text("Переводы: пришло ${money(trIn, acc.currency)} · ушло ${money(trOut, acc.currency)}",
+                    color = C.Dim, fontSize = 12.sp, style = Tnum, modifier = Modifier.padding(top = 6.dp, start = 4.dp))
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(1 to "Месяц", 3 to "3 мес", 6 to "6 мес", 12 to "Год", 0 to "Всё").forEach { (m, l) -> ZeniFilterChip(l, span == m) { span = m } }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("all" to "Все", "exp" to "Расходы", "inc" to "Доходы", "tr" to "Переводы").forEach { (k, l) -> ZeniFilterChip(l, kind == k) { kind = k } }
+                }
+                if (!acc.deleted) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ZeniButton("Операция", Modifier.weight(1f), icon = Icons.Filled.Add) { onAdd(acc.id) }
+                    ZeniSecondaryButton("Перевести", Modifier.weight(1f).height(Z.button), icon = Icons.Filled.SwapHoriz, onClick = onNewTransfer)
+                }
+            }
+            if (rows.isEmpty()) { Empty("Нет записей", "За выбранный период по этому счёту ничего нет"); return@Column }
             LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 96.dp)) {
                 days.forEach { (day, l) ->
                     item(key = "d$day") {
@@ -89,10 +129,14 @@ fun AccountScreen(
                 }
             }
         }
-        if (acc != null && !acc.deleted) FloatingActionButton(
-            { onAdd(acc.id) }, containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp)
-        ) { Icon(Icons.Filled.Add, "Операция по счёту «${acc.name}»") }
     }
     if (edit && acc != null) AccountDialog(acc, base) { edit = false }
+}
+
+@Composable
+private fun MiniStat(title: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(C.Card).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Text(title, color = C.Dim, fontSize = 12.sp)
+        FitText(value, if (Appearance.coloredAmounts) color else C.Text, 16.sp, weight = FontWeight.SemiBold)
+    }
 }

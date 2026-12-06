@@ -1,0 +1,279 @@
+package com.kurmashev.moneta.ui
+
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import android.view.View
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kurmashev.moneta.data.Privacy
+import com.kurmashev.moneta.data.money
+
+/*
+ * ZENI Design System (ТЗ «Design Modernization», раздел 2, 8).
+ * Единые токены и базовые компоненты: экраны берут размеры, отступы, скругления, тайминги и цвета отсюда,
+ * а не задают «на глаз». Цвета — из темы (C), здесь только семантика поверх неё.
+ */
+
+/** Геометрия: сетка 4 dp */
+object Z {
+    val s1 = 4.dp; val s2 = 8.dp; val s3 = 12.dp; val s4 = 16.dp; val s5 = 20.dp; val s6 = 24.dp
+
+    val gutter = 16.dp            // основной боковой отступ
+    val cardPad = 14.dp           // внутренние отступы карточек (12–16)
+    val cardGap = 10.dp           // между карточками (8–12)
+
+    val rCard = 18.dp             // карточки (16–20)
+    val rField = 12.dp            // поля ввода (12–14)
+    val rSheet = 26.dp            // нижние панели (24–28)
+    val rChip = 50                // чипы — «таблетка», в процентах
+
+    val button = 54.dp            // основные кнопки (52–56)
+    val fab = 56.dp
+    val icon = 24.dp
+    val catIcon = 40.dp           // иконки категорий в списках (40–48)
+    val touch = 48.dp             // минимальная область нажатия
+    val divider = 1.dp
+}
+
+/** Движение: тайминги в мс (ТЗ 8.1) */
+object Motion {
+    const val PRESS = 90
+    const val RELEASE = 130
+    const val TAB = 180
+    const val SCREEN_IN = 220
+    const val SCREEN_BACK = 200
+    const val SHEET_IN = 280
+    const val SHEET_OUT = 220
+    const val NUMBER = 350
+    const val CHART = 300
+    const val EXPAND = 200
+    const val GROUP = 220
+    const val CHECK = 220
+    const val REMOVE = 200
+    const val PRIVACY = 140
+    const val TOAST = 200
+
+    /** Стандартная кривая: быстрый старт, мягкая остановка */
+    val Ease = FastOutSlowInEasing
+    fun <T> tween(ms: Int) = androidx.compose.animation.core.tween<T>(ms, easing = Ease)
+
+    /** Раскрытие подкатегорий / групп */
+    val expandIn = expandVertically(tween(EXPAND)) + fadeIn(tween(EXPAND))
+    val collapseOut = shrinkVertically(tween(EXPAND)) + fadeOut(tween(EXPAND))
+}
+
+/** Семантические цвета поверх темы */
+object ZC {
+    private val zeni get() = Appearance.palette.id == "zeni"
+    /** Приподнятая поверхность (#222222 в теме ZENI) */
+    val Elevated get() = if (zeni) Color(0xFF222222) else C.CardHi
+    /** Разделители (#262626) */
+    val Divider get() = if (zeni) Color(0xFF262626) else C.CardHi
+    /** Неактивные элементы (#666666) */
+    val Inactive get() = if (zeni) Color(0xFF666666) else C.Dim.copy(alpha = 0.7f)
+    /** Информационные элементы (#438CFF) */
+    val Info get() = Color(0xFF438CFF)
+    /** Предупреждения (#FFC857) */
+    val Warn get() = Color(0xFFFFC857)
+    /** Перевод между своими — нейтральный: не доход и не расход */
+    val Transfer get() = C.Text
+}
+
+/** Табличные цифры — суммы в столбик не «пляшут» */
+val Tnum = TextStyle(fontFeatureSettings = "tnum")
+
+// ======================= Отклик =======================
+
+/** Виброотклик (ТЗ 5.3, легенда haptic): лёгкий — выбор, успех — один короткий, ошибка — двойной */
+object Haptic {
+    fun tick(v: View) { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+    fun success(v: View) {
+        if (Build.VERSION.SDK_INT >= 30) v.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        else v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    }
+    fun error(v: View) {
+        if (Build.VERSION.SDK_INT >= 30) v.performHapticFeedback(HapticFeedbackConstants.REJECT)
+        else v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+    }
+}
+
+/** Нажатие: масштаб 1.00 → 0.96 за 90 мс, возврат за 130 мс (ТЗ 8.1) */
+fun Modifier.pressable(enabled: Boolean = true, haptic: Boolean = false, onClick: () -> Unit): Modifier = composed {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val view = LocalView.current
+    val s by animateFloatAsState(if (pressed && enabled) 0.96f else 1f,
+        tween(if (pressed) Motion.PRESS else Motion.RELEASE, easing = Motion.Ease), label = "press")
+    this.scale(s).clickable(src, indication = androidx.compose.foundation.LocalIndication.current, enabled = enabled) {
+        if (haptic) Haptic.tick(view); onClick()
+    }
+}
+
+// ======================= Компоненты =======================
+
+/** Основная кнопка: жёлтая, чёрный текст, 54 dp; состояния — обычная, нажатие, загрузка, отключена */
+@Composable
+fun ZeniButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, loading: Boolean = false,
+               icon: ImageVector? = null, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (enabled) C.Gold else C.Gold.copy(alpha = 0.4f), tween(Motion.TAB), label = "btn")
+    Row(
+        modifier.height(Z.button).clip(RoundedCornerShape(Z.button / 2)).background(bg)
+            .pressable(enabled && !loading, haptic = true, onClick = onClick).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center
+    ) {
+        if (loading) CircularProgressIndicator(color = C.OnAccent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+        else {
+            if (icon != null) { Icon(icon, null, tint = C.OnAccent, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
+            Text(text, color = C.OnAccent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+/** Вторичная кнопка: графитовая, белый текст */
+@Composable
+fun ZeniSecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null,
+                        iconTint: Color = C.Gold, danger: Boolean = false, onClick: () -> Unit) {
+    Row(
+        modifier.height(Z.button - 6.dp).clip(RoundedCornerShape(Z.button / 2)).background(ZC.Elevated)
+            .then(if (danger) Modifier.border(1.dp, C.Expense.copy(alpha = 0.5f), RoundedCornerShape(Z.button / 2)) else Modifier)
+            .pressable(enabled, onClick = onClick).padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center
+    ) {
+        if (icon != null) { Icon(icon, null, tint = iconTint, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
+        Text(text, color = if (danger) C.Expense else if (enabled) C.Text else ZC.Inactive, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+/** Карточка: поверхность #121212, скругление 18 dp */
+@Composable
+fun ZeniCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(Z.rCard)).background(C.Card)
+            .then(if (onClick != null) Modifier.pressable(onClick = onClick) else Modifier).padding(Z.cardPad),
+        content = content
+    )
+}
+
+/** Чип фильтра: активный — жёлтый с чёрным текстом, остальные — графит */
+@Composable
+fun ZeniFilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (selected) C.Gold else ZC.Elevated, tween(Motion.TAB), label = "chip")
+    val fg by animateColorAsState(if (selected) C.OnAccent else C.Text, tween(Motion.TAB), label = "chipT")
+    val view = LocalView.current
+    Box(
+        Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(50)).background(bg)
+            .pressable { Haptic.tick(view); onClick() }.padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) { Text(text, color = fg, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1) }
+}
+
+/** Сегментированный переключатель с плавно переезжающим индикатором (ТЗ 3.4) */
+@Composable
+fun <T> ZeniSegmented(items: List<T>, selected: T, label: (T) -> String, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
+    val density = LocalDensity.current
+    var width by remember { mutableIntStateOf(0) }
+    val idx = items.indexOf(selected).coerceAtLeast(0)
+    val segW = if (items.isEmpty()) 0.dp else with(density) { (width / items.size).toDp() }
+    val x by animateDpAsState(segW * idx, tween(Motion.TAB), label = "seg")
+    val view = LocalView.current
+    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(3.dp).onSizeChanged { width = it.width }) {
+        if (width > 0) Box(Modifier.offset(x = x).width(segW).height(34.dp).clip(RoundedCornerShape(11.dp)).background(ZC.Elevated))
+        Row(Modifier.fillMaxWidth()) {
+            items.forEach { it ->
+                val sel = it == selected
+                val col by animateColorAsState(if (sel) C.Text else C.Dim, tween(Motion.TAB), label = "segT")
+                Box(Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(11.dp))
+                    .clickable { if (!sel) { Haptic.tick(view); onSelect(it) } }, contentAlignment = Alignment.Center) {
+                    Text(label(it), color = col, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Сумма с плавной сменой значения (300–400 мс, ТЗ 8.2) и табличными цифрами.
+ * Анимируется только показ: само число берётся точным, промежуточные кадры — интерполяция между старым и новым.
+ * В режиме конфиденциальности — «•••» с коротким затуханием.
+ */
+@Composable
+fun ZeniAmount(
+    value: Double, currency: String, size: TextUnit, color: Color = C.Text, weight: FontWeight = FontWeight.SemiBold,
+    prefix: String = "", modifier: Modifier = Modifier, fit: Boolean = true, align: TextAlign? = null
+) {
+    var from by remember { mutableDoubleStateOf(value) }
+    var to by remember { mutableDoubleStateOf(value) }
+    val p = remember { Animatable(1f) }
+    LaunchedEffect(value) {
+        if (value != to) {
+            from = from + (to - from) * p.value; to = value
+            p.snapTo(0f); p.animateTo(1f, tween(Motion.NUMBER, easing = Motion.Ease))
+        }
+    }
+    val shown = if (p.value >= 1f) to else from + (to - from) * p.value
+    Crossfade(Privacy.hide, animationSpec = tween(Motion.PRIVACY), label = "privacy", modifier = modifier) { hidden ->
+        val txt = prefix + if (hidden) "•••" else money(if (p.value >= 1f) to else Math.round(shown * 100) / 100.0, currency)
+        if (fit) FitText(txt, color, size, weight = weight, style = Tnum)
+        else Text(txt, color = color, fontSize = size, fontWeight = weight, style = Tnum, maxLines = 1, textAlign = align)
+    }
+}
+
+/** Индикатор состояния: точка + подпись (синхронизация, статусы) */
+@Composable
+fun ZeniStatus(text: String, color: Color, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    Row(modifier.clip(RoundedCornerShape(50)).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+        .padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(6.dp))
+        Text(text, color = C.Dim, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+/** Полоса прогресса/доли с плавным изменением длины */
+@Composable
+fun ZeniProgress(fraction: Float, color: Color, modifier: Modifier = Modifier, height: Dp = 4.dp) {
+    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(Motion.CHART), label = "bar")
+    Box(modifier.height(height).clip(RoundedCornerShape(height / 2)).background(ZC.Elevated)) {
+        if (f > 0f) Box(Modifier.fillMaxWidth(f.coerceAtLeast(0.015f)).fillMaxHeight().clip(RoundedCornerShape(height / 2)).background(color))
+    }
+}
+
+/** Пустое состояние */
+@Composable
+fun ZeniEmptyState(title: String, sub: String, icon: ImageVector? = null, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (icon != null) { Icon(icon, null, tint = ZC.Inactive, modifier = Modifier.size(40.dp)); Spacer(Modifier.height(10.dp)) }
+        Text(title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(4.dp))
+        Text(sub, color = C.Dim, fontSize = 13.sp, textAlign = TextAlign.Center)
+    }
+}

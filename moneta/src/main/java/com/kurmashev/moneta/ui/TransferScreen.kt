@@ -38,7 +38,7 @@ fun feeKey(transferId: String) = "fee:$transferId"
  * Комиссия (необязательно) — отдельный расход в категорию «Комиссии» с того же счёта.
  */
 @Composable
-fun TransferScreen(editId: String?, onType: (String) -> Unit, onDone: () -> Unit) {
+fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String? = null, onDone: () -> Unit) {
     val dao = MonetaApp.dao
     val prefs = MonetaApp.instance.prefs
     val base = prefs.baseCurrency
@@ -51,7 +51,7 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, onDone: () -> Unit
 
     var editing by remember { mutableStateOf<TransferEntity?>(null) }
     var feeOp by remember { mutableStateOf<OperationEntity?>(null) }
-    var fromId by remember { mutableStateOf(prefs.lastTransferFrom.ifEmpty { prefs.lastAccountId }) }
+    var fromId by remember { mutableStateOf(presetFrom ?: prefs.lastTransferFrom.ifEmpty { prefs.lastAccountId }) }
     var toId by remember { mutableStateOf(prefs.lastTransferTo) }
     var expr by remember { mutableStateOf("") }
     var toText by remember { mutableStateOf("") }

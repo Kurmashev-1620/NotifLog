@@ -4,8 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,6 +50,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         private var lastStop = 0L
         /** Куда перейти по нажатию на виджет или уведомление (add/EXPENSE, scan, budgets…) */
         val pendingRoute = mutableStateOf<String?>(null)
+        /** Заставка уже показана в этом процессе — при тёплом запуске её нет */
+        var splashDone = false
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -132,6 +135,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     if (locked.value) LockScreen { authenticate() }
                     else if (base.isEmpty()) OnboardingScreen { base = it } else AppRoot()
                 }
+                // Заставка ZENI (ТЗ 4): только при холодном запуске, ждёт лишь локальную базу — не синхронизацию,
+                // не курсы, не Gemini и не Drive; искусственной задержки нет
+                if (!splashDone && savedInstanceState == null) SplashOverlay { splashDone = true }
             }
         }
     }
@@ -180,50 +186,27 @@ fun AppRoot() {
         // Отступ под статус-бар каждый экран делает сам — иначе он удваивается
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (showBar) Column {
-              HorizontalDivider(color = C.CardHi, thickness = 1.dp)
-              NavigationBar(containerColor = C.Bg, tonalElevation = 0.dp) {
-                TABS.forEach { t ->
-                    val center = t.route == "scan"
-                    NavigationBarItem(
-                        selected = route == t.route,
-                        onClick = {
-                            nav.navigate(t.route) {
-                                popUpTo("home") { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = {
-                            if (center) BadgedBox(badge = {
-                                // чеки, которые ждут проверки или упали с ошибкой
-                                if (attention > 0) Badge(containerColor = C.Expense) { Text("$attention") }
-                            }) {
-                                Box(
-                                    Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(C.Gold),
-                                    contentAlignment = Alignment.Center
-                                ) { Icon(t.icon, t.label, tint = C.OnAccent) }
-                            }
-                            else Icon(t.icon, t.label)
-                        },
-                        label = if (Appearance.navLabels) ({ Text(t.label, fontSize = 11.sp) }) else null,
-                        alwaysShowLabel = Appearance.navLabels,
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = C.Text, selectedTextColor = C.Text,
-                            unselectedIconColor = C.Dim, unselectedTextColor = C.Dim,
-                            indicatorColor = if (center) Color.Transparent else C.CardHi
-                        )
-                    )
+            if (showBar) ZeniBottomBar(route, attention) { r ->
+                nav.navigate(r) {
+                    popUpTo("home") { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
                 }
-              }
             }
         }
     ) { pad ->
         NavHost(
             nav, startDestination = "home", modifier = Modifier.padding(pad).background(C.Bg),
-            // Без затухания — чтобы предыдущий экран не просвечивал
-            enterTransition = { EnterTransition.None }, exitTransition = { ExitTransition.None },
-            popEnterTransition = { EnterTransition.None }, popExitTransition = { ExitTransition.None }
+            // ТЗ 8.1: открытие — затухание + короткий сдвиг (220 мс), назад — 200 мс, вкладки — 180 мс.
+            // Старый экран гаснет быстро и раньше, чем проявляется новый, — экраны не просвечивают друг через друга.
+            enterTransition = {
+                if (isTab(initialState.destination.route) && isTab(targetState.destination.route))
+                    fadeIn(tween(Motion.TAB, delayMillis = 50))
+                else fadeIn(tween(Motion.SCREEN_IN, delayMillis = 40)) + slideInHorizontally(tween(Motion.SCREEN_IN, easing = Motion.Ease)) { it / 10 }
+            },
+            exitTransition = { fadeOut(tween(70)) },
+            popEnterTransition = { fadeIn(tween(Motion.SCREEN_BACK, delayMillis = 40)) + slideInHorizontally(tween(Motion.SCREEN_BACK, easing = Motion.Ease)) { -it / 12 } },
+            popExitTransition = { fadeOut(tween(70)) + slideOutHorizontally(tween(Motion.SCREEN_BACK)) { it / 10 } }
         ) {
             composable("home") {
                 HomeScreen(
@@ -232,7 +215,8 @@ fun AppRoot() {
                     onInbox = { nav.navigate("push") },
                     onTrip = { nav.navigate("trip") },
                     onCandles = { nav.navigate("candles") },
-                    onRecurring = { nav.navigate("recurring") }
+                    onRecurring = { nav.navigate("recurring") },
+                    onSync = { nav.navigate("google") }
                 )
             }
             composable("recurring") { RecurringScreen { nav.popBackStack() }
@@ -274,7 +258,8 @@ fun AppRoot() {
             composable("account/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
                 AccountScreen(it.arguments?.getString("id") ?: "", onBack = { nav.popBackStack() },
                     onEdit = { id -> nav.navigate("edit/$id") }, onTransfer = { id -> nav.navigate("transfer/$id") },
-                    onAdd = { acc -> nav.navigate("add/EXPENSE?acc=$acc") })
+                    onAdd = { acc -> nav.navigate("add/EXPENSE?acc=$acc") },
+                    onNewTransfer = { nav.navigate("transfer/new:${it.arguments?.getString("id") ?: ""}") })
             }
             composable("more") {
                 MoreScreen(onImport = { nav.navigate("import") }, onGoogle = { nav.navigate("google") }, onPush = { nav.navigate("push") },
@@ -311,8 +296,11 @@ fun AppRoot() {
                     onDone = { nav.popBackStack() })
             }
             composable("transfer/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
-                val id = it.arguments?.getString("id")?.takeIf { x -> x != "new" }
-                TransferScreen(id, onType = { ty -> nav.navigate("add/$ty") { popUpTo("transfer/{id}") { inclusive = true } } }) { nav.popBackStack() }
+                // "new" — новый перевод; "new:<счёт>" — новый перевод с этого счёта (из экрана счёта)
+                val raw = it.arguments?.getString("id")
+                val id = raw?.takeIf { x -> !x.startsWith("new") }
+                TransferScreen(id, onType = { ty -> nav.navigate("add/$ty") { popUpTo("transfer/{id}") { inclusive = true } } },
+                    presetFrom = raw?.takeIf { x -> x.startsWith("new:") }?.removePrefix("new:")) { nav.popBackStack() }
             }
             composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
                 AddScreen(initialType = "EXPENSE", editId = it.arguments?.getString("id"),
@@ -392,6 +380,98 @@ private fun LockScreen(onUnlock: () -> Unit) {
         Button(onUnlock, colors = ButtonDefaults.buttonColors(containerColor = C.Gold, contentColor = C.OnAccent),
             shape = RoundedCornerShape(24.dp), modifier = Modifier.height(52.dp)) {
             Icon(Icons.Filled.Fingerprint, null); Spacer(Modifier.width(8.dp)); Text("Разблокировать", fontSize = 16.sp)
+        }
+    }
+}
+
+private fun isTab(r: String?) = TABS.any { it.route == r }
+
+/**
+ * Нижняя навигация ZENI (ТЗ 5): пять разделов в прежнем порядке.
+ * Неактивные — серые, без подложки; активный — белый значок на компактной графитовой «таблетке», которая плавно появляется.
+ * «Чек» в центре всегда жёлтый с чёрным значком; при активном — точка под ним; число — чеки, которые ждут проверки.
+ */
+@Composable
+private fun ZeniBottomBar(route: String, attention: Int, onTab: (String) -> Unit) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    Column(Modifier.fillMaxWidth().background(C.Bg)) {
+        HorizontalDivider(color = ZC.Divider, thickness = 1.dp)
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(if (Appearance.navLabels) 66.dp else 56.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            TABS.forEach { t ->
+                val sel = route == t.route
+                val center = t.route == "scan"
+                Column(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
+                            Haptic.tick(view); if (!sel) onTab(t.route)
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+                ) {
+                    val tint by animateColorAsState(if (sel) C.Text else C.Dim, tween(Motion.TAB), label = "navT")
+                    if (center) {
+                        Box {
+                            Box(Modifier.size(width = 52.dp, height = 36.dp).clip(RoundedCornerShape(12.dp)).background(C.Gold),
+                                contentAlignment = Alignment.Center) { Icon(t.icon, t.label, tint = C.OnAccent, modifier = Modifier.size(22.dp)) }
+                            if (attention > 0) Badge(containerColor = C.Expense, contentColor = Color.White,
+                                modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-5).dp)) { Text("$attention") }
+                        }
+                    } else {
+                        val pill by animateColorAsState(if (sel) ZC.Elevated else Color.Transparent, tween(Motion.TAB), label = "navP")
+                        val w by animateDpAsState(if (sel) 56.dp else 36.dp, tween(Motion.TAB), label = "navW")
+                        Box(Modifier.width(w).height(32.dp).clip(RoundedCornerShape(16.dp)).background(pill), contentAlignment = Alignment.Center) {
+                            Icon(t.icon, t.label, tint = tint, modifier = Modifier.size(Z.icon))
+                        }
+                    }
+                    if (Appearance.navLabels) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(t.label, color = tint, fontSize = 11.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                    } else if (center) {
+                        Spacer(Modifier.height(4.dp))
+                        Box(Modifier.size(4.dp).clip(RoundedCornerShape(2.dp)).background(if (sel) C.Gold else Color.Transparent))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Заставка: логотип ZENI (жёлтый круг с чёрным кошельком), надпись, тонкая дуга-индикатор; исчезает, как только прочитана база */
+@Composable
+private fun SplashOverlay(onDone: () -> Unit) {
+    var ready by remember { mutableStateOf(false) }
+    var gone by remember { mutableStateOf(false) }
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { enter.animateTo(1f, tween(200, easing = Motion.Ease)) }
+    LaunchedEffect(Unit) {
+        try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MonetaApp.dao.allAccountsOnce() } } catch (_: Exception) {}
+        ready = true
+    }
+    val fade by animateFloatAsState(if (ready && enter.value >= 1f) 0f else 1f, tween(180), label = "splash",
+        finishedListener = { if (it == 0f) { gone = true; onDone() } })
+    if (gone) return
+    val spin = rememberInfiniteTransition(label = "arc")
+    val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "arcA")
+    val gold = C.Gold
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade }.background(Color.Black)
+        .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {},
+        contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.graphicsLayer { val k = 0.94f + 0.06f * enter.value; scaleX = k; scaleY = k; this.alpha = enter.value }) {
+            Box(Modifier.size(132.dp), contentAlignment = Alignment.Center) {
+                // тонкая жёлтая дуга вокруг знака — неопределённый индикатор загрузки
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    drawArc(gold.copy(alpha = 0.55f), angle, 70f, false, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(),
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                }
+                Box(Modifier.size(104.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFFFFC21A)),
+                    contentAlignment = Alignment.Center) {
+                    androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.kurmashev.moneta.R.drawable.ic_zeni_fg), null,
+                        modifier = Modifier.fillMaxSize())
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            Text("ZENI", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 4.sp)
         }
     }
 }

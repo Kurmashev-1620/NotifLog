@@ -1,6 +1,12 @@
 package com.kurmashev.moneta.ui
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.draw.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -67,7 +73,8 @@ fun rememberTotal(): Pair<Double, List<String>> {
 }
 
 @Composable
-fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, String?) -> Unit, onInbox: () -> Unit, onTrip: () -> Unit = {}, onCandles: () -> Unit = {}, onRecurring: () -> Unit = {}) {
+fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, String?) -> Unit, onInbox: () -> Unit, onTrip: () -> Unit = {}, onCandles: () -> Unit = {}, onRecurring: () -> Unit = {},
+               onSync: () -> Unit = {}) {
     val dao = MonetaApp.dao
     val base = MonetaApp.instance.prefs.baseCurrency
 
@@ -145,19 +152,34 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                             }
                         }
                     }
+                    // Баланс: число плавно меняется (ТЗ 3.2, 8.2); нажатие — график капитала
                     Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onCandles), verticalAlignment = Alignment.CenterVertically) {
-                        Text(money(total, base), color = C.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        ZeniAmount(total, base, 36.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
                         Spacer(Modifier.width(10.dp))
-                        Icon(Icons.Filled.CandlestickChart, "График капитала", tint = C.Income, modifier = Modifier.size(26.dp))
+                        Icon(Icons.Filled.CandlestickChart, "График капитала", tint = C.Income, modifier = Modifier.size(24.dp))
                     }
-                    if (missing.isNotEmpty()) Text("Не вошло в итог — нет курса: ${missing.joinToString()}", color = C.Gold, fontSize = 12.sp)
+                    // FIN-001 + ТЗ 3.2: компактное предупреждение, по нажатию — какие счета не вошли
+                    if (missing.isNotEmpty()) {
+                        var showMissing by remember { mutableStateOf(false) }
+                        Row(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp)).clickable { showMissing = !showMissing }.padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(ZC.Warn))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Без курса, не в итоге: ${missing.size} ${plural(missing.size, "счёт", "счёта", "счетов")}", color = ZC.Warn, fontSize = 12.sp)
+                            Icon(if (showMissing) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = ZC.Warn, modifier = Modifier.size(16.dp))
+                        }
+                        AnimatedVisibility(showMissing, enter = Motion.expandIn, exit = Motion.collapseOut) {
+                            Text(missing.joinToString("\n"), color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
+                        }
+                    }
+                    SyncLine(onSync)
                 }
             }
             // ---- Расходы / Доходы — карточки-переключатели с суммами периода ----
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TypeCard("Расходы", "−" + money(expSum, base), C.Expense, expense, Modifier.weight(1f)) { expense = true }
-                    TypeCard("Доходы", "+" + money(incSum, base), C.Income, !expense, Modifier.weight(1f)) { expense = false }
+                    TypeCard("Расходы", expSum, "−", base, C.Expense, expense, Modifier.weight(1f)) { expense = true }
+                    TypeCard("Доходы", incSum, "+", base, C.Income, !expense, Modifier.weight(1f)) { expense = false }
                 }
             }
             // ---- Период ----
@@ -165,7 +187,7 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     PeriodTabs(ptype) { ptype = it; offset = 0 }
                     if (ptype == PeriodType.PERIOD) PeriodRangeBar { periodVer++ }
-                    else PeriodArrows(r.label, offset) { offset = it }
+                    else PeriodArrows(r.label, offset, onPick = { ms -> offset = offsetFor(ptype, ms) }) { offset = it }
                     if (present.size > 1 || present.any { it != base }) {
                         CurrencyChips(present, filter, base, Modifier.padding(bottom = 6.dp)) { curFilter = it }
                     }
@@ -178,12 +200,12 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                         .padding(vertical = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (Appearance.chart == "bar") Column(Modifier.padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(money(periodSum, shownCur), color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                        Text(if (slices.isEmpty()) "нет операций" else if (filter != null) "только ${symbol(filter)}" else if (expense) "расходы за период" else "доходы за период",
+                    if (Appearance.chart != "donut") Column(Modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (filter != null) "только ${symbol(filter)}" else if (expense) "расходы за период" else "доходы за период",
                             color = C.Dim, fontSize = 12.sp)
+                        ZeniAmount(periodSum, shownCur, 28.sp, weight = FontWeight.SemiBold)
                         Spacer(Modifier.height(14.dp))
-                        StackedBar(slices)
+                        DistributionBar(slices, shownCur, key = "$expense|${r.from}|${r.to}|$filter") { onCategory(it.category.id, ptype, offset, filter) }
                     } else Donut(slices, Modifier.size(210.dp)) {
                         Text(if (expense) "расходы" else "доходы", color = C.Dim, fontSize = 12.sp)
                         FitText(money(periodSum, shownCur), C.Text, 24.sp, weight = FontWeight.Bold)
@@ -239,57 +261,93 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                     else -> RoundedCornerShape(0.dp)
                 }
                 Column(Modifier.padding(horizontal = 16.dp).clip(shape).background(C.Card)) {
-                    if (i > 0) HorizontalDivider(Modifier.padding(start = 58.dp), color = C.CardHi, thickness = 1.dp)
+                    if (i > 0) HorizontalDivider(Modifier.padding(start = 58.dp), color = ZC.Divider, thickness = 1.dp)
                     CategoryRow(s, shownCur, maxShare, canExpand, open, catBudget[s.category.id]?.amount,
                         onToggle = { if (open) expanded.remove(s.category.id) else expanded.add(s.category.id) },
-                        subs = if (open) parts.map { (cid, sum) -> (cid?.let { id -> cats.firstOrNull { it.id == id }?.name } ?: "Без подкатегории") to sum } else emptyList()
+                        subs = parts.filter { canExpand }.map { (cid, sum) -> (cid?.let { id -> cats.firstOrNull { it.id == id }?.name } ?: "Без подкатегории") to sum }
                     ) { onCategory(s.category.id, ptype, offset, filter) }
                 }
             }
         }
         FloatingActionButton(
             onClick = { onAdd(type) },
-            containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(22.dp),
+            containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(18.dp),
             elevation = FloatingActionButtonDefaults.elevation(4.dp),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).size(62.dp)
-        ) { Icon(Icons.Filled.Add, "Добавить", Modifier.size(30.dp)) }
+            modifier = Modifier.align(Alignment.BottomEnd).padding(Z.gutter).size(Z.fab)
+        ) { Icon(Icons.Filled.Add, "Добавить", Modifier.size(28.dp)) }
     }
 }
 
-/** Карточка-переключатель «Расходы» / «Доходы» с суммой за период */
+/** Карточка-переключатель «Расходы» / «Доходы» (ТЗ 3.3): обе одинаково яркие, выбранная — с тонкой цветной рамкой */
 @Composable
-private fun TypeCard(title: String, value: String, color: Color, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun TypeCard(title: String, value: Double, sign: String, cur: String, color: Color, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val border by animateColorAsState(if (selected) color.copy(alpha = 0.8f) else ZC.Divider, Motion.tween(Motion.TAB), label = "tc")
     Column(
-        modifier.clip(RoundedCornerShape(18.dp)).background(if (selected) C.Card else Color.Transparent)
-            .border(1.dp, if (selected) color.copy(alpha = 0.55f) else C.CardHi, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp)
+        modifier.clip(RoundedCornerShape(Z.rCard)).background(C.Card)
+            .border(if (selected) 1.5.dp else 1.dp, border, RoundedCornerShape(Z.rCard))
+            .pressable(haptic = true, onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(color))
             Spacer(Modifier.width(6.dp))
-            Text(title, color = if (selected) C.Text else C.Dim, fontSize = 13.sp)
+            Text(title, color = C.Text, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
         }
         Spacer(Modifier.height(4.dp))
-        FitText(value, if (Appearance.coloredAmounts) color.copy(alpha = if (selected) 1f else 0.6f) else if (selected) C.Text else C.Dim,
-            18.sp, weight = FontWeight.SemiBold)
+        ZeniAmount(value, cur, 18.sp, color = if (Appearance.coloredAmounts) color else C.Text, prefix = sign)
     }
+}
+
+/** Строка синхронизации с Google (ТЗ 3.2): только подтверждённые факты — когда была последняя успешная, есть ли несохранённое */
+@Composable
+private fun SyncLine(onClick: () -> Unit) {
+    val prefs = MonetaApp.instance.prefs
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(5_000); tick++ } }
+    val on = remember(tick) { prefs.googleOn }
+    if (!on) return
+    val last = remember(tick) { prefs.lastSync }
+    val ok = remember(tick) { prefs.lastSyncOk }
+    val dirty = remember(tick) { prefs.dirty }
+    val (text, col) = when {
+        !ok -> "Ошибка синхронизации — подробнее" to C.Expense
+        dirty -> "Есть изменения, ждут отправки в Google" to ZC.Warn
+        last > 0 -> "Синхронизировано · ${agoShort(last)}" to C.Income
+        else -> "Синхронизация ещё не выполнялась" to ZC.Inactive
+    }
+    ZeniStatus(text, col, Modifier.padding(top = 6.dp), onClick = onClick)
+}
+
+private fun agoShort(ms: Long): String {
+    val m = (System.currentTimeMillis() - ms) / 60_000
+    return when {
+        m < 1 -> "только что"
+        m < 60 -> "$m мин назад"
+        m < 24 * 60 -> "${m / 60} ч назад"
+        else -> java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale("ru")).format(java.util.Date(ms))
+    }
+}
+
+fun plural(n: Int, one: String, few: String, many: String): String {
+    val m10 = n % 10; val m100 = n % 100
+    return if (m10 == 1 && m100 != 11) one else if (m10 in 2..4 && m100 !in 12..14) few else many
+}
+
+/** Смещение периода (0 — текущий, −1 — прошлый…), в который попадает дата — для выбора по календарю */
+fun offsetFor(type: PeriodType, ms: Long): Int {
+    if (type == PeriodType.PERIOD) return 0
+    var o = 0
+    while (o > -20000) {
+        val r = range(type, o)
+        if (ms >= r.from) return o
+        o--
+    }
+    return 0
 }
 
 @Composable
 fun PeriodTabs(selected: PeriodType, onSelect: (PeriodType) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(3.dp)) {
-        PeriodType.values().forEach { p ->
-            val sel = p == selected
-            Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (sel) C.CardHi else Color.Transparent)
-                    .clickable { onSelect(p) }.padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(p.label, color = if (sel) C.Text else C.Dim, fontSize = 13.sp,
-                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
-            }
-        }
-    }
+    // ТЗ 3.4: сегментированный переключатель с плавно переезжающим индикатором
+    ZeniSegmented(PeriodType.values().toList(), selected, { it.label }, onSelect = onSelect)
 }
 
 /** Вкладка «Период»: даты «с — по» и переключатель «За всё время» */
@@ -336,10 +394,26 @@ private fun DateBox(label: String, value: String, active: Boolean, modifier: Mod
 }
 
 @Composable
-fun PeriodArrows(label: String, offset: Int, onOffset: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+fun PeriodArrows(label: String, offset: Int, onPick: ((Long) -> Unit)? = null, onOffset: (Int) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton({ onOffset(offset - 1) }) { Icon(Icons.Filled.ChevronLeft, "Назад", tint = C.Dim) }
-        Text(label, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+        // нажатие на дату — календарь (ТЗ 3.4)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            AnimatedContent(label, transitionSpec = {
+                (fadeIn(Motion.tween(Motion.TAB)) togetherWith fadeOut(Motion.tween(Motion.TAB / 2)))
+            }, label = "period") { l ->
+                Text(l, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                        .then(if (onPick != null) Modifier.clickable {
+                            val c = java.util.Calendar.getInstance()
+                            android.app.DatePickerDialog(ctx, { _, y, m, d ->
+                                onPick(java.util.Calendar.getInstance().apply { clear(); set(y, m, d) }.timeInMillis)
+                            }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH))
+                                .apply { datePicker.maxDate = System.currentTimeMillis() }.show()
+                        } else Modifier).padding(horizontal = 10.dp, vertical = 6.dp))
+            }
+        }
         IconButton({ if (offset < 0) onOffset(offset + 1) }, enabled = offset < 0) {
             Icon(Icons.Filled.ChevronRight, "Вперёд", tint = if (offset < 0) C.Dim else Color.Transparent)
         }
@@ -356,14 +430,7 @@ fun CurrencyChips(present: List<String>, selected: String?, base: String, modifi
 }
 
 @Composable
-fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
-    Text(
-        text, color = if (selected) C.OnAccent else C.Text, fontSize = 13.sp,
-        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (selected) C.Gold else C.CardHi)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp)
-    )
-}
+fun Chip(text: String, selected: Boolean, onClick: () -> Unit) = ZeniFilterChip(text, selected, onClick)
 
 @Composable
 private fun HeaderTab(text: String, selected: Boolean, onClick: () -> Unit) {
@@ -401,10 +468,11 @@ fun Donut(slices: List<CatSlice>, modifier: Modifier, center: @Composable Column
 
 /** Текст в одну строку, который уменьшает шрифт, пока не поместится (точные суммы вместо «1,21 млн») */
 @Composable
-fun FitText(text: String, color: Color, maxSize: TextUnit, minSize: TextUnit = 11.sp, weight: FontWeight? = null, modifier: Modifier = Modifier) {
+fun FitText(text: String, color: Color, maxSize: TextUnit, minSize: TextUnit = 11.sp, weight: FontWeight? = null, modifier: Modifier = Modifier,
+            style: androidx.compose.ui.text.TextStyle = Tnum) {
     var size by remember(text, maxSize) { mutableStateOf(maxSize) }
     var ready by remember(text, maxSize) { mutableStateOf(false) }
-    Text(text, color = color, fontSize = size, fontWeight = weight, maxLines = 1, softWrap = false,
+    Text(text, color = color, fontSize = size, fontWeight = weight, maxLines = 1, softWrap = false, style = style,
         modifier = modifier.drawWithContent { if (ready) drawContent() },
         onTextLayout = { r -> if (r.didOverflowWidth && size.value > minSize.value) size = (size.value * 0.9f).sp else ready = true })
 }
@@ -424,15 +492,80 @@ fun CatIcon(key: String, color: Long, size: Int = 44) {
     }
 }
 
-/** Горизонтальная полоса долей категорий — альтернатива кольцу */
+/** Горизонтальная полоса долей категорий (простая, без взаимодействия) */
 @Composable
 fun StackedBar(slices: List<CatSlice>, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)).background(C.CardHi)) {
+    Row(modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)).background(ZC.Elevated)) {
         slices.filter { it.share > 0.004 }.forEach { s ->
             Box(Modifier.weight(s.share.toFloat()).fillMaxHeight().padding(end = 1.5.dp).background(C.cat(s.category.color)))
         }
     }
 }
+
+/**
+ * Распределение по категориям (ТЗ 3.7): многоцветная полоса.
+ * Сегменты вырастают при смене периода/типа; нажатие на сегмент — название, сумма и доля;
+ * повторное нажатие (или «Открыть») — экран категории. В режиме конфиденциальности доли скрыты.
+ */
+@Composable
+fun DistributionBar(slices: List<CatSlice>, cur: String, key: String, onOpen: (CatSlice) -> Unit) {
+    val grow = remember { Animatable(0f) }
+    LaunchedEffect(key) { grow.snapTo(0f); grow.animateTo(1f, Motion.tween(Motion.CHART)) }
+    var sel by remember(key) { mutableStateOf<String?>(null) }
+    val view = androidx.compose.ui.platform.LocalView.current
+    val visible = slices.filter { it.share > 0.003 }
+    val hidden = Privacy.hide
+    val bg = ZC.Elevated
+    val colors = visible.map { C.cat(it.category.color) }
+    Canvas(
+        Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(8.dp))
+            .pointerInput(visible, hidden) {
+                detectTapGestures { pos ->
+                    if (hidden || visible.isEmpty()) return@detectTapGestures
+                    var x = 0f
+                    val hit = visible.firstOrNull { s -> x += size.width * s.share.toFloat(); pos.x <= x } ?: visible.last()
+                    Haptic.tick(view)
+                    if (sel == hit.category.id) onOpen(hit) else sel = hit.category.id
+                }
+            }
+    ) {
+        drawRect(bg)
+        if (hidden) return@Canvas
+        var x = 0f
+        val total = size.width * grow.value
+        visible.forEachIndexed { i, s ->
+            val w = size.width * s.share.toFloat() * grow.value
+            if (x >= total) return@forEachIndexed
+            val dim = sel != null && sel != s.category.id
+            drawRect(colors[i].copy(alpha = if (dim) 0.35f else 1f), Offset(x, 0f), Size((w - 2f).coerceAtLeast(1f), size.height))
+            x += w
+        }
+    }
+    val s = visible.firstOrNull { it.category.id == sel }
+    AnimatedContent(when { slices.isEmpty() -> "empty"; s != null -> s.category.id; else -> "" }, transitionSpec = {
+        fadeIn(Motion.tween(Motion.TOAST)) togetherWith fadeOut(Motion.tween(Motion.TOAST / 2))
+    }, label = "seg") { st ->
+        when {
+            st == "empty" -> Text("Нет операций за этот период", color = C.Dim, fontSize = 13.sp,
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = TextAlign.Center)
+            s != null && st == s.category.id -> Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(12.dp))
+                .background(ZC.Elevated).clickable { onOpen(s) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(C.cat(s.category.color)))
+                Spacer(Modifier.width(8.dp))
+                Text(s.category.name, color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("${money(s.sum, cur)} · ${pct(s.share)}", color = C.Text, fontSize = 14.sp, style = Tnum, maxLines = 1)
+                Icon(Icons.Filled.ChevronRight, "Открыть", tint = C.Dim, modifier = Modifier.size(18.dp))
+            }
+            else -> if (slices.isNotEmpty() && !hidden) Text("Нажмите на цвет — увидите категорию", color = ZC.Inactive, fontSize = 12.sp,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** Доля в процентах: меньше 1% — «<1%», чтобы не было «0%» у ненулевой категории */
+fun pct(share: Double): String = if (Privacy.hide) "•••" else if (share > 0 && share < 0.01) "<1%" else "${Math.round(share * 100)}%"
 
 @Composable
 private fun CategoryRow(
@@ -449,7 +582,7 @@ private fun CategoryRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(s.category.name, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(money(s.sum, cur), color = if (budget != null && s.sum > budget) C.Expense
+                    Text(money(s.sum, cur), style = Tnum, color = if (budget != null && s.sum > budget) C.Expense
                         else if (Appearance.coloredAmounts) (if (s.category.type == OpType.INCOME) C.Income else C.Expense) else C.Text,
                         fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
@@ -457,33 +590,34 @@ private fun CategoryRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // полоска: доля категории (или заполнение бюджета)
                     // UI-001: полоса = доля от всех расходов периода (рядом подписаны те же %), а не от самой крупной категории
-                    val frac = if (budget != null) (s.sum / budget).coerceIn(0.0, 1.0) else s.share.coerceIn(0.0, 1.0)
-                    Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(C.CardHi)) {
-                        Box(Modifier.fillMaxWidth(frac.toFloat().coerceAtLeast(0.02f)).fillMaxHeight().clip(RoundedCornerShape(2.dp))
-                            .background(if (budget != null) budgetColor(s.sum / budget) else col))
-                    }
+                    val frac = if (Privacy.hide) 0.0 else if (budget != null) (s.sum / budget).coerceIn(0.0, 1.0) else s.share.coerceIn(0.0, 1.0)
+                    ZeniProgress(frac.toFloat(), if (budget != null) budgetColor(s.sum / budget) else col, Modifier.weight(1f))
                     Spacer(Modifier.width(10.dp))
-                    Text(if (budget != null) "из ${moneyShort(budget, cur)}" else "${Math.round(s.share * 100)}%",
-                        color = C.Dim, fontSize = 12.sp)
+                    Text(if (budget != null) "из ${moneyShort(budget, cur)}" else pct(s.share),
+                        color = C.Dim, fontSize = 12.sp, style = Tnum)
                 }
             }
             if (canExpand) {
                 Spacer(Modifier.width(6.dp))
-                Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, "Подкатегории", tint = C.Dim,
-                    modifier = Modifier.size(28.dp).clip(CircleShape).clickable(onClick = onToggle).padding(2.dp))
+                val rot by animateFloatAsState(if (open) 180f else 0f, Motion.tween(Motion.EXPAND), label = "chev")
+                Icon(Icons.Filled.ExpandMore, if (open) "Свернуть подкатегории" else "Подкатегории", tint = C.Dim,
+                    modifier = Modifier.size(Z.touch - 8.dp).clip(CircleShape).clickable(onClick = onToggle).padding(6.dp)
+                        .graphicsLayer { rotationZ = rot })
             }
         }
-        if (subs.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = 58.dp, end = 12.dp, bottom = 6.dp)) {
+        AnimatedVisibility(open && subs.isNotEmpty(), enter = Motion.expandIn, exit = Motion.collapseOut) {
+        Column(Modifier.fillMaxWidth().padding(start = 58.dp, end = 12.dp, bottom = 6.dp)) {
             subs.forEach { (name, sum) ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(6.dp).clip(CircleShape).background(if (name == "Без подкатегории") C.Dim else col))
                     Spacer(Modifier.width(10.dp))
                     Text(name, color = if (name == "Без подкатегории") C.Dim else C.Text, fontSize = 14.sp,
                         modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(money(sum, cur), color = C.Text, fontSize = 14.sp)
+                    Text(money(sum, cur), color = C.Text, fontSize = 14.sp, style = Tnum)
                     Spacer(Modifier.width(if (canExpand) 34.dp else 0.dp))
                 }
             }
+        }
         }
     }
 }
