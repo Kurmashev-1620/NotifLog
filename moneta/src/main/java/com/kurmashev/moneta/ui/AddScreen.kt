@@ -267,6 +267,12 @@ fun AddScreen(
                     if (account != null) Text(money(bal[account.id] ?: 0.0, account.currency), color = C.Dim, fontSize = 14.sp)
                     Icon(Icons.Filled.ArrowDropDown, null, tint = C.Dim)
                 }
+                // избранные счета — выбор одним нажатием
+                val favs = accounts.filter { it.favorite }
+                if (favs.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    favs.forEach { a -> ZeniFilterChip("★ ${a.name}", a.id == account?.id) { accountId = a.id; rateEdited = false } }
+                }
 
                 // ---- Категория: 7 частых + «Ещё» ----
                 Label("Категория")
@@ -390,7 +396,7 @@ fun AddScreen(
         title = { Text("Выберите счёт", color = C.Text) },
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                listItems(accounts, key = { it.id }) { a ->
+                listItems(accounts.sortedByDescending { it.favorite }, key = { it.id }) { a ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .clickable { accountId = a.id; rateEdited = false; accDialog = false }.padding(vertical = 8.dp),
@@ -401,7 +407,7 @@ fun AddScreen(
                         CatIcon(a.icon, a.color, 36)
                         Spacer(Modifier.width(10.dp))
                         Column {
-                            Text(a.name, color = C.Text, fontSize = 16.sp)
+                            Text((if (a.favorite) "★ " else "") + a.name, color = C.Text, fontSize = 16.sp)
                             Text(money(bal[a.id] ?: 0.0, a.currency), color = C.Dim, fontSize = 13.sp)
                         }
                     }

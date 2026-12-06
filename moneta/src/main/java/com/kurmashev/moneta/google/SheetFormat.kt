@@ -20,7 +20,7 @@ import org.json.JSONObject
  *   Путешествия · Чеки · Бюджеты · Регулярные — подробности
  */
 object SheetFormat {
-    const val LAYOUT = 3            // версия раскладки: при изменении старые таблицы перестраиваются
+    const val LAYOUT = 4            // версия раскладки: при изменении старые таблицы перестраиваются
     const val TITLE = "ZENI — мои финансы"
     private const val FONT = "Roboto"
     private const val WHITE = 0xFFFFFFL
@@ -33,7 +33,7 @@ object SheetFormat {
         SheetDef(Boards.OVERVIEW_ID, Boards.OVERVIEW, true, 26),
         SheetDef(1, SheetRows.OPS, false, 16),
         SheetDef(2, SheetRows.TRANSFERS, false, 11),
-        SheetDef(3, SheetRows.ACCOUNTS, false, 10),
+        SheetDef(3, SheetRows.ACCOUNTS, false, 12),
         SheetDef(4, SheetRows.CATEGORIES, false, 10),
         SheetDef(6, SheetRows.TRIPS, false, 10),
         SheetDef(5, SheetRows.RECEIPTS, false, 9),
@@ -213,7 +213,7 @@ object SheetFormat {
         r += numFmt(columns(2, 4, 5), "NUMBER", MONEY)
         r += numFmt(columns(2, 6, 7), "NUMBER", MONEY)
         // Счета
-        sheet(3, 10, listOf(1..1 to 200, 2..2 to 70, 3..5 to 140, 8..8 to 220, 9..9 to 80))
+        sheet(3, 12, listOf(1..1 to 200, 2..2 to 70, 3..5 to 140, 8..8 to 220, 9..9 to 80, 10..10 to 110, 11..11 to 90))
         r += numFmt(columns(3, 3, 6), "NUMBER", MONEY)
         r += styleText(columns(3, 7, 8), color = MUTED)
         // Категории

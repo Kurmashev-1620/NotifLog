@@ -10,6 +10,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -79,14 +82,27 @@ fun AccountScreen(
                     if (acc != null) CatIcon(acc.icon, acc.color, 34)
                     Spacer(Modifier.width(10.dp))
                     Text(acc?.name ?: "Счёт", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
-                    if (acc != null && !acc.deleted) IconButton({ edit = true }) { Icon(Icons.Filled.Edit, "Изменить счёт", tint = C.Text) }
+                    if (acc != null && !acc.deleted) {
+                        val scope = rememberCoroutineScope()
+                        val view = androidx.compose.ui.platform.LocalView.current
+                        // избранное — одним нажатием (меняется только отметка, updatedAt — для синхронизации)
+                        IconButton({
+                            Haptic.tick(view)
+                            scope.launch { MonetaApp.dao.upsertAccount(acc.copy(favorite = !acc.favorite, updatedAt = System.currentTimeMillis())) }
+                        }) {
+                            Icon(if (acc.favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                                if (acc.favorite) "Убрать из избранного" else "В избранное", tint = if (acc.favorite) C.Gold else C.Text)
+                        }
+                        IconButton({ edit = true }) { Icon(Icons.Filled.Edit, "Изменить счёт", tint = C.Text) }
+                    }
                 }
                 if (acc != null) {
                     val b = bal[acc.id] ?: 0.0
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         ZeniAmount(b, acc.currency, 32.sp, color = if (b < -0.004) C.Expense else C.Text)
                     }
-                    Text(if (acc.deleted) "${acc.currency} · Закрыт — история сохранена" else acc.currency + if (acc.hidden) " · не в «Всего»" else "",
+                    Text(listOfNotNull(acc.currency, AccountKind.label(acc.kind).takeIf { acc.kind.isNotEmpty() },
+                            if (acc.deleted) "Закрыт — история сохранена" else null, if (acc.hidden && !acc.deleted) "не в «Всего»" else null).joinToString(" · "),
                         color = C.Dim, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 }
             }

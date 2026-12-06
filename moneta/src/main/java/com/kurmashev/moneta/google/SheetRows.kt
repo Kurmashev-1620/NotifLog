@@ -41,7 +41,9 @@ object SheetRows {
     )
     val TRANSFERS_HEADER = listOf("ID", "Дата", "Со счёта", "На счёт", "Списано", "Валюта", "Зачислено", "Валюта", "Комментарий",
         "ID со счёта", "ID на счёт")
-    val ACCOUNTS_HEADER = listOf("ID", "Счёт", "Валюта", "Начальный остаток", "Баланс", "Баланс в основной", "Не в итого", "Иконка", "Названия в уведомлениях", "Закрыт")
+    val ACCOUNTS_HEADER = listOf("ID", "Счёт", "Валюта", "Начальный остаток", "Баланс", "Баланс в основной", "Не в итого", "Иконка", "Названия в уведомлениях", "Закрыт",
+        // v9: два новых столбца в конце; тип — системный идентификатор (cash, card, bank…), пусто — «Не указан»
+        "Тип", "Избранное")
     fun categoriesHeader(base: String) = listOf("ID", "Название", "Тип", "Иконка", "Цвет", "Родитель",
         "Операций", "Всего, ${symbol(base)}", "За 12 мес., ${symbol(base)}", "Последняя")
 
@@ -93,7 +95,8 @@ object SheetRows {
 
     fun accountRow(a: AccountEntity, balance: Double, balanceBase: Double?): List<Any> = listOf(
         a.id, a.name, a.currency, round2(a.initialBalance), round2(balance), balanceBase?.let { round2(it) } ?: "",
-        if (a.hidden) "да" else "", a.icon, a.aliases, if (a.deleted) "да" else ""
+        if (a.hidden) "да" else "", a.icon, a.aliases, if (a.deleted) "да" else "",
+        a.kind, if (a.favorite) "да" else ""
     )
 
     /** Сколько операций у категории, сумма за всё время и за 12 месяцев, дата последней (для листа «Категории») */

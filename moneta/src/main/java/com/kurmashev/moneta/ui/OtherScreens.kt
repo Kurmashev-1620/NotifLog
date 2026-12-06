@@ -180,8 +180,10 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
     var newAcc by remember { mutableStateOf(false) }
     var showDeleted by remember { mutableStateOf(false) }
     val deletedAccs by remember { MonetaApp.dao.deletedAccounts() }.collectAsState(emptyList())
-    // ТЗ 6: режимы просмотра. «Тип» и «Избранное» требуют новых полей счёта — ждут согласования (docs/ZENI-AUDIT.md, раздел 12)
-    var archive by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // ТЗ 6: режимы просмотра — Все / По типу / По валютам / Избранное / Архив (выбор запоминается)
+    var mode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(AccountGroups.mode()) }
+    val archive = mode == "arch"
+    fun setMode(m: String) { mode = m; AccountGroups.setMode(m) }
     val collapsed = remember { mutableStateListOf<String>().apply { addAll(AccountGroups.load()) } }
     val rates by Store.rates.collectAsState()
     val scope = rememberCoroutineScope()
@@ -205,7 +207,7 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
                             }
                         }) { Text("Готово", color = C.Gold, fontWeight = FontWeight.SemiBold) }
                         else if (!archive) {
-                            IconButton({ order.clear(); order.addAll(accounts); Appearance.accountsGrouped = false; Appearance.save(); reorder = true }) {
+                            IconButton({ order.clear(); order.addAll(accounts); setMode("all"); reorder = true }) {
                                 Icon(Icons.Filled.SwapVert, "Изменить порядок", tint = C.Text)
                             }
                         }
@@ -214,14 +216,12 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
                     ZeniAmount(total.first, base, 30.sp)
                     if (!reorder) {
                         Spacer(Modifier.height(12.dp))
-                        val modes = listOf("all", "cur", "arch")
-                        val mode = if (archive) "arch" else if (Appearance.accountsGrouped) "cur" else "all"
-                        ZeniSegmented(modes, mode, { when (it) { "all" -> "Все"; "cur" -> "По валютам"; else -> "Архив" + if (deletedAccs.isNotEmpty()) " · ${deletedAccs.size}" else "" } },
-                            modifier = Modifier.padding(end = 8.dp)) {
-                            when (it) {
-                                "arch" -> archive = true
-                                else -> { archive = false; Appearance.accountsGrouped = it == "cur"; Appearance.save() }
-                            }
+                        val favN = accounts.count { it.favorite }
+                        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("all" to "Все", "kind" to "По типу", "cur" to "По валютам",
+                                "fav" to "Избранное" + if (favN > 0) " · $favN" else "",
+                                "arch" to "Архив" + if (deletedAccs.isNotEmpty()) " · ${deletedAccs.size}" else ""
+                            ).forEach { (k, l) -> ZeniFilterChip(l, mode == k) { setMode(k) } }
                         }
                     }
                 }
@@ -303,35 +303,62 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
                         color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 22.dp))
                 }
             } else {
-                val groups = if (Appearance.accountsGrouped)
-                    accounts.groupBy { it.currency }.toList().sortedBy { if (it.first == base) "" else it.first }
-                else listOf("" to accounts)
-                groups.forEach { (cur, list) ->
-                    val open = cur.isEmpty() || cur !in collapsed
-                    if (cur.isNotEmpty()) item(key = "h$cur") {
-                        // заголовок группы: валюта, число счетов, сумма; нажатие сворачивает (состояние запоминается)
-                        val sum = list.filter { !it.hidden }.sumOf { bal[it.id] ?: 0.0 }
-                        val inBase = if (cur == base) null else Rates.convertLatest(rates, sum, cur, base)
+                // Группы. Закрытые счета сюда не попадают (они в «Архиве») и в суммы не входят.
+                val groups: List<Triple<String, String, List<AccountEntity>>> = when (mode) {
+                    "cur" -> accounts.groupBy { it.currency }.toList().sortedBy { if (it.first == base) "" else it.first }
+                        .map { (c, l) -> Triple("cur:$c", "${symbol(c)}  $c", l) }
+                    "kind" -> {
+                        val order = AccountKind.ALL.keys.toList()
+                        accounts.groupBy { if (AccountKind.known(it.kind)) it.kind else AccountKind.NONE }.toList()
+                            .sortedBy { (k, _) -> if (k == AccountKind.NONE) Int.MAX_VALUE else order.indexOf(k) }
+                            .map { (k, l) -> Triple("kind:$k", AccountKind.label(k), l) }
+                    }
+                    "fav" -> listOf(Triple("", "", accounts.filter { it.favorite }))
+                    else -> listOf(Triple("", "", accounts))
+                }
+                if (mode == "fav" && groups.single().third.isEmpty()) item(key = "favEmpty") {
+                    ZeniEmptyState("Нет избранных счетов", "Откройте счёт и нажмите ☆ — он появится здесь и в быстром выборе при вводе операции.",
+                        Icons.Filled.StarBorder)
+                }
+                if (mode == "kind" && accounts.all { it.kind.isEmpty() }) item(key = "kindHint") {
+                    Text("Типы ещё не назначены. Откройте счёт → карандаш → «Тип счёта». Сам по названию тип не определяется.",
+                        color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 10.dp))
+                }
+                groups.forEach { (key, title, list) ->
+                    if (list.isEmpty()) return@forEach
+                    val open = key.isEmpty() || key !in collapsed
+                    if (key.isNotEmpty()) item(key = "h$key") {
+                        // заголовок группы: название, число счетов, сумма в основной валюте; нажатие сворачивает (запоминается)
+                        val counted = list.filter { !it.hidden }
+                        var sumBase = 0.0
+                        var noRate = 0
+                        counted.forEach { a ->
+                            val b = bal[a.id] ?: 0.0
+                            val v = Rates.convertLatest(rates, b, a.currency, base)
+                            if (v != null) sumBase += v else if (b != 0.0) noRate++
+                        }
                         val rot by androidx.compose.animation.core.animateFloatAsState(if (open) 0f else -90f, Motion.tween(Motion.GROUP), label = "g")
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 10.dp).clip(RoundedCornerShape(12.dp))
-                            .clickable { if (open) collapsed.add(cur) else collapsed.remove(cur); AccountGroups.save(collapsed) }
+                            .clickable { if (open) collapsed.add(key) else collapsed.remove(key); AccountGroups.save(collapsed) }
                             .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.ExpandMore, if (open) "Свернуть" else "Развернуть", tint = C.Dim,
                                 modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = rot })
                             Spacer(Modifier.width(6.dp))
-                            Text("${symbol(cur)}  $cur · ${list.size}", color = C.Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                            Text("$title · ${list.size}", color = C.Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(money(sum, cur), color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium, style = Tnum)
-                                if (inBase != null) Text("≈ ${money(inBase, base)}", color = C.Dim, fontSize = 11.sp, style = Tnum)
+                                Text(money(sumBase, base), color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium, style = Tnum)
+                                if (noRate > 0) Text("неполно: без курса $noRate", color = ZC.Warn, fontSize = 11.sp)
                             }
                         }
-                    } else item(key = "sp") { Spacer(Modifier.height(12.dp)) }
-                    item(key = "g$cur") {
+                    } else item(key = "sp$mode") { Spacer(Modifier.height(12.dp)) }
+                    item(key = "g$key$mode") {
                         AnimatedVisibility(open, enter = Motion.expandIn, exit = Motion.collapseOut) {
                         Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(Z.rCard)).background(C.Card)) {
                             list.forEachIndexed { i, a ->
                                 if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = ZC.Divider, thickness = 1.dp)
-                                AccountRow(a, bal[a.id] ?: 0.0, base, rates, showCurrency = !Appearance.accountsGrouped) { onOpen(a.id) }
+                                AccountRow(a, bal[a.id] ?: 0.0, base, rates, showCurrency = mode != "cur",
+                                    showKind = mode != "kind" && a.kind.isNotEmpty()) { onOpen(a.id) }
                             }
                         }
                         }
@@ -361,14 +388,19 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
 
 /** Строка счёта (ТЗ 6.3): ноль — нейтрально, минус — красным, плюс — обычным цветом (не зелёным); эквивалент в основной валюте */
 @Composable
-fun AccountRow(a: AccountEntity, b: Double, base: String, rates: List<RateEntity>, showCurrency: Boolean, onClick: () -> Unit) {
+fun AccountRow(a: AccountEntity, b: Double, base: String, rates: List<RateEntity>, showCurrency: Boolean, showKind: Boolean = false, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         CatIcon(a.icon, a.color, 34)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(a.name, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val sub = listOfNotNull(if (showCurrency) a.currency else null, if (a.hidden) "не в «Всего»" else null).joinToString(" · ")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(a.name, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
+                if (a.favorite) Icon(Icons.Filled.Star, "Избранный", tint = C.Gold, modifier = Modifier.padding(start = 4.dp).size(14.dp))
+            }
+            val sub = listOfNotNull(if (showKind) AccountKind.label(a.kind) else null, if (showCurrency) a.currency else null,
+                if (a.hidden) "не в «Всего»" else null).joinToString(" · ")
             if (sub.isNotEmpty()) Text(sub, color = C.Dim, fontSize = 12.sp, maxLines = 1)
         }
         Column(horizontalAlignment = Alignment.End) {
@@ -387,6 +419,12 @@ object AccountGroups {
     private val p get() = MonetaApp.instance.getSharedPreferences("appearance", 0)
     fun load(): Set<String> = p.getStringSet("accCollapsed", emptySet()) ?: emptySet()
     fun save(v: Collection<String>) { p.edit().putStringSet("accCollapsed", v.toSet()).apply() }
+    /** Режим списка: all | kind | cur | fav | arch. По умолчанию — как было («По валютам» или «Все») */
+    fun mode(): String = p.getString("accMode", null) ?: if (Appearance.accountsGrouped) "cur" else "all"
+    fun setMode(m: String) {
+        p.edit().putString("accMode", m).apply()
+        if (m == "cur" || m == "all") { Appearance.accountsGrouped = m == "cur"; Appearance.save() }
+    }
 }
 
 private fun dayShort(ms: Long) = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale("ru")).format(java.util.Date(ms))
@@ -399,6 +437,9 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
     var start by remember { mutableStateOf(acc?.initialBalance?.let { if (it == 0.0) "" else money(it).replace(" ", "") } ?: "") }
     var hidden by remember { mutableStateOf(acc?.hidden ?: false) }
     var aliases by remember { mutableStateOf(acc?.aliases ?: "") }
+    var kind by remember { mutableStateOf(acc?.kind ?: AccountKind.NONE) }
+    var favorite by remember { mutableStateOf(acc?.favorite ?: false) }
+    var kindMenu by remember { mutableStateOf(false) }
     var iconKey by remember { mutableStateOf(acc?.icon ?: "card") }
     var curMenu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -427,6 +468,22 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
                             DropdownMenuItem(text = { Text("${c.code} ${c.symbol} · ${c.name}") }, onClick = { cur = c.code; curMenu = false })
                         }
                     }
+                }
+                Spacer(Modifier.height(8.dp))
+                // Тип счёта — выбирает владелец; на суммы и знак баланса не влияет
+                Box {
+                    OutlinedButton({ kindMenu = true }) { Text("Тип счёта: ${AccountKind.label(kind)}", color = if (kind.isEmpty()) C.Dim else C.Text) }
+                    DropdownMenu(kindMenu, { kindMenu = false }) {
+                        DropdownMenuItem(text = { Text("Не указан", color = C.Dim) }, onClick = { kind = AccountKind.NONE; kindMenu = false })
+                        AccountKind.ALL.forEach { (k, l) -> DropdownMenuItem(text = { Text(l) }, onClick = { kind = k; kindMenu = false }) }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .clickable { favorite = !favorite }.padding(vertical = 4.dp)) {
+                    Icon(if (favorite) Icons.Filled.Star else Icons.Filled.StarBorder, null, tint = if (favorite) C.Gold else C.Dim)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Избранный счёт", color = C.Text, modifier = Modifier.weight(1f))
+                    Switch(favorite, { favorite = it }, colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold))
                 }
                 Spacer(Modifier.height(8.dp))
                 BasicField(start, { start = it }, "Начальный остаток")
@@ -474,7 +531,7 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
                     MonetaApp.dao.upsertAccount(
                         (acc ?: AccountEntity(name = name, currency = cur)).copy(
                             name = name.trim(), currency = cur, initialBalance = v, hidden = hidden,
-                            icon = iconKey, aliases = aliases.trim(), updatedAt = System.currentTimeMillis()
+                            icon = iconKey, aliases = aliases.trim(), kind = kind, favorite = favorite, updatedAt = System.currentTimeMillis()
                         )
                     )
                     onClose()

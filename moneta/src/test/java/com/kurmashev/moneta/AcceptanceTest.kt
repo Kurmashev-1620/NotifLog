@@ -55,13 +55,14 @@ class AcceptanceTest {
         return sql.map { s ->
             var t = s
             if (t.contains("TABLE `accounts`")) t = t.replace(Regex(",\\s*`aliases` TEXT NOT NULL"), "")
+                .replace(Regex(",\\s*`kind` TEXT NOT NULL"), "").replace(Regex(",\\s*`favorite` INTEGER NOT NULL"), "")
             if (t.contains("TABLE `push_inbox`"))
                 t = t.replace(Regex(",\\s*`accountId` TEXT"), "").replace(Regex(",\\s*`toAccountId` TEXT"), "").replace(Regex(",\\s*`reason` TEXT NOT NULL"), "")
             if (t.contains("TABLE `receipts`"))
                 listOf("status" to "TEXT", "attempts" to "INTEGER", "error" to "TEXT", "resultJson" to "TEXT", "model" to "TEXT",
                     "createdAt" to "INTEGER", "checksum" to "TEXT").forEach { (c, ty) -> t = t.replace(Regex(",\\s*`$c` $ty NOT NULL"), "") }
             t
-        }.also { list -> assertTrue("v7 без новых столбцов", list.none { s -> s.contains("`checksum`") || s.contains("`aliases`") }); added.size }
+        }.also { list -> assertTrue("v7 без новых столбцов", list.none { s -> s.contains("`checksum`") || s.contains("`aliases`") || s.contains("`kind`") }); added.size }
     }
 
     @Test fun migration7to8_keepsData() = runBlocking {
@@ -79,11 +80,12 @@ class AcceptanceTest {
 
         // Room откроет базу v7, выполнит все миграции и сверит схему с сущностями — при расхождении будет исключение
         val db = Room.databaseBuilder(ctx, AppDb::class.java, "mig.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
             .allowMainThreadQueries().build()
         val d = db.dao()
         val a = d.accountsOnce().single()
         assertEquals("Kaspi Gold", a.name); assertEquals(100.0, a.initialBalance, 0.0); assertEquals("", a.aliases)
+        assertEquals("", a.kind); assertEquals(false, a.favorite)
         val r = d.receipt("r1")!!
         assertEquals(ReceiptStatus.CONFIRMED, r.status); assertEquals(650.0, r.total, 0.0); assertEquals(0, r.attempts)
         assertEquals("", d.pendingPush(0, 10).single().reason)

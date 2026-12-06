@@ -40,8 +40,43 @@ data class AccountEntity(
     val updatedAt: Long = System.currentTimeMillis(),
     val deleted: Boolean = false,
     /** Как счёт называется в уведомлениях банка: «Kaspi Gold, Каспи Голд, *1234» — через запятую */
-    val aliases: String = ""
+    val aliases: String = "",
+    /** Тип счёта (v9): системный идентификатор из [AccountKind], пусто — «Не указан». Только для группировки и аналитики */
+    val kind: String = "",
+    /** Избранный счёт (v9): отдельный фильтр и быстрый выбор при вводе операции */
+    val favorite: Boolean = false
 )
+
+/**
+ * Типы счетов. Идентификаторы стабильны и не зависят от языка: хранятся в базе, резервной копии и Google Таблице.
+ * Тип не влияет на расчёты, остатки и знак баланса — только на группировку, фильтры и аналитику.
+ * Автоматически по названию тип не определяется: его назначает владелец.
+ */
+object AccountKind {
+    const val NONE = ""
+    val ALL = linkedMapOf(
+        "cash" to "Наличные",
+        "card" to "Банковские карты",
+        "bank" to "Банковские счета",
+        "deposit" to "Депозиты",
+        "savings" to "Накопления",
+        "invest" to "Инвестиции",
+        "crypto" to "Криптовалюта",
+        "debt" to "Долги и обязательства",
+        "ewallet" to "Электронные кошельки",
+        "other" to "Другое"
+    )
+    fun label(id: String): String = ALL[id] ?: "Не указан"
+    /** Неизвестное значение (например, из более новой версии) не теряется при чтении, но показывается как «Не указан» */
+    fun known(id: String) = id in ALL
+    /** Из таблицы: принимает и идентификатор, и русское название; пустое и непонятное — «Не указан» */
+    fun parse(v: String): String {
+        val t = v.trim()
+        if (t.isEmpty()) return NONE
+        if (t in ALL) return t
+        return ALL.entries.firstOrNull { it.value.equals(t, ignoreCase = true) }?.key ?: NONE
+    }
+}
 
 @Entity(tableName = "categories", indices = [Index("type")])
 data class CategoryEntity(

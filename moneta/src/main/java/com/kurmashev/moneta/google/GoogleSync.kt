@@ -200,7 +200,8 @@ object GoogleSync {
         val goneTrips = dao.deletedTripIds().toHashSet()
 
         // Счета и категории: только добавляем отсутствующие (нужно при восстановлении на новом телефоне)
-        for (r in read(token, id, "'${SheetRows.ACCOUNTS}'!A2:J")) {
+        // A…L: в старых таблицах столбцов «Тип» и «Избранное» нет — тогда «Не указан» и не избранный
+        for (r in read(token, id, "'${SheetRows.ACCOUNTS}'!A2:L")) {
             val aid = SheetRows.str(r.getOrNull(0)); val name = SheetRows.str(r.getOrNull(1))
             val closed = SheetRows.str(r.getOrNull(9)).isNotEmpty()
             if (name.isEmpty() || aid in goneAcc || allAcc.containsKey(aid)) continue
@@ -210,7 +211,8 @@ object GoogleSync {
                 id = aid.ifEmpty { newId() }, name = name, currency = SheetRows.str(r.getOrNull(2)).uppercase().ifEmpty { base },
                 initialBalance = SheetRows.num(r.getOrNull(3)) ?: 0.0, hidden = SheetRows.str(r.getOrNull(6)).isNotEmpty(),
                 icon = SheetRows.str(r.getOrNull(7)).ifEmpty { Importer.guessIcon(name, true) },
-                aliases = SheetRows.str(r.getOrNull(8)), deleted = closed
+                aliases = SheetRows.str(r.getOrNull(8)), deleted = closed,
+                kind = AccountKind.parse(SheetRows.str(r.getOrNull(10))), favorite = SheetRows.str(r.getOrNull(11)).isNotEmpty()
             )
             dao.upsertAccount(a); allAcc[a.id] = a; if (!closed) accs.add(a); changes++
         }
@@ -413,7 +415,7 @@ object GoogleSync {
 
         Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(listOf(
             "'${SheetRows.RECEIPTS}'!A1:I", "'${SheetRows.TRIPS}'!A1:J2000",
-            "'${SheetRows.OPS}'!A1:P", "'${SheetRows.TRANSFERS}'!A1:K", "'${SheetRows.ACCOUNTS}'!A1:J",
+            "'${SheetRows.OPS}'!A1:P", "'${SheetRows.TRANSFERS}'!A1:K", "'${SheetRows.ACCOUNTS}'!A1:L",
             "'${SheetRows.CATEGORIES}'!A1:J"
         ) + listOfNotNull(
             sheets[ReceiptTables.ITEMS_ID]?.let { "'${it.title}'!A1:N" }, sheets[ReceiptTables.MERCHANTS_ID]?.let { "'${it.title}'!A1:J" }

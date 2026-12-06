@@ -378,7 +378,7 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 @Database(
     entities = [AccountEntity::class, CategoryEntity::class, OperationEntity::class, TransferEntity::class, RateEntity::class,
         PushItemEntity::class, SourceRuleEntity::class, MerchantRuleEntity::class, ReceiptEntity::class, TripEntity::class, BudgetEntity::class, RecurringEntity::class],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -387,8 +387,19 @@ abstract class AppDb : RoomDatabase() {
     companion object {
         fun build(ctx: Context): AppDb =
             Room.databaseBuilder(ctx, AppDb::class.java, "moneta.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .build()
+    }
+}
+
+/**
+ * v8 → v9: только тип счёта и избранное (согласовано владельцем). Суммы, идентификаторы и история не затрагиваются;
+ * у всех существующих счетов тип «Не указан», избранного нет. С переходом на Long эта миграция не совмещается.
+ */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE accounts ADD COLUMN kind TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE accounts ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")
     }
 }
 

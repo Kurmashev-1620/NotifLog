@@ -13,12 +13,12 @@ object Backup {
         receipts: List<ReceiptEntity> = emptyList()
     ): String {
         val o = JSONObject()
-        o.put("app", "ZENI"); o.put("version", 3); o.put("base", base); o.put("created", System.currentTimeMillis())
+        o.put("app", "ZENI"); o.put("version", 4); o.put("base", base); o.put("created", System.currentTimeMillis())
         o.put("accounts", JSONArray(accounts.map { a ->
             JSONObject().put("id", a.id).put("name", a.name).put("currency", a.currency)
                 .put("initialBalance", a.initialBalance).put("icon", a.icon).put("color", a.color)
                 .put("hidden", a.hidden).put("sort", a.sort).put("updatedAt", a.updatedAt).put("deleted", a.deleted)
-                .put("aliases", a.aliases)
+                .put("aliases", a.aliases).put("kind", a.kind).put("favorite", a.favorite)
         }))
         o.put("categories", JSONArray(categories.map { c ->
             JSONObject().put("id", c.id).put("name", c.name).put("type", c.type).put("icon", c.icon)
@@ -81,7 +81,9 @@ object Backup {
             o.optJSONArray("accounts").list { a ->
                 AccountEntity(a.getString("id"), a.getString("name"), a.getString("currency"), a.optDouble("initialBalance", 0.0),
                     a.optString("icon", "wallet"), a.optLong("color", 0xFF5CC8A0), a.optBoolean("hidden"), a.optInt("sort"),
-                    a.optLong("updatedAt"), a.optBoolean("deleted"), a.optString("aliases", ""))
+                    a.optLong("updatedAt"), a.optBoolean("deleted"), a.optString("aliases", ""),
+                    // v4: тип и избранное; в копиях v1–v3 их нет — «Не указан» и не избранный
+                    a.optString("kind", ""), a.optBoolean("favorite", false))
             },
             o.optJSONArray("categories").list { c ->
                 CategoryEntity(c.getString("id"), c.getString("name"), c.getString("type"), c.optString("icon", "other"),
