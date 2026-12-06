@@ -36,7 +36,8 @@ class GoogleTest {
 
     @Test fun rowHashIgnoresUpdatedColumnAndDetectsEdits() {
         val row = SheetRows.opRow(op, mapOf("c1" to cat), mapOf("a1" to acc), tz)
-        assertEquals(14, row.size)
+        assertEquals(16, row.size)   // + «ID счёта», «ID чека»
+        assertEquals("a1", row[14])
         assertEquals("Расход", row[2])
         val h = SheetRows.hash(row, 12)
         // как придёт из таблицы: числа без «.0», колонка «Изменено» другая

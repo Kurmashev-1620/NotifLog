@@ -154,6 +154,7 @@ object Classifier {
     /** Неразрывные и узкие пробелы (банки ставят их между разрядами) → обычный пробел */
     fun spaces(s: String) = s.replace('\u00A0', ' ').replace('\u202F', ' ').replace('\u2009', ' ').replace('\u2007', ' ')
 
+    private val TRANSFER_OUT = Regex("(перевод|transfer)")
     private val TRANSFER = Regex("(перевод|переведен|transfer|пополнение (?:сч[её]та|депозита|карты)|между (?:своими )?сч[её]тами|→|->)")
 
     fun classify(pkg: String, app: String, title: String, text: String, trust: Int = 0): Parsed? {
@@ -221,6 +222,8 @@ object Classifier {
         val type = when {
             // Заказ в магазине — это расход, даже если пишут «we received your order»
             isOrder && !isRefund -> TxType.EXPENSE
+            // «Перевод 70 000 ₸ клиенту» без слов «списано/поступил» — исходящий перевод
+            expAt < 0 && incAt < 0 && TRANSFER_OUT.containsMatchIn(t) -> TxType.EXPENSE
             expAt < 0 && incAt < 0 -> TxType.UNKNOWN
             incAt < 0 -> TxType.EXPENSE
             expAt < 0 -> TxType.INCOME
