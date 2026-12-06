@@ -49,7 +49,9 @@ object Rates {
     /** Скачать курсы сегодня, если ещё не скачаны */
     suspend fun refreshToday(dao: MonetaDao) {
         val d = day(System.currentTimeMillis())
-        if (dao.rateCountOn(d) == 0) fetch(dao, d)
+        // ещё раз, если у какого-то счёта (например, USDT) курса нет совсем
+        val noRate = dao.accountsOnce().map { it.currency }.distinct().any { it != "USD" && dao.latestRate(it) == null }
+        if (dao.rateCountOn(d) == 0 || noRate) fetch(dao, d)
     }
 
     /** Скачивает курсы на дату. Несколько источников по очереди. */
@@ -63,7 +65,8 @@ object Rates {
 
         for (u in urls) {
             val map = try { parse(get(u)) } catch (_: Exception) { null } ?: continue
-            val codes = CURRENCIES.map { it.code }.toSet()
+            // все валюты из справочника + те, что есть у счетов (например, USDT, заведённая импортом)
+            val codes = CURRENCIES.map { it.code }.toSet() + dao.accountsOnce().map { it.currency.uppercase() }
             val list = map.filterKeys { it in codes }.map { (c, v) -> RateEntity(d, c, v) }
             if (list.isNotEmpty()) {
                 dao.upsertRates(list)

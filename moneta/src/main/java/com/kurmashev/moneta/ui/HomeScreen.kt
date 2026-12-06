@@ -59,7 +59,8 @@ fun rememberTotal(): Pair<Double, List<String>> {
         accounts.filter { !it.hidden }.forEach { a ->
             val b = bal[a.id] ?: 0.0
             val v = Rates.convertLatest(rates, b, a.currency, base)
-            if (v != null) total += v else if (b != 0.0) missing.add(a.currency)
+            // FIN-001: счёт без курса не считается нулём молча — называем, что именно не вошло в итог
+            if (v != null) total += v else if (b != 0.0) missing.add("${a.name} ${moneyRaw(b, a.currency)}")
         }
         total to missing.distinct()
     }
@@ -149,7 +150,7 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                         Spacer(Modifier.width(10.dp))
                         Icon(Icons.Filled.CandlestickChart, "График капитала", tint = C.Income, modifier = Modifier.size(26.dp))
                     }
-                    if (missing.isNotEmpty()) Text("нет курса: ${missing.joinToString()}", color = C.Dim, fontSize = 12.sp)
+                    if (missing.isNotEmpty()) Text("Не вошло в итог — нет курса: ${missing.joinToString()}", color = C.Gold, fontSize = 12.sp)
                 }
             }
             // ---- Расходы / Доходы — карточки-переключатели с суммами периода ----
@@ -455,7 +456,8 @@ private fun CategoryRow(
                 Spacer(Modifier.height(5.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // полоска: доля категории (или заполнение бюджета)
-                    val frac = if (budget != null) (s.sum / budget).coerceIn(0.0, 1.0) else (s.share / maxShare).coerceIn(0.0, 1.0)
+                    // UI-001: полоса = доля от всех расходов периода (рядом подписаны те же %), а не от самой крупной категории
+                    val frac = if (budget != null) (s.sum / budget).coerceIn(0.0, 1.0) else s.share.coerceIn(0.0, 1.0)
                     Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(C.CardHi)) {
                         Box(Modifier.fillMaxWidth(frac.toFloat().coerceAtLeast(0.02f)).fillMaxHeight().clip(RoundedCornerShape(2.dp))
                             .background(if (budget != null) budgetColor(s.sum / budget) else col))

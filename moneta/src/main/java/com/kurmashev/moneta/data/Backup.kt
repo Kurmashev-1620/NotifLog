@@ -17,6 +17,7 @@ object Backup {
             JSONObject().put("id", a.id).put("name", a.name).put("currency", a.currency)
                 .put("initialBalance", a.initialBalance).put("icon", a.icon).put("color", a.color)
                 .put("hidden", a.hidden).put("sort", a.sort).put("updatedAt", a.updatedAt).put("deleted", a.deleted)
+                .put("aliases", a.aliases)
         }))
         o.put("categories", JSONArray(categories.map { c ->
             JSONObject().put("id", c.id).put("name", c.name).put("type", c.type).put("icon", c.icon)
@@ -71,7 +72,7 @@ object Backup {
             o.optJSONArray("accounts").list { a ->
                 AccountEntity(a.getString("id"), a.getString("name"), a.getString("currency"), a.optDouble("initialBalance", 0.0),
                     a.optString("icon", "wallet"), a.optLong("color", 0xFF5CC8A0), a.optBoolean("hidden"), a.optInt("sort"),
-                    a.optLong("updatedAt"), a.optBoolean("deleted"))
+                    a.optLong("updatedAt"), a.optBoolean("deleted"), a.optString("aliases", ""))
             },
             o.optJSONArray("categories").list { c ->
                 CategoryEntity(c.getString("id"), c.getString("name"), c.getString("type"), c.optString("icon", "other"),

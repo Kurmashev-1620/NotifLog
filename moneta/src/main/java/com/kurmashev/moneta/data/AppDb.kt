@@ -152,6 +152,20 @@ interface MonetaDao {
     @Query("SELECT COUNT(*) FROM operations WHERE deleted = 0 AND amount = :a AND type = :t AND date BETWEEN :from AND :to")
     suspend fun similarOps(a: Double, t: String, from: Long, to: Long): Int
 
+    /** Дубль операции на том же счёте (пуш банка + SMS). Разные счета — разные покупки, даже на одну сумму. */
+    @Query("SELECT COUNT(*) FROM operations WHERE deleted = 0 AND amount = :a AND type = :t AND accountId = :acc AND date BETWEEN :from AND :to")
+    suspend fun similarOpsAcc(a: Double, t: String, acc: String, from: Long, to: Long): Int
+
+    @Query("SELECT COUNT(*) FROM transfers WHERE deleted = 0 AND fromAccountId = :from AND toAccountId = :to AND fromAmount = :a AND date BETWEEN :t0 AND :t1")
+    suspend fun similarTransfers(from: String, to: String, a: Double, t0: Long, t1: Long): Int
+
+    @Query("SELECT * FROM push_inbox WHERE status = 0 AND time BETWEEN :from AND :to ORDER BY time")
+    suspend fun pendingPush(from: Long, to: Long): List<PushItemEntity>
+
+    /** Операции сохранённых чеков (ещё не подтверждённые уведомлением банка) за период */
+    @Query("SELECT * FROM operations WHERE deleted = 0 AND source = 'receipt' AND receiptId IS NOT NULL AND date BETWEEN :from AND :to")
+    suspend fun receiptOps(from: Long, to: Long): List<OperationEntity>
+
     @Query("SELECT * FROM source_rules WHERE sourceKey = :k")
     suspend fun sourceRule(k: String): SourceRuleEntity?
 
@@ -179,6 +193,24 @@ interface MonetaDao {
 
     @Query("SELECT * FROM receipts WHERE deleted = 0 ORDER BY date DESC")
     suspend fun receiptsOnce(): List<ReceiptEntity>
+
+    @Query("SELECT * FROM receipts WHERE id = :id")
+    suspend fun receipt(id: String): ReceiptEntity?
+
+    @Query("SELECT id FROM receipts")
+    suspend fun allReceiptIds(): List<String>
+
+    @Query("SELECT * FROM receipts WHERE id = :id")
+    fun receiptFlow(id: String): Flow<ReceiptEntity?>
+
+    @Query("SELECT * FROM receipts WHERE deleted = 0 AND checksum = :sum LIMIT 1")
+    suspend fun receiptByChecksum(sum: String): ReceiptEntity?
+
+    @Query("SELECT * FROM operations WHERE id = :id")
+    suspend fun operationById(id: String): OperationEntity?
+
+    @Query("SELECT * FROM operations WHERE deleted = 0 AND receiptId = :rid")
+    suspend fun opsOfReceipt(rid: String): List<OperationEntity>
 
     // ---- Путешествия ----
     @Query("SELECT * FROM trips WHERE deleted = 0 ORDER BY start DESC")
@@ -342,7 +374,7 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 @Database(
     entities = [AccountEntity::class, CategoryEntity::class, OperationEntity::class, TransferEntity::class, RateEntity::class,
         PushItemEntity::class, SourceRuleEntity::class, MerchantRuleEntity::class, ReceiptEntity::class, TripEntity::class, BudgetEntity::class, RecurringEntity::class],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -351,8 +383,28 @@ abstract class AppDb : RoomDatabase() {
     companion object {
         fun build(ctx: Context): AppDb =
             Room.databaseBuilder(ctx, AppDb::class.java, "moneta.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .build()
+    }
+}
+
+/**
+ * v7 → v8: очередь чеков (статусы, ответ нейросети), псевдонимы счетов для уведомлений,
+ * у «Входящих» — найденные счета и причина проверки. Старые чеки становятся «сохранёнными».
+ */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE accounts ADD COLUMN aliases TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE push_inbox ADD COLUMN accountId TEXT")
+        db.execSQL("ALTER TABLE push_inbox ADD COLUMN toAccountId TEXT")
+        db.execSQL("ALTER TABLE push_inbox ADD COLUMN reason TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE receipts ADD COLUMN status TEXT NOT NULL DEFAULT 'CONFIRMED'")
+        db.execSQL("ALTER TABLE receipts ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE receipts ADD COLUMN error TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE receipts ADD COLUMN resultJson TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE receipts ADD COLUMN model TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE receipts ADD COLUMN createdAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE receipts ADD COLUMN checksum TEXT NOT NULL DEFAULT ''")
     }
 }
 

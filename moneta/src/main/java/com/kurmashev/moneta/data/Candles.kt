@@ -69,10 +69,12 @@ object Candles {
     }.timeInMillis
 
     /** Свечи от первой операции до now; пустые интервалы — «плоские» свечи, чтобы шкала времени была ровной */
-    fun build(points: List<Pair<Long, Double>>, type: PeriodType, now: Long = System.currentTimeMillis()): List<Candle> {
+    fun build(points: List<Pair<Long, Double>>, type: PeriodType, now: Long = System.currentTimeMillis(), startLevel: Double = 0.0): List<Candle> {
         if (points.isEmpty()) return emptyList()
         val out = ArrayList<Candle>()
-        var level = 0.0
+        // FIN-001: начинаем с начальных остатков счетов, а не с нуля — иначе график не «капитал», а сумма потоков,
+        // и в начале истории уходит в минус (тот самый «минимум −3 553 ₸»)
+        var level = startLevel
         var i = 0
         var start = bucketStart(points.first().first, type)
         val last = bucketStart(maxOf(now, points.last().first), type)

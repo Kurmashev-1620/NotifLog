@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,7 +54,11 @@ import java.util.Locale
  * сумма (можно считать прямо в строке или в калькуляторе) → счёт → категория → подкатегория → дата → комментарий.
  */
 @Composable
-fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {}, onCategories: () -> Unit = {}, onDone: () -> Unit) {
+fun AddScreen(
+    initialType: String, editId: String?, onTransfer: () -> Unit = {}, onCategories: () -> Unit = {},
+    presetCategory: String? = null, presetAccount: String? = null, viewFrom: Long = 0L, viewTo: Long = 0L,
+    onDone: () -> Unit
+) {
     val dao = MonetaApp.dao
     val prefs = MonetaApp.instance.prefs
     val base = prefs.baseCurrency
@@ -67,13 +72,18 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
     val bal by Store.balances.collectAsState()
 
     var type by remember { mutableStateOf(initialType) }
-    var categoryId by remember { mutableStateOf<String?>(null) }
-    var accountId by remember { mutableStateOf(prefs.lastAccountId) }
+    // ZENI-006/007: открыли «+» из категории/подкатегории или счёта — они уже выбраны (но их можно поменять)
+    var categoryId by rememberSaveable { mutableStateOf(presetCategory) }
+    var accountId by rememberSaveable { mutableStateOf(presetAccount ?: prefs.lastAccountId) }
     var expr by remember { mutableStateOf("") }
     var date by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var comment by remember { mutableStateOf("") }
     var rateText by remember { mutableStateOf("") }
     var rateEdited by remember { mutableStateOf(false) }
+    // FIN-001: точный курс (поле показывает его округлённым). Раньше при сохранении брался округлённый текст поля —
+    // отсюда расхождения в копейках (16 489,35 vs 16 489,37), а у старой операции курс тихо менялся при любом изменении.
+    var exactRate by remember { mutableStateOf<Double?>(null) }
+    var saving by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<OperationEntity?>(null) }
     var accDialog by remember { mutableStateOf(false) }
     var calcOpen by remember { mutableStateOf(false) }
@@ -91,7 +101,7 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
             dao.allOperations().first().firstOrNull { it.id == editId }?.let { o ->
                 editing = o; type = o.type; categoryId = o.categoryId; accountId = o.accountId
                 expr = money(o.amount).replace(" ", ""); date = o.date; comment = o.comment
-                if (o.currency != base) rateText = Rates.format(o.rate)
+                if (o.currency != base) { rateText = Rates.format(o.rate); exactRate = o.rate }
                 rateEdited = o.rateManual
                 tripId = o.tripId ?: prefs.activeTripId.ifEmpty { null }; tripOn = o.tripId != null
             }
@@ -116,8 +126,11 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
         .sortedWith(compareByDescending<CategoryEntity> { usage[it.id] ?: 0 }.thenBy { it.sort }.thenBy { it.name })
 
     LaunchedEffect(accCur, date, editing) {
-        if (needRate && !rateEdited && (editId == null || editing != null)) {
-            Rates.rate(dao, date, accCur, base)?.let { if (!rateEdited) rateText = Rates.format(it) }
+        val e = editing
+        // у существующей операции курс не трогаем, пока не поменялись дата или валюта счёта
+        val keep = e != null && e.date == date && e.currency == accCur
+        if (needRate && !rateEdited && (editId == null || e != null) && !keep) {
+            Rates.rate(dao, date, accCur, base)?.let { if (!rateEdited) { rateText = Rates.format(it); exactRate = it } }
         }
     }
 
@@ -133,19 +146,21 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
             categoryId == null -> { Toast.makeText(ctx, "Выберите категорию", Toast.LENGTH_SHORT).show(); return }
             account == null -> { Toast.makeText(ctx, "Нет счёта", Toast.LENGTH_SHORT).show(); return }
         }
+        if (saving) return          // повторное нажатие «Сохранить» не создаёт вторую операцию
         val rate = if (needRate) {
-            rateText.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
+            (if (!rateEdited) exactRate else null) ?: rateText.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
                 ?: run { Toast.makeText(ctx, "Нет курса — впишите его вручную", Toast.LENGTH_SHORT).show(); return }
         } else 1.0
         val op = (editing ?: OperationEntity(
             type = type, amount = 0.0, currency = accCur, amountBase = 0.0,
             accountId = account!!.id, categoryId = categoryId!!, date = date
         )).copy(
-            type = type, amount = amount!!, currency = accCur, amountBase = amount * rate, rate = rate,
+            type = type, amount = amount!!, currency = accCur, amountBase = Math.round(amount * rate * 100) / 100.0, rate = rate,
             accountId = account!!.id, categoryId = categoryId!!, date = date, comment = comment.trim(),
             rateManual = needRate && rateEdited, updatedAt = System.currentTimeMillis(),
             tripId = if (tripOn) trip?.id else null
         )
+        saving = true
         scope.launch {
             val e = editing
             if (e != null && e.source == Source.PUSH && e.categoryId != op.categoryId && op.comment.isNotBlank()) {
@@ -153,6 +168,9 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
             }
             dao.upsertOperation(op)
             prefs.lastAccountId = account.id
+            // открыт старый период, а запись — на сегодня: подскажем, где её искать (дату тайно не меняем)
+            if (viewTo > 0 && editing == null && (op.date < viewFrom || op.date >= viewTo))
+                Toast.makeText(ctx, "Добавлено на ${dayTitle(op.date)} — в открытый период не входит", Toast.LENGTH_LONG).show()
             onDone()
         }
     }
@@ -194,8 +212,8 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
             }
 
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).imePadding()
-                    .padding(horizontal = 16.dp).padding(bottom = 96.dp)
+                Modifier.weight(1f).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp).padding(bottom = 16.dp)
             ) {
                 // ---- Сумма: можно писать «1500*3+200», ответ виден сразу ----
                 Spacer(Modifier.height(14.dp))
@@ -227,7 +245,7 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
                         modifier = Modifier.fillMaxWidth().clickable { expr = money(amount).replace(" ", "") }, textAlign = TextAlign.End)
                 }
                 if (needRate) {
-                    val rate = rateText.replace(',', '.').toDoubleOrNull()
+                    val rate = (if (!rateEdited) exactRate else null) ?: rateText.replace(',', '.').toDoubleOrNull()
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                         Text("Курс 1 ${symbol(accCur)} =", color = C.Dim, fontSize = 13.sp)
                         BasicField(rateText, { rateText = it; rateEdited = true }, "курс", Modifier.width(110.dp))
@@ -350,17 +368,21 @@ fun AddScreen(initialType: String, editId: String?, onTransfer: () -> Unit = {},
                 Label("Комментарий")
                 BasicField(comment, { comment = it }, "Магазин, заметка…", Modifier.fillMaxWidth())
             }
-        }
 
-        // ---- Кнопка сохранения ----
-        val ready = amount != null && amount != 0.0 && categoryId != null
-        Button(
-            onClick = { save() },
-            colors = ButtonDefaults.buttonColors(containerColor = if (ready) C.Gold else C.Gold.copy(alpha = 0.45f), contentColor = C.OnAccent),
-            shape = RoundedCornerShape(28.dp),
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
-                .padding(horizontal = 40.dp, vertical = 14.dp).fillMaxWidth().height(54.dp)
-        ) { Text(if (editing != null) "Сохранить" else "Добавить", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
+            // ---- Кнопка сохранения ----
+            // UI-006: кнопка закреплена под прокручиваемой формой, а не поверх неё — дату и комментарий она больше не закрывает,
+            // а с открытой клавиатурой поднимается над ней
+            val ready = amount != null && amount != 0.0 && categoryId != null
+            Button(
+                onClick = { save() },
+                enabled = !saving,
+                colors = ButtonDefaults.buttonColors(containerColor = if (ready) C.Gold else C.Gold.copy(alpha = 0.45f), contentColor = C.OnAccent,
+                    disabledContainerColor = C.Gold.copy(alpha = 0.45f), disabledContentColor = C.OnAccent),
+                shape = RoundedCornerShape(28.dp),
+                modifier = Modifier.fillMaxWidth().background(C.Bg).navigationBarsPadding().imePadding()
+                    .padding(horizontal = 40.dp, vertical = 10.dp).height(54.dp)
+            ) { Text(if (editing != null) "Сохранить" else "Добавить", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
+        }
     }
 
     if (accDialog) AlertDialog(

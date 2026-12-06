@@ -193,13 +193,14 @@ object GoogleSync {
         val goneTrips = dao.deletedTripIds().toHashSet()
 
         // Счета и категории: только добавляем отсутствующие (нужно при восстановлении на новом телефоне)
-        for (r in read(token, id, "'${SheetRows.ACCOUNTS}'!A2:H")) {
+        for (r in read(token, id, "'${SheetRows.ACCOUNTS}'!A2:I")) {
             val aid = SheetRows.str(r.getOrNull(0)); val name = SheetRows.str(r.getOrNull(1))
             if (name.isEmpty() || aid in goneAcc || accs.any { it.id == aid || it.name.equals(name, true) }) continue
             val a = AccountEntity(
                 id = aid.ifEmpty { newId() }, name = name, currency = SheetRows.str(r.getOrNull(2)).uppercase().ifEmpty { base },
                 initialBalance = SheetRows.num(r.getOrNull(3)) ?: 0.0, hidden = SheetRows.str(r.getOrNull(6)).isNotEmpty(),
-                icon = SheetRows.str(r.getOrNull(7)).ifEmpty { Importer.guessIcon(name, true) }
+                icon = SheetRows.str(r.getOrNull(7)).ifEmpty { Importer.guessIcon(name, true) },
+                aliases = SheetRows.str(r.getOrNull(8))
             )
             dao.upsertAccount(a); accs.add(a); changes++
         }
@@ -367,7 +368,8 @@ object GoogleSync {
         val accRows = accs.map { a ->
             SheetRows.accountRow(a, bal[a.id] ?: 0.0, Rates.convertLatest(rates, bal[a.id] ?: 0.0, a.currency, base))
         }
-        val receipts = dao.receiptsOnce()
+        // в таблицу — только сохранённые чеки; распознаваемые и отклонённые остаются на телефоне
+        val receipts = dao.receiptsOnce().filter { it.status == ReceiptStatus.CONFIRMED }
         val tripSheet = TripTables.build(trips, ops, cats, rates, base, tz)
         // сводки пишем только на листы, которые есть в таблице (по id — даже если лист переименовали)
         val sheets = info(token, id).associateBy { it.id }
@@ -378,7 +380,7 @@ object GoogleSync {
 
         Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(listOf(
             "'${SheetRows.RECEIPTS}'!A1:I", "'${SheetRows.TRIPS}'!A1:J2000",
-            "'${SheetRows.OPS}'!A1:N", "'${SheetRows.TRANSFERS}'!A1:I", "'${SheetRows.ACCOUNTS}'!A1:H",
+            "'${SheetRows.OPS}'!A1:N", "'${SheetRows.TRANSFERS}'!A1:I", "'${SheetRows.ACCOUNTS}'!A1:I",
             "'${SheetRows.CATEGORIES}'!A1:J"
         ) + boards.map { "'${title(it)}'!A1:Z3000" })))
 
@@ -460,7 +462,7 @@ object GoogleSync {
 
     /** Загружает на Диск фото чеков, которых там ещё нет. Возвращает количество. */
     private suspend fun uploadReceipts(dao: MonetaDao, token: String): Int {
-        val pending = dao.receiptsOnce().filter { it.driveFileId == null && File(it.imagePath).exists() }
+        val pending = dao.receiptsOnce().filter { it.status == ReceiptStatus.CONFIRMED && it.driveFileId == null && File(it.imagePath).exists() }
         if (pending.isEmpty()) return 0
         val folder = receiptsFolder(token)
         var n = 0

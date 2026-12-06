@@ -63,15 +63,27 @@ private fun usdShort(v: Double): String {
 @Composable
 fun CandlesScreen(onBack: () -> Unit) {
     val base = MonetaApp.instance.prefs.baseCurrency
-    val ops by Store.ops.collectAsState()
+    val allOps by Store.ops.collectAsState()
+    val accounts by Store.accounts.collectAsState()
+    val latest by Store.rates.collectAsState()
+    // те же счета, что и в балансе: скрытые («не в итого») не участвуют
+    val visible = remember(accounts) { accounts.filter { !it.hidden }.map { it.id }.toHashSet() }
+    val ops = remember(allOps, visible) { allOps.filter { it.accountId in visible } }
+    val start = remember(accounts, latest) {
+        accounts.filter { !it.hidden }.sumOf { Rates.convertLatest(latest, it.initialBalance, it.currency, base) ?: 0.0 }
+    }
     var rates by remember { mutableStateOf<List<RateEntity>?>(null) }
     LaunchedEffect(Unit) { rates = MonetaApp.dao.allRates() }
     var interval by remember { mutableStateOf(PeriodType.WEEK) }
     var cur by remember { mutableStateOf(base) }
     chartCur = cur
     val candles = remember(ops, rates, interval, cur) {
-        if (cur == base) Candles.build(Candles.pointsBase(ops), interval)
-        else { val r = rates ?: return@remember emptyList(); Candles.build(Candles.points(ops, r, base), interval) }
+        if (cur == base) Candles.build(Candles.pointsBase(ops), interval, startLevel = start)
+        else {
+            val r = rates ?: return@remember emptyList()
+            val startUsd = Rates.convertLatest(latest, start, base, "USD") ?: 0.0
+            Candles.build(Candles.points(ops, r, base), interval, startLevel = startUsd)
+        }
     }
     var selected by remember(interval) { mutableStateOf<Int?>(null) }
 
@@ -86,7 +98,7 @@ fun CandlesScreen(onBack: () -> Unit) {
             IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
             Column {
                 Text("CAPITAL/$cur", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("доходы − расходы", color = C.Dim, fontSize = 12.sp)
+                Text("остатки + доходы − расходы, по курсу дня", color = C.Dim, fontSize = 12.sp)
             }
             Spacer(Modifier.weight(1f))
             // валюта графика
@@ -112,6 +124,17 @@ fun CandlesScreen(onBack: () -> Unit) {
                     StatLine("Максимум", usd(hi)); StatLine("Минимум", usd(lo))
                     StatLine("Оборот", usdShort(candles.sumOf { it.income + it.expense }))
                 }
+            }
+            // ---- Сверка с балансом (FIN-001): одна и та же метрика должна совпадать, различие — объяснено ----
+            if (cur == base && last != null) {
+                val (balance, missing) = rememberTotal()
+                val diff = balance - last.close
+                Text(
+                    "Баланс по сегодняшнему курсу: ${money(balance, base)}" +
+                        if (kotlin.math.abs(diff) >= 1) ". Разница ${money(diff, base)} — переоценка счетов в других валютах " +
+                            "(график считает по курсу дня операции), переводы со счетами «не в итого»" + (if (missing.isNotEmpty()) " и счета без курса" else "") + "." else " — совпадает.",
+                    color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
             }
             // ---- Интервал свечи ----
             Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

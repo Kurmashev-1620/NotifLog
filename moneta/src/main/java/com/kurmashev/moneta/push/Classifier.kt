@@ -35,7 +35,11 @@ data class Parsed(
     val balance: Double?,
     val merchant: String,
     val score: Int,
-    val kind: TxKind = TxKind.PLAIN
+    val kind: TxKind = TxKind.PLAIN,
+    /** Отдельно указанная комиссия («комиссия 150 ₸») — не входит в amount */
+    val fee: Double = 0.0,
+    /** Похоже на перевод (между счетами или другому человеку) */
+    val transfer: Boolean = false
 ) {
     /** Уверенно финансовое — сразу в операции, иначе — на проверку */
     val confident: Boolean
@@ -46,12 +50,12 @@ object Classifier {
 
     const val CONFIRM_SCORE = 5
 
-    // Число: 1,250.50 · 1 250,50 · 500 · 12.5
-    private const val NUM = "(\\d{1,3}(?:[ ,]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)"
+    // Число: 1,250.50 · 1 250,50 · 12.450,50 · 500 · 12.5 (неразрывные пробелы заменяются обычными заранее)
+    private const val NUM = "(\\d{1,3}(?:[ ,.]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)"
 
     // Валюта
     private const val CUR =
-        "(рубл[а-я]*|руб\\.?|rub|₽|р\\.?|taka|tk\\.?|bdt|৳|usd|\\\$|eur|€|kzt|₸|тг|inr|₹|rs\\.?)"
+        "(рубл[а-я]*|руб\\.?|rub|₽|р\\.?|taka|tk\\.?|bdt|৳|usdt|usd|\\\$|eur|€|kzt|₸|тг|inr|₹|rs\\.?|vnd|₫|thb|฿|бат[а-я]*|cny|¥|gbp|£|₺)"
 
     private val CUR_NUM = Regex("(?<!\\p{L})$CUR\\s?:?\\s?$NUM")
     private val NUM_CUR = Regex("$NUM\\s?$CUR(?!\\p{L})")
@@ -147,9 +151,14 @@ object Classifier {
      * @param trust  1 — ты отметил приложение как финансовое, −1 — игнорировать, 0 — нет решения
      * @return null — не финансовое
      */
+    /** Неразрывные и узкие пробелы (банки ставят их между разрядами) → обычный пробел */
+    fun spaces(s: String) = s.replace('\u00A0', ' ').replace('\u202F', ' ').replace('\u2009', ' ').replace('\u2007', ' ')
+
+    private val TRANSFER = Regex("(перевод|переведен|transfer|пополнение (?:сч[её]та|депозита|карты)|между (?:своими )?сч[её]тами|→|->)")
+
     fun classify(pkg: String, app: String, title: String, text: String, trust: Int = 0): Parsed? {
         if (trust < 0) return null
-        val orig = "$title\n$text"
+        val orig = spaces("$title\n$text")
         val t = orig.lowercase()
 
         // ---- Сумма ----
@@ -168,8 +177,11 @@ object Classifier {
         }
         hits.sortBy { it.start }
         val inBalance = { r: IntRange -> balRange != null && r.first >= balRange.first && r.last <= balRange.last }
-        val clean = hits.filter { !inBalance(it.numRange) }
         val label = { h: Hit -> t.substring(maxOf(0, h.start - 45), h.start) }
+        // комиссия отдельной суммой («комиссия 150 ₸») — не путать с суммой покупки
+        val feeLabel = Regex("(комисси[яи]|fee|charge)\\s*:?\\s*$")
+        val feeHits = hits.filter { !inBalance(it.numRange) && feeLabel.containsMatchIn(t.substring(maxOf(0, it.start - 15), it.start)) }
+        val clean = hits.filter { !inBalance(it.numRange) }
 
         // В чеке/заказе несколько сумм (товары, доставка, итог) — берём ИТОГ.
         // 1) есть «Total / Итого / К оплате» → берём его
@@ -180,7 +192,8 @@ object Classifier {
             TOTAL_LABEL.containsMatchIn(l) && !SUBTOTAL_LABEL.containsMatchIn(l)
         }
         val subtotal = if (total == null) clean.firstOrNull { SUBTOTAL_LABEL.containsMatchIn(label(it)) } else null
-        val hit = total ?: subtotal ?: clean.firstOrNull()
+        // без итога — первая сумма, но не «комиссия 150 ₸» (её учтём отдельно)
+        val hit = total ?: subtotal ?: clean.firstOrNull { it !in feeHits } ?: clean.firstOrNull()
         var estimated = false
 
         var amount: Double
@@ -244,7 +257,10 @@ object Classifier {
         if (estimated) score -= 3 // посчитанный итог — всегда на проверку
         if (score <= 0) return null
 
-        return Parsed(amount, currency, finalType, balance, merchant(orig, finalType, title, app), score, kind)
+        val fee = if (kind == TxKind.PLAIN && finalType == TxType.EXPENSE && total == null && subtotal == null && hit !in feeHits)
+            feeHits.firstOrNull()?.let { parseNum(it.num) } ?: 0.0 else 0.0
+        val transfer = kind == TxKind.PLAIN && TRANSFER.containsMatchIn(t)
+        return Parsed(amount, currency, finalType, balance, merchant(orig, finalType, title, app), score, kind, fee, transfer)
     }
 
     private fun firstIndex(t: String, en: Regex, ru: List<String>): Int {
@@ -275,18 +291,37 @@ object Classifier {
             s = s.trim().trimEnd('.')
             if (s.length >= 2 && SKIP_MERCHANT.none { s.lowercase().startsWith(it) }) return s.take(30)
         }
-        return title.ifBlank { app }.take(30)
+        // «Покупка: 12 450 ₸ SUPERMARKET» — название сразу после суммы
+        AFTER_AMOUNT.find(orig)?.let { m ->
+            val s = m.groupValues[1].trim().trimEnd('.', ',')
+            if (s.length >= 2 && SKIP_MERCHANT.none { s.lowercase().startsWith(it) } &&
+                !Regex("^(доступно|остаток|баланс|available|bal|комисси)", RegexOption.IGNORE_CASE).containsMatchIn(s)) return s.take(30)
+        }
+        // Раньше здесь подставлялся заголовок уведомления — а это часто название счёта («Kaspi Gold»),
+        // которое попадало в комментарий. Не знаем продавца — оставляем пусто.
+        return ""
     }
 
+    private val AFTER_AMOUNT = Regex(
+        "\\d\\s?(?:₸|тг|kzt|₽|руб\\.?|rub|৳|tk|bdt|\\$|usd|€|eur|฿|thb|₫|vnd)\\.?\\s*[,;:—-]?\\s+([\\p{L}][\\p{L}\\p{N} .&'_*-]{1,40}?)(?=[.,;\\n]|$)",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * «12 450,50» · «12.450,50» · «12,450.50» · «12450.50» → 12450.5; «1,250» и «1.250» → 1250
+     * (у денег не бывает трёх знаков после запятой, значит это разряды).
+     */
     fun parseNum(raw: String): Double? {
-        var s = raw.replace(" ", "")
+        var s = spaces(raw).replace(" ", "")
         val dot = s.lastIndexOf('.')
         val comma = s.lastIndexOf(',')
         s = when {
             dot >= 0 && comma >= 0 ->
                 if (dot > comma) s.replace(",", "") else s.replace(".", "").replace(',', '.')
             comma >= 0 ->
-                if (s.length - comma - 1 == 3) s.replace(",", "") else s.replace(',', '.')
+                if (s.length - comma - 1 == 3 || s.count { it == ',' } > 1) s.replace(",", "") else s.replace(',', '.')
+            dot >= 0 ->
+                if (s.length - dot - 1 == 3 || s.count { it == '.' } > 1) s.replace(".", "") else s
             else -> s
         }
         return s.toDoubleOrNull()
@@ -301,6 +336,12 @@ object Classifier {
             s == "eur" || s == "€" -> "EUR"
             s == "kzt" || s == "₸" || s == "тг" -> "KZT"
             s == "inr" || s == "₹" || s == "rs" -> "INR"
+            s == "vnd" || s == "₫" -> "VND"
+            s == "thb" || s == "฿" || s.startsWith("бат") -> "THB"
+            s == "gbp" || s == "£" -> "GBP"
+            s == "₺" -> "TRY"
+            s == "usdt" -> "USDT"
+            s == "¥" -> ""     // юань или иена — валюту берём по счёту
             else -> s.uppercase()
         }
     }

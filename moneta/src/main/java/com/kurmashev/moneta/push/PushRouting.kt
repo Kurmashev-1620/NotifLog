@@ -1,0 +1,58 @@
+package com.kurmashev.moneta.push
+
+import com.kurmashev.moneta.data.AccountEntity
+import com.kurmashev.moneta.data.OpType
+
+/** Куда направить разобранное уведомление: операция, перевод между своими счетами или проверка (без Android — для тестов) */
+object PushRouting {
+
+    fun opType(t: TxType): String? = when (t) {
+        TxType.EXPENSE -> OpType.EXPENSE
+        TxType.INCOME -> OpType.INCOME
+        TxType.UNKNOWN -> null
+    }
+
+    /** Что делать с уведомлением — решается по тексту и списку счетов (чистая функция, проверяется тестами) */
+    sealed class Decision {
+        data class Op(val account: AccountEntity) : Decision()
+        data class Transfer(val from: AccountEntity, val to: AccountEntity) : Decision()
+        /** На проверку пользователю: причина + что удалось узнать */
+        data class Review(val reason: String, val account: AccountEntity? = null, val to: AccountEntity? = null,
+                          val pairable: Boolean = false) : Decision()
+    }
+
+    /**
+     * ZENI-003/004. Сначала ищем свои счета в самом тексте (название, псевдонимы, цифры карты),
+     * и только если не нашли — берём счёт, закреплённый за приложением банка.
+     * Перевод между двумя найденными своими счетами — перевод, а не расход и доход.
+     * Перевод, где второй счёт не свой или не найден, — на решение пользователя.
+     */
+    fun decide(text: String, p: Parsed, accounts: List<AccountEntity>, ruleAccountId: String?): Decision {
+        val found = AccountMatch.find(text, accounts).distinctBy { it.account.id }
+        val ruleAcc = ruleAccountId?.let { id -> accounts.firstOrNull { it.id == id } }
+        if (found.size >= 2) {
+            if (p.transfer) {
+                val (from, to) = AccountMatch.direction(text, found[0], found[1])
+                return if (from.account.currency == to.account.currency) Decision.Transfer(from.account, to.account)
+                else Decision.Review("Перевод между вашими счетами в разных валютах — проверьте сумму зачисления", from.account, to.account)
+            }
+            return Decision.Review("В уведомлении несколько ваших счетов (${found.joinToString { it.account.name }}) — выберите нужный",
+                found.first().account)
+        }
+        val account = found.singleOrNull()?.account ?: ruleAcc
+        if (p.transfer) return Decision.Review(
+            if (account == null) "Перевод: не удалось определить ваш счёт"
+            else "Перевод: второй счёт не найден среди ваших — это расход, доход, перевод между своими или долг?",
+            account, pairable = account != null)
+        if (account == null) return Decision.Review("Новый источник уведомлений — выберите счёт (запомню)")
+        if (!p.confident || PushRouting.opType(p.type) == null) return Decision.Review("Не уверен, что это операция — проверьте", account)
+        val cur = p.currency.ifEmpty { account.currency }
+        if (cur != account.currency) return Decision.Review("Валюта ${cur} не совпадает со счётом «${account.name}» (${account.currency})", account)
+        return Decision.Op(account)
+    }
+
+    /** Название продавца не должно быть названием своего счёта («Kaspi Gold» — счёт, а не магазин) */
+    fun cleanMerchant(merchant: String, accounts: List<AccountEntity>): String =
+        if (merchant.isNotBlank() && AccountMatch.find(merchant, accounts).isNotEmpty()) "" else merchant
+
+}

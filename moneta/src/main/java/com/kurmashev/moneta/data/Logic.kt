@@ -35,7 +35,9 @@ val CURRENCIES = listOf(
     Currency("AMD", "֏", "Армянский драм"),
     Currency("AZN", "₼", "Азербайджанский манат"),
     Currency("MYR", "RM", "Малайзийский ринггит"),
-    Currency("IDR", "Rp", "Индонезийская рупия")
+    Currency("IDR", "Rp", "Индонезийская рупия"),
+    // Криптовалюта: курс берётся рыночный (USDT ≈ USD, но не приравнивается к нему)
+    Currency("USDT", "USDT", "Tether (USDT)")
 )
 
 fun symbol(code: String) = CURRENCIES.firstOrNull { it.code == code }?.symbol ?: code

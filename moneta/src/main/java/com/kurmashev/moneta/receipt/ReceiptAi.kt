@@ -38,8 +38,17 @@ object ReceiptAi {
     /** Модели по очереди: если первая перегружена или устарела — пробуем следующую */
     val DEFAULT_MODELS = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-flash-latest")
 
+    /** Вид ошибки — от него зависит, повторять ли (ZENI-002) */
+    enum class Fail { BAD_KEY, QUOTA, OVERLOADED, NETWORK, BAD_RESPONSE, MODEL }
+
     /** Понятная ошибка для экрана */
-    class AiException(message: String, val badKey: Boolean = false) : Exception(message)
+    class AiException(message: String, val badKey: Boolean = false, val kind: Fail = if (badKey) Fail.BAD_KEY else Fail.OVERLOADED) : Exception(message) {
+        /** Есть смысл попробовать позже: перегрузка, лимит, сеть, неполный ответ */
+        val retryable get() = kind == Fail.QUOTA || kind == Fail.OVERLOADED || kind == Fail.NETWORK || kind == Fail.BAD_RESPONSE
+    }
+
+    /** Результат: разобранный чек, ответ модели как есть и какая модель ответила */
+    data class Result(val data: ReceiptData, val raw: String, val model: String, val ms: Long)
 
     fun prompt(categories: List<String>) = """
 Ты читаешь фото кассового чека (или скриншот заказа/квитанции). Верни только JSON по схеме.
@@ -87,14 +96,27 @@ object ReceiptAi {
     suspend fun recognize(
         apiKey: String, model: String, jpeg: ByteArray, categories: List<String>,
         onStatus: (String) -> Unit = {}
-    ): ReceiptData = withContext(Dispatchers.IO) {
+    ): ReceiptData = recognizeFull(apiKey, model, jpeg, categories, 2, onStatus).data
+
+    /**
+     * rounds — сколько кругов по моделям. В фоне достаточно одного: повтор с паузой делает WorkManager,
+     * поэтому чек не висит 90 секунд на последовательных попытках.
+     */
+    suspend fun recognizeFull(
+        apiKey: String, model: String, jpeg: ByteArray, categories: List<String>, rounds: Int,
+        onStatus: (String) -> Unit = {}
+    ): Result = withContext(Dispatchers.IO) {
+        val started = System.currentTimeMillis()
         val b64 = java.util.Base64.getEncoder().encodeToString(jpeg)
         val models = (listOf(model.trim()).filter { it.isNotBlank() } + DEFAULT_MODELS).distinct()
         val noThinking = HashSet<String>()
         val gone = HashSet<String>()
         var lastProblem = ""
         var overloaded = 0
-        for (round in 0 until 2) {
+        var network = 0
+        var badJson = 0
+        var quota = 0
+        for (round in 0 until rounds) {
             if (round > 0) { onStatus("Серверы Google заняты, пробую ещё раз…"); delay(4000) }
             for (m in models) {
                 if (m in gone) continue
@@ -104,7 +126,8 @@ object ReceiptAi {
                     attempt++
                     try {
                         val resp = post(m, apiKey.trim(), body(b64, categories, m !in noThinking))
-                        return@withContext parse(extractText(resp))
+                        val raw = extractText(resp)
+                        return@withContext Result(parse(raw), raw, m, System.currentTimeMillis() - started)
                     } catch (e: GoogleApiException) {
                         val msg = e.message ?: ""
                         when {
@@ -114,26 +137,29 @@ object ReceiptAi {
                                 noThinking += m; attempt-- // та же модель без настройки размышлений
                             }
                             e.code == 400 || e.code == 404 -> { gone += m; lastProblem = msg; break }
-                            e.code == 429 -> { lastProblem = "лимит бесплатных запросов"; break }
+                            e.code == 429 -> { quota++; lastProblem = "лимит бесплатных запросов"; break }
                             else -> { overloaded++; lastProblem = msg; break } // 500/503 — перегрузка
                         }
                     } catch (e: java.io.IOException) {
                         // таймаут или пропала связь
                         lastProblem = if (e is java.net.SocketTimeoutException) "сервер долго не отвечает" else "нет связи (${e.message})"
+                        if (e is java.net.SocketTimeoutException) overloaded++ else network++
+                        // без связи нет смысла перебирать модели — ждём сеть
+                        if (e !is java.net.SocketTimeoutException) throw AiException("Нет связи с Gemini — распознаю, когда появится интернет", kind = Fail.NETWORK)
                         break
                     } catch (e: org.json.JSONException) {
-                        lastProblem = "нейросеть ответила неполностью"; break
+                        badJson++; lastProblem = "нейросеть ответила неполностью"; break
                     }
                 }
             }
         }
-        throw AiException(
-            when {
-                lastProblem.contains("лимит") -> "Закончился бесплатный лимит запросов Gemini. Обычно он обновляется через минуту, суточный — на следующий день."
-                overloaded > 0 -> "Серверы Gemini сейчас перегружены. Фото сохранено — нажмите «Повторить» через минуту или заполните чек вручную."
-                else -> "Не получилось распознать: $lastProblem"
-            }
-        )
+        throw when {
+            quota > 0 && overloaded == 0 -> AiException("Закончился бесплатный лимит запросов Gemini. Обычно он обновляется через минуту, суточный — на следующий день.", kind = Fail.QUOTA)
+            overloaded > 0 -> AiException("Серверы Gemini сейчас перегружены или долго отвечают. Фото сохранено — повторю сам.", kind = Fail.OVERLOADED)
+            badJson > 0 -> AiException("Нейросеть ответила неполностью", kind = Fail.BAD_RESPONSE)
+            network > 0 -> AiException("Нет связи с Gemini", kind = Fail.NETWORK)
+            else -> AiException("Не получилось распознать: $lastProblem", kind = Fail.MODEL)
+        }
     }
 
     private fun post(model: String, key: String, body: ByteArray): String {
@@ -209,4 +235,12 @@ object ReceiptAi {
     fun itemsToJson(items: List<ReceiptItem>): String = JSONArray(items.map {
         JSONObject().put("name", it.name).put("qty", it.qty).put("price", it.price).put("sum", it.sum).put("category", it.category)
     }).toString()
+
+    fun itemsFromJson(json: String): List<ReceiptItem> = try {
+        val a = JSONArray(json.ifBlank { "[]" })
+        (0 until a.length()).map { a.getJSONObject(it) }.map {
+            ReceiptItem(it.optString("name"), it.optDouble("qty", 1.0), it.optDouble("price", 0.0), it.optDouble("sum", 0.0),
+                it.optString("category", "Другое"))
+        }
+    } catch (_: Exception) { emptyList() }
 }

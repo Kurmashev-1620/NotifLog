@@ -137,7 +137,13 @@ fun MonetaTheme(content: @Composable () -> Unit) {
     val scheme = base.copy(
         primary = C.Gold, onPrimary = C.OnAccent, secondary = C.Mint,
         background = C.Bg, surface = C.Card, surfaceVariant = C.CardHi,
-        onBackground = C.Text, onSurface = C.Text, onSurfaceVariant = C.Dim, outline = C.Dim.copy(alpha = 0.5f)
+        onBackground = C.Text, onSurface = C.Text, onSurfaceVariant = C.Dim, outline = C.Dim.copy(alpha = 0.5f),
+        // UI-005: диалоги и меню Material подмешивали к фону фиолетовый оттенок стандартной темы (surfaceTint),
+        // отсюда серо-фиолетовое окно счёта. Подмес отключён, «контейнеры» — цвета карточек темы ZENI.
+        surfaceTint = Color.Transparent,
+        surfaceContainerLowest = C.Bg, surfaceContainerLow = C.Card, surfaceContainer = C.Card,
+        surfaceContainerHigh = C.Card, surfaceContainerHighest = C.CardHi,
+        secondaryContainer = C.CardHi, onSecondaryContainer = C.Text, primaryContainer = C.Gold, onPrimaryContainer = C.OnAccent
     )
     val fam = if (Appearance.brandFont) Manrope else FontFamily.Default
     val ty = Typography()

@@ -3,6 +3,7 @@ package com.kurmashev.moneta
 import android.app.Application
 import android.content.Context
 import androidx.room.InvalidationTracker
+import kotlinx.coroutines.launch
 import com.kurmashev.moneta.data.AppDb
 import com.kurmashev.moneta.google.GoogleSync
 import com.kurmashev.moneta.google.SyncWorker
@@ -16,6 +17,10 @@ class MonetaApp : Application() {
         instance = this
         com.kurmashev.moneta.ui.Appearance.load()
         com.kurmashev.moneta.data.Store.warmUp()
+        // ZENI-001: чеки, которые не успели распознаться до закрытия/выгрузки приложения, — снова в очередь
+        com.kurmashev.moneta.receipt.ReceiptQueue.scope.launch {
+            try { com.kurmashev.moneta.receipt.ReceiptQueue.reconcile(this@MonetaApp) } catch (_: Exception) {}
+        }
         // Любое изменение счетов, категорий, операций или переводов → синхронизация через 3 секунды
         db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(
             arrayOf("operations", "accounts", "categories", "transfers")
@@ -96,6 +101,14 @@ class Prefs(ctx: Context) {
     var geminiModel: String
         get() = p.getString("geminiModel", "") ?: ""
         set(v) = p.edit().putString("geminiModel", v.trim()).apply()
+    /** Как записывать чек: ONE / CATEGORIES / ITEMS (по товарам — по умолчанию) */
+    var receiptMode: String
+        get() = p.getString("receiptMode", "ITEMS") ?: "ITEMS"
+        set(v) = p.edit().putString("receiptMode", v).apply()
+    /** Магазин из чека — подкатегорией в категории покупки */
+    var merchantSub: Boolean
+        get() = p.getBoolean("merchantSub", true)
+        set(v) = p.edit().putBoolean("merchantSub", v).apply()
     var receiptsFolderId: String
         get() = p.getString("receiptsFolder", "") ?: ""
         set(v) = p.edit().putString("receiptsFolder", v).apply()

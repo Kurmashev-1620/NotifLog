@@ -323,6 +323,7 @@ private fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit
     var cur by remember { mutableStateOf(acc?.currency ?: base) }
     var start by remember { mutableStateOf(acc?.initialBalance?.let { if (it == 0.0) "" else money(it).replace(" ", "") } ?: "") }
     var hidden by remember { mutableStateOf(acc?.hidden ?: false) }
+    var aliases by remember { mutableStateOf(acc?.aliases ?: "") }
     var iconKey by remember { mutableStateOf(acc?.icon ?: "card") }
     var curMenu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -341,7 +342,7 @@ private fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit
         containerColor = C.Card,
         title = { Text(if (acc == null) "Новый счёт" else "Счёт", color = C.Text) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 BasicField(name, { name = it }, "Название (Kaspi Gold, Наличные…)")
                 Spacer(Modifier.height(8.dp))
                 Box {
@@ -372,9 +373,13 @@ private fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit
                         contentAlignment = Alignment.Center) { Icon(Icons.Filled.AddAPhoto, "Своё фото", tint = C.Text, modifier = Modifier.size(20.dp)) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(hidden, { hidden = it })
+                    Checkbox(hidden, { hidden = it }, colors = CheckboxDefaults.colors(checkedColor = C.Gold, checkmarkColor = C.OnAccent))
                     Text("Не учитывать в «Итого»", color = C.Text)
                 }
+                Spacer(Modifier.height(4.dp))
+                BasicField(aliases, { aliases = it }, "Как называется в уведомлениях")
+                Text("Через запятую: «Kaspi Gold, Каспи Голд, *1234». По этим словам и цифрам карты уведомление банка " +
+                    "попадёт на этот счёт, даже если у банка несколько счетов.", color = C.Dim, fontSize = 11.sp)
             }
         },
         confirmButton = {
@@ -385,7 +390,7 @@ private fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit
                     MonetaApp.dao.upsertAccount(
                         (acc ?: AccountEntity(name = name, currency = cur)).copy(
                             name = name.trim(), currency = cur, initialBalance = v, hidden = hidden,
-                            icon = iconKey, updatedAt = System.currentTimeMillis()
+                            icon = iconKey, aliases = aliases.trim(), updatedAt = System.currentTimeMillis()
                         )
                     )
                     onClose()

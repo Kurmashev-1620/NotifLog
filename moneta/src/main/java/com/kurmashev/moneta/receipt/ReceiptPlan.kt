@@ -1,0 +1,99 @@
+package com.kurmashev.moneta.receipt
+
+import kotlin.math.abs
+
+/*
+ * Как чек превращается в записи (ZENI-010/013). Это только раскладка суммы — без базы и Android,
+ * поэтому проверяется тестами.
+ *
+ * Инвариант: сумма всех строк ровно равна итогу чека (до копейки). Скидки, налоги и округление
+ * распределяются пропорционально, копеечный остаток — в самую крупную строку.
+ * Одна покупка = одно списание со счёта, сколько бы строк ни показывалось.
+ */
+object ReceiptPlan {
+
+    enum class Mode(val title: String) {
+        ONE("Одной операцией"), CATEGORIES("По категориям"), ITEMS("По товарам");
+        companion object { fun of(s: String?) = values().firstOrNull { it.name == s } ?: ITEMS }
+    }
+
+    /** Строка будущей записи: категория (название), сумма в валюте чека, комментарий */
+    data class Line(val category: String, val amount: Double, val comment: String)
+
+    fun build(items: List<ReceiptItem>, total: Double, mode: Mode, store: String): List<Line> {
+        if (total <= 0) return emptyList()
+        val real = items.filter { it.sum > 0 }
+        if (real.isEmpty()) return listOf(Line(items.firstOrNull()?.category ?: "Другое", round2(total), store))
+        return when (mode) {
+            Mode.ONE -> {
+                val main = real.groupBy { it.category }.maxByOrNull { e -> e.value.sumOf { it.sum } }!!.key
+                listOf(Line(main, round2(total), store))
+            }
+            Mode.CATEGORIES -> {
+                val groups = real.groupBy { it.category }.entries.sortedByDescending { e -> e.value.sumOf { it.sum } }
+                val amounts = allocate(groups.map { e -> e.value.sumOf { it.sum } }, total)
+                groups.mapIndexed { i, e -> Line(e.key, amounts[i], names(e.value)) }
+            }
+            Mode.ITEMS -> {
+                val amounts = allocate(real.map { it.sum }, total)
+                real.mapIndexed { i, it -> Line(it.category, amounts[i], itemComment(it)) }
+            }
+        }
+    }
+
+    fun itemComment(i: ReceiptItem): String {
+        val q = if (i.qty > 0 && abs(i.qty - 1.0) > 1e-9) " ×" + (if (i.qty == Math.floor(i.qty)) i.qty.toLong().toString() else i.qty.toString()) else ""
+        return (i.name + q).take(80)
+    }
+
+    private fun names(list: List<ReceiptItem>) = list.joinToString(", ") { it.name }.let { if (it.length > 80) it.take(78) + "…" else it }
+
+    /**
+     * Делит total пропорционально весам, работая в копейках: сумма результата == total точно.
+     * Метод наибольших остатков — копейки достаются строкам с самой большой дробной частью.
+     */
+    fun allocate(weights: List<Double>, total: Double): List<Double> {
+        val cents = Math.round(total * 100)
+        val sum = weights.sum()
+        if (weights.isEmpty()) return emptyList()
+        if (sum <= 0) return weights.mapIndexed { i, _ -> if (i == 0) cents / 100.0 else 0.0 }
+        val exact = weights.map { it / sum * cents }
+        val floor = exact.map { Math.floor(it).toLong() }.toMutableList()
+        var rest = cents - floor.sum()
+        val order = exact.indices.sortedByDescending { exact[it] - floor[it] }
+        var k = 0
+        while (rest > 0) { floor[order[k % order.size]] += 1; rest--; k++ }
+        while (rest < 0) { floor[order[k % order.size]] -= 1; rest++; k++ }
+        return floor.map { it / 100.0 }
+    }
+
+    /** Расхождение: сумма позиций vs итог чека (скидка, налог, округление или ошибка распознавания) */
+    fun mismatch(items: List<ReceiptItem>, total: Double): Double = round2(total - items.sumOf { it.sum })
+
+    fun round2(v: Double) = Math.round(v * 100) / 100.0
+}
+
+/*
+ * Продавцы (ZENI-008/009). Магазин хранится подкатегорией внутри категории покупки:
+ * «Продукты → KC BAZAR», «Кафе → KFC». Чтобы не плодить «Sopura Silk Mills» и «Sopura Silk Mills Ltd.»,
+ * сравниваем по нормализованному имени: без регистра, знаков и юридических форм (Ltd, LLC, ТОО, ИП…).
+ * Разные по сути названия не объединяем — только одинаковые после такой очистки.
+ */
+object Merchants {
+    private val LEGAL = setOf("ltd", "llc", "limited", "inc", "co", "corp", "plc", "pvt", "gmbh", "too", "тоо", "ооо", "ип", "ао", "зао", "оао", "ao")
+
+    fun norm(name: String): String =
+        name.lowercase().replace('ё', 'е')
+            .split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() && it !in LEGAL }
+            .joinToString(" ")
+
+    /** Одно и то же? Только при совпадении очищенных имён (и непустых) */
+    fun same(a: String, b: String): Boolean = norm(a).isNotEmpty() && norm(a) == norm(b)
+
+    /** Красивое имя для новой подкатегории: без юридической формы, как на чеке */
+    fun display(name: String): String {
+        val words = name.trim().split(Regex("\\s+"))
+        val kept = words.filter { w -> w.lowercase().trim('.', ',', '"', '«', '»') !in LEGAL }
+        return kept.joinToString(" ").trim().trim(',', '.').ifEmpty { name.trim() }.take(40)
+    }
+}

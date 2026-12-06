@@ -38,7 +38,9 @@ data class AccountEntity(
     val hidden: Boolean = false,      // не учитывать в «Итого»
     val sort: Int = 0,
     val updatedAt: Long = System.currentTimeMillis(),
-    val deleted: Boolean = false
+    val deleted: Boolean = false,
+    /** Как счёт называется в уведомлениях банка: «Kaspi Gold, Каспи Голд, *1234» — через запятую */
+    val aliases: String = ""
 )
 
 @Entity(tableName = "categories", indices = [Index("type")])
@@ -118,7 +120,10 @@ data class PushItemEntity(
     val type: String?,           // OpType или null — непонятно
     val merchant: String,
     val score: Int,
-    val status: Int = 0          // 0 — ждёт, 1 — записано, 2 — не финансовое
+    val status: Int = 0,         // 0 — ждёт, 1 — записано, 2 — не финансовое
+    val accountId: String? = null,   // счёт, который удалось узнать по тексту
+    val toAccountId: String? = null, // второй свой счёт (перевод)
+    val reason: String = ""          // почему на проверке — показываем пользователю
 )
 
 /** Источник уведомлений → счёт. trust: 1 — финансовый, −1 — игнорировать */
@@ -140,6 +145,21 @@ data class MerchantRuleEntity(
 
 // ======================= Чеки =======================
 
+/** Этапы обработки чека. Сохранённый на телефоне чек не пропадает ни на одном из них. */
+object ReceiptStatus {
+    const val QUEUED = "QUEUED"                 // фото сохранено, ждёт распознавания
+    const val PROCESSING = "PROCESSING"         // нейросеть читает
+    const val WAITING_NETWORK = "WAITING_NETWORK"
+    const val RETRY = "RETRY"                   // ошибка сервера — повтор запланирован
+    const val READY = "READY"                   // распознан, ждёт проверки пользователем
+    const val FAILED = "FAILED"                 // не вышло — повторить или заполнить вручную
+    const val CONFIRMED = "CONFIRMED"           // сохранён в операциях
+    const val REJECTED = "REJECTED"             // отклонён, в балансе не участвует
+
+    val ACTIVE = setOf(QUEUED, PROCESSING, WAITING_NETWORK, RETRY)
+    val ATTENTION = setOf(READY, FAILED)
+}
+
 /** Отсканированный чек: фото на телефоне (и на Google Диске) + распознанные позиции в JSON */
 @Entity(tableName = "receipts", indices = [Index("date")])
 data class ReceiptEntity(
@@ -153,7 +173,14 @@ data class ReceiptEntity(
     val itemsJson: String,        // [{name, qty, price, sum, category}]
     val driveFileId: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
-    val deleted: Boolean = false
+    val deleted: Boolean = false,
+    val status: String = ReceiptStatus.CONFIRMED,
+    val attempts: Int = 0,
+    val error: String = "",          // понятная причина последней ошибки (без ключей)
+    val resultJson: String = "",     // ответ нейросети как есть — для проверки и повторного разбора
+    val model: String = "",          // какая модель распознала
+    val createdAt: Long = 0,
+    val checksum: String = ""        // SHA-256 фото — чтобы заметить повторную загрузку того же снимка
 )
 
 // ======================= Путешествия =======================

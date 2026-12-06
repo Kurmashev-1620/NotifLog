@@ -33,7 +33,7 @@ object SheetFormat {
         SheetDef(Boards.OVERVIEW_ID, Boards.OVERVIEW, true, 26),
         SheetDef(1, SheetRows.OPS, false, 14),
         SheetDef(2, SheetRows.TRANSFERS, false, 9),
-        SheetDef(3, SheetRows.ACCOUNTS, false, 8),
+        SheetDef(3, SheetRows.ACCOUNTS, false, 9),
         SheetDef(4, SheetRows.CATEGORIES, false, 10),
         SheetDef(6, SheetRows.TRIPS, false, 10),
         SheetDef(5, SheetRows.RECEIPTS, false, 9),

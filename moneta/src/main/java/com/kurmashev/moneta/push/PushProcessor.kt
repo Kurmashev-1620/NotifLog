@@ -69,93 +69,152 @@ object PushProcessor {
 
     fun merchantKey(m: String) = m.trim().lowercase()
 
+    private fun r2(v: Double) = Math.round(v * 100) / 100.0
+
     /**
      * Главная функция: вызывается службой уведомлений.
-     * @return true, если что-то записано (операция или «Входящие»)
+     * @return true, если что-то записано (операция, перевод или «Входящие»)
      */
     suspend fun handle(dao: MonetaDao, base: String, pkg: String, app: String, title: String, text: String, time: Long): Boolean {
         val src = sourceKey(pkg, title)
         val rule = dao.sourceRule(src)
         if (rule?.trust == -1) return false
 
-        val p = Classifier.classify(pkg, app, title, text, if (rule?.trust == 1) 1 else 0) ?: return false
-        val type = opType(p.type)
+        val p0 = Classifier.classify(pkg, app, title, text, if (rule?.trust == 1) 1 else 0) ?: return false
+        val type = opType(p0.type)
+        val accounts = dao.accountsOnce()
+        val p = p0.copy(merchant = PushRouting.cleanMerchant(p0.merchant, accounts))
+        val full = Classifier.spaces("$title\n$text")
+        val d = PushRouting.decide(full, p, accounts, rule?.accountId)
+        val trip = MonetaApp.instance.prefs.activeTripId.ifEmpty { null }
+        val name = sourceName(pkg, app, title)
+
+        // Вторая половина перевода между своими счетами: списание с одного и зачисление на другой пришли
+        // отдельными уведомлениями — склеиваем в один перевод, а не расход + доход
+        if (d is PushRouting.Decision.Review && d.pairable && type != null && d.account != null) {
+            val cur = p.currency.ifEmpty { d.account.currency }
+            val other = dao.pendingPush(time - 15 * 60_000L, time + 15 * 60_000L).firstOrNull {
+                it.accountId != null && it.accountId != d.account.id && it.toAccountId == null &&
+                    kotlin.math.abs(it.amount - p.amount) < 0.011 && it.currency == cur && it.type != null && it.type != type
+            }
+            if (other != null) {
+                val fromId = if (type == OpType.EXPENSE) d.account.id else other.accountId!!
+                val toId = if (type == OpType.EXPENSE) other.accountId!! else d.account.id
+                dao.upsertTransfer(TransferEntity(fromAccountId = fromId, toAccountId = toId, fromAmount = p.amount, toAmount = p.amount,
+                    date = minOf(time, other.time), comment = "Перевод между своими счетами (по уведомлениям)"))
+                dao.setPushStatus(other.id, 1)
+                return true
+            }
+        }
 
         // Одна и та же операция часто приходит дважды: пуш банка + SMS
         if (dao.similarPush(p.amount, p.currency, time - 180_000, time + 180_000) > 0) return false
-        if (type != null && dao.similarOps(p.amount, type, time - 180_000, time + 180_000) > 0) return false
 
-        val accounts = dao.accountsOnce()
-        val account = rule?.accountId?.let { id -> accounts.firstOrNull { it.id == id } }
-        val cur = p.currency.ifEmpty { account?.currency ?: base }
+        when (d) {
+            is PushRouting.Decision.Review -> return inbox(dao, src, name, title, text, p, p.currency.ifEmpty { d.account?.currency ?: base },
+                type, time, d.account?.id, d.to?.id, d.reason)
+            is PushRouting.Decision.Transfer -> {
+                if (dao.similarTransfers(d.from.id, d.to.id, p.amount, time - 15 * 60_000L, time + 15 * 60_000L) > 0) return false
+                dao.upsertTransfer(TransferEntity(fromAccountId = d.from.id, toAccountId = d.to.id, fromAmount = p.amount,
+                    toAmount = p.amount, date = time, comment = "Перевод между своими счетами"))
+                return true
+            }
+            is PushRouting.Decision.Op -> {}
+        }
+        val account = (d as PushRouting.Decision.Op).account
+        val cur = account.currency
+        type!!
+        if (dao.similarOpsAcc(p.amount, type, account.id, time - 180_000, time + 180_000) > 0) return false
 
-        if (p.confident && type != null && account != null && cur == account.currency) {
-            val trip = MonetaApp.instance.prefs.activeTripId.ifEmpty { null }
-            when (p.kind) {
-                // Снятие наличных — не расход, а перевод с карты в «Наличные»
-                TxKind.WITHDRAWAL -> {
-                    val cash = Special.cash(dao, cur)
-                    if (cash.id != account.id) {
-                        dao.upsertTransfer(TransferEntity(fromAccountId = account.id, toAccountId = cash.id, fromAmount = p.amount,
-                            toAmount = p.amount, date = time, comment = "Снятие наличных" + if (p.merchant.isNotBlank()) ": ${p.merchant}" else ""))
-                        return true
-                    }
+        when (p.kind) {
+            // Снятие наличных — не расход, а перевод с карты в «Наличные»
+            TxKind.WITHDRAWAL -> {
+                val cash = Special.cash(dao, cur)
+                if (cash.id != account.id) {
+                    dao.upsertTransfer(TransferEntity(fromAccountId = account.id, toAccountId = cash.id, fromAmount = p.amount,
+                        toAmount = p.amount, date = time, comment = "Снятие наличных" + if (p.merchant.isNotBlank()) ": ${p.merchant}" else ""))
+                    return true
                 }
-                // Возврат — уменьшает расход в категории исходной покупки (отрицательный расход)
-                TxKind.REFUND -> {
-                    val orig = dao.allOperations().first().firstOrNull {
-                        it.type == OpType.EXPENSE && it.amount > 0 && it.currency == cur && it.accountId == account.id &&
-                            time - it.date in 0..90L * 86_400_000L && (p.merchant.isBlank() || merchantKey(it.comment) == merchantKey(p.merchant)) &&
-                            kotlin.math.abs(it.amount - p.amount) < 0.011
-                    }
-                    val cat = orig?.categoryId ?: (dao.merchantRule(merchantKey(p.merchant), OpType.EXPENSE)?.categoryId)
-                    if (cat != null) {
-                        val rate = Rates.rate(dao, time, cur, base) ?: 1.0
-                        dao.upsertOperation(OperationEntity(
-                            type = OpType.EXPENSE, amount = -p.amount, currency = cur, amountBase = -p.amount * rate, rate = rate,
-                            accountId = account.id, categoryId = cat, date = time, comment = "Возврат: ${p.merchant.ifBlank { orig?.comment ?: "" }}".trimEnd(' ', ':'),
-                            tags = "возврат", source = Source.PUSH, tripId = orig?.tripId ?: trip
-                        ))
-                        return true
-                    }
+            }
+            // Возврат — уменьшает расход в категории исходной покупки (отрицательный расход)
+            TxKind.REFUND -> {
+                val orig = dao.allOperations().first().firstOrNull {
+                    it.type == OpType.EXPENSE && it.amount > 0 && it.currency == cur && it.accountId == account.id &&
+                        time - it.date in 0..90L * 86_400_000L && (p.merchant.isBlank() || merchantKey(it.comment) == merchantKey(p.merchant)) &&
+                        kotlin.math.abs(it.amount - p.amount) < 0.011
                 }
-                TxKind.CASHBACK, TxKind.FEE -> {
-                    val c = if (p.kind == TxKind.CASHBACK) Special.cashback(dao) else Special.fees(dao)
+                val cat = orig?.categoryId ?: (dao.merchantRule(merchantKey(p.merchant), OpType.EXPENSE)?.categoryId)
+                if (cat != null) {
                     val rate = Rates.rate(dao, time, cur, base) ?: 1.0
                     dao.upsertOperation(OperationEntity(
-                        type = c.type, amount = p.amount, currency = cur, amountBase = p.amount * rate, rate = rate,
-                        accountId = account.id, categoryId = c.id, date = time,
-                        comment = (if (p.kind == TxKind.CASHBACK) "Кешбэк" else "Комиссия") + if (p.merchant.isNotBlank()) ": ${p.merchant}" else "",
-                        source = Source.PUSH, tripId = trip
+                        type = OpType.EXPENSE, amount = -p.amount, currency = cur, amountBase = r2(-p.amount * rate), rate = rate,
+                        accountId = account.id, categoryId = cat, date = time, comment = "Возврат: ${p.merchant.ifBlank { orig?.comment ?: "" }}".trimEnd(' ', ':'),
+                        tags = "возврат", source = Source.PUSH, tripId = orig?.tripId ?: trip
                     ))
                     return true
                 }
-                TxKind.PLAIN -> {}
             }
-            val cats = dao.categoriesOnce()
-            val cat = dao.merchantRule(merchantKey(p.merchant), type)?.let { r -> cats.firstOrNull { it.id == r.categoryId } }
-                ?: pickCategory(cats, type, guessKey("$title $text ${p.merchant}", type))
-                ?: return inbox(dao, src, sourceName(pkg, app, title), title, text, p, cur, type, time)
-            val rate = Rates.rate(dao, time, cur, base) ?: 1.0
-            dao.upsertOperation(
-                OperationEntity(
-                    type = type, amount = p.amount, currency = cur, amountBase = p.amount * rate, rate = rate,
-                    accountId = account.id, categoryId = cat.id, date = time, comment = p.merchant,
-                    source = Source.PUSH, tripId = MonetaApp.instance.prefs.activeTripId.ifEmpty { null }
-                )
-            )
-            return true
+            TxKind.CASHBACK, TxKind.FEE -> {
+                val c = if (p.kind == TxKind.CASHBACK) Special.cashback(dao) else Special.fees(dao)
+                val rate = Rates.rate(dao, time, cur, base) ?: 1.0
+                dao.upsertOperation(OperationEntity(
+                    type = c.type, amount = p.amount, currency = cur, amountBase = r2(p.amount * rate), rate = rate,
+                    accountId = account.id, categoryId = c.id, date = time,
+                    comment = (if (p.kind == TxKind.CASHBACK) "Кешбэк" else "Комиссия") + if (p.merchant.isNotBlank()) ": ${p.merchant}" else "",
+                    source = Source.PUSH, tripId = trip
+                ))
+                return true
+            }
+            TxKind.PLAIN -> {}
         }
-        return inbox(dao, src, sourceName(pkg, app, title), title, text, p, cur, type, time)
+
+        // ZENI-012, обратный порядок: чек уже отсканирован и сохранён, а уведомление о той же оплате пришло позже —
+        // покупка уже учтена, второй раз не списываем; операции чека помечаем как подтверждённые банком
+        if (type == OpType.EXPENSE) {
+            val sameReceipt = dao.receiptOps(time - 36 * 3_600_000L, time + 3_600_000L)
+                .filter { it.accountId == account.id && it.currency == cur }
+                .groupBy { it.receiptId }
+                .entries.firstOrNull { (_, l) -> kotlin.math.abs(l.sumOf { it.amount } - p.amount) < 0.011 }
+            if (sameReceipt != null) {
+                val now = System.currentTimeMillis()
+                sameReceipt.value.forEach { dao.upsertOperation(it.copy(source = Source.PUSH, updatedAt = now)) }
+                return true
+            }
+        }
+
+        val cats = dao.categoriesOnce()
+        val cat = dao.merchantRule(merchantKey(p.merchant), type)?.let { r -> cats.firstOrNull { it.id == r.categoryId } }
+            ?: pickCategory(cats, type, guessKey("$title $text ${p.merchant}", type))
+            ?: return inbox(dao, src, name, title, text, p, cur, type, time, account.id, null, "Нет подходящей категории")
+        val rate = Rates.rate(dao, time, cur, base) ?: 1.0
+        dao.upsertOperation(
+            OperationEntity(
+                type = type, amount = p.amount, currency = cur, amountBase = r2(p.amount * rate), rate = rate,
+                accountId = account.id, categoryId = cat.id, date = time, comment = p.merchant,
+                source = Source.PUSH, tripId = trip
+            )
+        )
+        // Комиссия отдельной строкой в том же уведомлении — отдельная операция (сумма покупки её не включает)
+        if (p.fee > 0) {
+            val f = Special.fees(dao)
+            dao.upsertOperation(OperationEntity(
+                type = f.type, amount = p.fee, currency = cur, amountBase = r2(p.fee * rate), rate = rate,
+                accountId = account.id, categoryId = f.id, date = time + 1,
+                comment = "Комиссия" + if (p.merchant.isNotBlank()) ": ${p.merchant}" else "", source = Source.PUSH, tripId = trip
+            ))
+        }
+        return true
     }
 
     private suspend fun inbox(
-        dao: MonetaDao, src: String, name: String, title: String, text: String, p: Parsed, cur: String, type: String?, time: Long
+        dao: MonetaDao, src: String, name: String, title: String, text: String, p: Parsed, cur: String, type: String?, time: Long,
+        accountId: String?, toAccountId: String?, reason: String
     ): Boolean {
         dao.upsertPush(
             PushItemEntity(
                 time = time, sourceKey = src, app = name, title = title, text = text, amount = p.amount,
-                currency = cur, type = type, merchant = p.merchant, score = p.score
+                currency = cur, type = type, merchant = p.merchant, score = p.score,
+                accountId = accountId, toAccountId = toAccountId, reason = reason
             )
         )
         return true
@@ -170,13 +229,20 @@ object PushProcessor {
         val rate = Rates.rate(dao, item.time, cur, base) ?: 1.0
         dao.upsertOperation(
             OperationEntity(
-                type = type, amount = amount, currency = cur, amountBase = amount * rate, rate = rate,
+                type = type, amount = amount, currency = cur, amountBase = r2(amount * rate), rate = rate,
                 accountId = account.id, categoryId = category.id, date = item.time, comment = item.merchant,
                 source = Source.PUSH, tripId = MonetaApp.instance.prefs.activeTripId.ifEmpty { null }
             )
         )
         if (rememberAccount) dao.upsertSourceRule(SourceRuleEntity(item.sourceKey, item.app, account.id, 1))
         if (item.merchant.isNotBlank()) dao.upsertMerchantRule(MerchantRuleEntity(merchantKey(item.merchant), type, category.id))
+        dao.setPushStatus(item.id, 1)
+    }
+
+    /** Пользователь решил: это перевод между своими счетами */
+    suspend fun confirmTransfer(dao: MonetaDao, item: PushItemEntity, from: AccountEntity, to: AccountEntity, fromAmount: Double, toAmount: Double) {
+        dao.upsertTransfer(TransferEntity(fromAccountId = from.id, toAccountId = to.id, fromAmount = fromAmount, toAmount = toAmount,
+            date = item.time, comment = "Перевод между своими счетами"))
         dao.setPushStatus(item.id, 1)
     }
 

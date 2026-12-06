@@ -26,6 +26,8 @@ object Store {
     val recurring: StateFlow<List<RecurringEntity>> by lazy { dao.recurring().stateIn(scope, SharingStarted.Eagerly, emptyList()) }
     val budgets: StateFlow<List<BudgetEntity>> by lazy { dao.budgets().stateIn(scope, SharingStarted.Eagerly, emptyList()) }
     val trips: StateFlow<List<TripEntity>> by lazy { dao.trips().stateIn(scope, SharingStarted.Eagerly, emptyList()) }
+    /** Удалённые счета — чтобы старые переводы показывали имя, а не «?» */
+    val deletedAccounts: StateFlow<List<AccountEntity>> by lazy { dao.deletedAccounts().stateIn(scope, SharingStarted.Eagerly, emptyList()) }
 
     /** Баланс каждого счёта в его валюте */
     val balances: StateFlow<Map<String, Double>> by lazy {

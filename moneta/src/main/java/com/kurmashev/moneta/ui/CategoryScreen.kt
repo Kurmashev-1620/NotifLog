@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,7 +24,8 @@ import com.kurmashev.moneta.data.*
 @Composable
 fun CategoryScreen(
     categoryId: String, initialType: PeriodType, initialOffset: Int, initialCur: String?,
-    onBack: () -> Unit, onEdit: (String) -> Unit
+    onBack: () -> Unit, onEdit: (String) -> Unit,
+    onAdd: (type: String, categoryId: String, from: Long, to: Long) -> Unit = { _, _, _, _ -> }
 ) {
     val dao = MonetaApp.dao
     val base = MonetaApp.instance.prefs.baseCurrency
@@ -41,7 +43,9 @@ fun CategoryScreen(
     val accMap = accounts.associateBy { it.id }
 
     val root = rootMap(cats)
-    val catOps = ops.filter { (root[it.categoryId] ?: it.categoryId) == categoryId }
+    // корневая категория — со всеми подкатегориями; подкатегория — только свои операции
+    val isSub = cat?.parentId != null
+    val catOps = ops.filter { if (isSub) it.categoryId == categoryId else (root[it.categoryId] ?: it.categoryId) == categoryId }
     val catMap = cats.associateBy { it.id }
     val children = cats.filter { it.parentId == categoryId }
     val perCur = catOps.groupBy { it.currency }.mapValues { e -> e.value.sumOf { it.amount } }
@@ -51,6 +55,7 @@ fun CategoryScreen(
     val list = if (filter == null) catOps else catOps.filter { it.currency == filter }
     val days = list.groupBy { startOfDay(it.date) }.toSortedMap(compareByDescending { it })
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
@@ -60,7 +65,7 @@ fun CategoryScreen(
                 IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
                 if (cat != null) CatIcon(cat.icon, cat.color, 34)
                 Spacer(Modifier.width(10.dp))
-                Text(cat?.name ?: "", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text(cat?.let { fullName(it, cats) } ?: "", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             }
             Text(
                 money(if (filter == null) totalBase else perCur[filter] ?: 0.0, filter ?: base),
@@ -96,7 +101,8 @@ fun CategoryScreen(
             Empty("Нет операций", "За этот период в категории ничего нет")
             return@Column
         }
-        LazyColumn(contentPadding = PaddingValues(12.dp)) {
+        // нижний отступ — чтобы «+» не закрывал суммы последних операций
+        LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 96.dp)) {
             days.forEach { (day, l) ->
                 item(key = "d$day") {
                     Text(dayTitle(day), color = C.Dim, fontSize = 14.sp,
@@ -110,5 +116,11 @@ fun CategoryScreen(
                 }
             }
         }
+    }
+    // ZENI-006: «+» прямо в категории — новая операция сразу в ней (и в подкатегории, если открыта она)
+    if (cat != null) FloatingActionButton(
+        { onAdd(cat.type, cat.id, r.from, r.to) }, containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp)
+    ) { Icon(Icons.Filled.Add, "Добавить в «${cat.name}»") }
     }
 }

@@ -147,6 +147,9 @@ private val TABS = listOf(
     Tab("more", "Ещё", Icons.Filled.Menu)
 )
 
+/** Добавление операции; cat/acc — подставить категорию и счёт, from/to — какой период сейчас открыт */
+const val ADD_ROUTE = "add/{type}?cat={cat}&acc={acc}&from={from}&to={to}"
+
 @Composable
 fun AppRoot() {
     val nav = rememberNavController()
@@ -169,6 +172,9 @@ fun AppRoot() {
         }
     }
 
+    val receiptsAll by remember { MonetaApp.dao.receipts() }.collectAsState(emptyList())
+    val attention = receiptsAll.count { it.status in com.kurmashev.moneta.data.ReceiptStatus.ATTENTION }
+
     Scaffold(
         containerColor = C.Bg,
         // Отступ под статус-бар каждый экран делает сам — иначе он удваивается
@@ -189,10 +195,15 @@ fun AppRoot() {
                             }
                         },
                         icon = {
-                            if (center) Box(
-                                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(C.Gold),
-                                contentAlignment = Alignment.Center
-                            ) { Icon(t.icon, t.label, tint = C.OnAccent) }
+                            if (center) BadgedBox(badge = {
+                                // чеки, которые ждут проверки или упали с ошибкой
+                                if (attention > 0) Badge(containerColor = C.Expense) { Text("$attention") }
+                            }) {
+                                Box(
+                                    Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(C.Gold),
+                                    contentAlignment = Alignment.Center
+                                ) { Icon(t.icon, t.label, tint = C.OnAccent) }
+                            }
                             else Icon(t.icon, t.label)
                         },
                         label = if (Appearance.navLabels) ({ Text(t.label, fontSize = 11.sp) }) else null,
@@ -245,7 +256,8 @@ fun AppRoot() {
                     initialOffset = a.getInt("off"),
                     initialCur = a.getString("cur")!!.takeIf { c -> c != "ALL" },
                     onBack = { nav.popBackStack() },
-                    onEdit = { id -> nav.navigate("edit/$id") }
+                    onEdit = { id -> nav.navigate("edit/$id") },
+                    onAdd = { type, cat, from, to -> nav.navigate("add/$type?cat=$cat&from=$from&to=$to") }
                 )
             }
             composable("import") { ImportScreen(onBack = { nav.popBackStack() }) }
@@ -254,7 +266,10 @@ fun AppRoot() {
             composable("ops") {
                 OperationsScreen(onEdit = { id -> nav.navigate("edit/$id") }, onTransfer = { id -> nav.navigate("transfer/$id") })
             }
-            composable("scan") { ScanScreen() }
+            composable("scan") { ScanScreen(onOpen = { id -> nav.navigate("receipt/$id") }) }
+            composable("receipt/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
+                ReceiptScreen(it.arguments?.getString("id") ?: "") { nav.popBackStack() }
+            }
             composable("accounts") { AccountsScreen(onTransfer = { nav.navigate("transfer/new") }) }
             composable("more") {
                 MoreScreen(onImport = { nav.navigate("import") }, onGoogle = { nav.navigate("google") }, onPush = { nav.navigate("push") },
@@ -273,12 +288,21 @@ fun AppRoot() {
             composable("categories/{type}", arguments = listOf(navArgument("type") { type = NavType.StringType })) {
                 CategoriesScreen(it.arguments?.getString("type") ?: "EXPENSE") { nav.popBackStack() }
             }
-            composable("add/{type}", arguments = listOf(navArgument("type") { type = NavType.StringType })) {
-                val t = it.arguments?.getString("type") ?: "EXPENSE"
-                if (t == "TRANSFER") TransferScreen(null, onType = { ty -> nav.navigate("add/$ty") { popUpTo("add/{type}") { inclusive = true } } }) { nav.popBackStack() }
+            composable(ADD_ROUTE, arguments = listOf(
+                navArgument("type") { type = NavType.StringType },
+                navArgument("cat") { type = NavType.StringType; defaultValue = "" },
+                navArgument("acc") { type = NavType.StringType; defaultValue = "" },
+                navArgument("from") { type = NavType.LongType; defaultValue = 0L },
+                navArgument("to") { type = NavType.LongType; defaultValue = 0L }
+            )) {
+                val a = it.arguments
+                val t = a?.getString("type") ?: "EXPENSE"
+                if (t == "TRANSFER") TransferScreen(null, onType = { ty -> nav.navigate("add/$ty") { popUpTo(ADD_ROUTE) { inclusive = true } } }) { nav.popBackStack() }
                 else AddScreen(initialType = t, editId = null,
+                    presetCategory = a?.getString("cat")?.ifEmpty { null }, presetAccount = a?.getString("acc")?.ifEmpty { null },
+                    viewFrom = a?.getLong("from") ?: 0L, viewTo = a?.getLong("to") ?: 0L,
                     onCategories = { nav.navigate("categories/$t") },
-                    onTransfer = { nav.navigate("transfer/new") { popUpTo("add/{type}") { inclusive = true } } },
+                    onTransfer = { nav.navigate("transfer/new") { popUpTo(ADD_ROUTE) { inclusive = true } } },
                     onDone = { nav.popBackStack() })
             }
             composable("transfer/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {

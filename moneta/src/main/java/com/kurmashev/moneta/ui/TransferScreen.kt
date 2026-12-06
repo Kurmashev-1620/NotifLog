@@ -254,6 +254,9 @@ private fun AccountTiles(list: List<AccountEntity>, bal: Map<String, Double>, se
 /** Строка перевода в ленте операций — нейтральная, без «+» и «−» */
 @Composable
 fun TransferRow(t: TransferEntity, accs: Map<String, AccountEntity>, onClick: () -> Unit) {
+    val gone by Store.deletedAccounts.collectAsState()
+    // FIN-001: перевод на закрытый (удалённый) счёт — показываем его имя с пометкой, а не «?»
+    fun name(id: String) = accs[id]?.name ?: gone.firstOrNull { it.id == id }?.let { "${it.name} (удалён)" } ?: "счёт не найден"
     val f = accs[t.fromAccountId]; val to = accs[t.toAccountId]
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
@@ -263,12 +266,12 @@ fun TransferRow(t: TransferEntity, accs: Map<String, AccountEntity>, onClick: ()
         CatIcon("transfer", 0xFF56635D, 34)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text("${f?.name ?: "?"} → ${to?.name ?: "?"}", color = C.Text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${name(t.fromAccountId)} → ${name(t.toAccountId)}", color = C.Text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOf("Перевод", t.comment).filter { it.isNotBlank() }.joinToString(" · "),
                 color = C.Dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(horizontalAlignment = Alignment.End) {
-            val fc = f?.currency ?: ""; val tc = to?.currency ?: fc
+            val fc = (f ?: gone.firstOrNull { it.id == t.fromAccountId })?.currency ?: ""; val tc = (to ?: gone.firstOrNull { it.id == t.toAccountId })?.currency ?: fc
             Text(money(t.fromAmount, fc), color = C.Dim, fontSize = 16.sp, fontWeight = FontWeight.Medium)
             if (fc != tc) Text("→ ${money(t.toAmount, tc)}", color = C.Dim, fontSize = 12.sp)
         }
