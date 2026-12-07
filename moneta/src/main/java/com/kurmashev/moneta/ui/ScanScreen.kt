@@ -739,7 +739,6 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
     }
 }
 
-}
 
 /** Проверка распознанного (или ручное заполнение) перед сохранением */
 @Composable
