@@ -120,6 +120,10 @@ class Prefs(ctx: Context) {
     var merchantSub: Boolean
         get() = p.getBoolean("merchantSub", true)
         set(v) = p.edit().putBoolean("merchantSub", v).apply()
+    /** 1.7.x: подсказки базы знаний на экране проверки чека (правила, известные товары, предложения категорий) */
+    var knowledgeOn: Boolean
+        get() = p.getBoolean("knowledgeOn", true)
+        set(v) = p.edit().putBoolean("knowledgeOn", v).apply()
     var receiptsFolderId: String
         get() = p.getString("receiptsFolder", "") ?: ""
         set(v) = p.edit().putString("receiptsFolder", v).apply()

@@ -230,7 +230,8 @@ class ReceiptWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         }
         var r = r0.copy(status = ReceiptStatus.PROCESSING, attempts = r0.attempts + 1, updatedAt = now())
         dao.upsertReceipt(r)
-        val cats = dao.categoriesOnce().filter { it.type == OpType.EXPENSE && it.parentId == null }.map { it.name }
+        // 1.7.x: справочник категорий «id | название» — без сумм, счетов и истории
+        val cats = dao.categoriesOnce().filter { it.type == OpType.EXPENSE && it.parentId == null }.map { "${it.id} | ${it.name}" }
         // Пока нейросеть думала, пользователь мог остановить распознавание, заполнить чек вручную или удалить его —
         // тогда результат не записываем поверх его решения
         suspend fun stillMine() = dao.receipt(id)?.let { !it.deleted && it.status == ReceiptStatus.PROCESSING } == true
