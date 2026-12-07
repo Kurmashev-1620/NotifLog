@@ -2,6 +2,7 @@ package com.kurmashev.moneta.google
 
 import android.content.Context
 import com.kurmashev.moneta.MonetaApp
+import androidx.room.withTransaction
 import com.kurmashev.moneta.data.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -575,15 +576,16 @@ object GoogleSync {
     suspend fun downloadBackup(token: String, fileId: String): String =
         Http.request("GET", "$DRIVE/files/$fileId?alt=media", token, null, null)
 
-    private suspend fun backup(dao: MonetaDao, token: String, base: String) {
-        // счета — вместе с закрытыми: на них ссылается история переводов
-        val json = Backup.toJson(base, dao.allAccountsOnce(), dao.categoriesOnce(), dao.operationsOnce(), dao.transfersOnce(),
-            dao.tripsOnce(), dao.budgetsOnce(), dao.recurringOnce(), dao.receiptsOnce(), DupDecisions.all(),
-            dao.merchantRulesOnce(), dao.sourceRulesOnce(),
-            listOfNotNull(com.kurmashev.moneta.ui.AppIcons.savedId(MonetaApp.instance)?.let { "appIcon" to it }).toMap())
-        val name = "moneta-backup-${Rates.day(System.currentTimeMillis())}.json"
-        val files = listBackups(token)
-        val same = files.firstOrNull { it.name == name }
+    /** Все файлы копий в скрытой папке приложения (финансы, знания, манифесты) */
+    private suspend fun listAppData(token: String): List<BackupFile> {
+        val r = Http.json("GET", "$DRIVE/files?spaces=appDataFolder&fields=files(id,name)&pageSize=500&orderBy=name%20desc", token)
+        val arr = r?.optJSONArray("files") ?: return emptyList()
+        return (0 until arr.length()).map { arr.getJSONObject(it) }.map { BackupFile(it.getString("id"), it.getString("name")) }
+    }
+
+    /** Записать файл в скрытую папку: тот же день — перезаписать, иначе создать */
+    private suspend fun putAppData(token: String, existing: List<BackupFile>, name: String, json: String) {
+        val same = existing.firstOrNull { it.name == name }
         if (same != null) {
             Http.request("PATCH", "$UPLOAD/files/${same.id}?uploadType=media", token, json.toByteArray(), "application/json")
         } else {
@@ -593,12 +595,75 @@ object GoogleSync {
                 "--$b\r\nContent-Type: application/json\r\n\r\n$json\r\n--$b--"
             Http.request("POST", "$UPLOAD/files?uploadType=multipart", token, body.toByteArray(), "multipart/related; boundary=$b")
         }
-        // Храним: все за 30 дней, по одной на неделю 12 недель, по одной на месяц 12 месяцев
-        val all = listBackups(token)
-        val keep = com.kurmashev.moneta.data.Retention.keep(all.map { it.name }, Rates.day(System.currentTimeMillis()))
-        all.filter { it.name !in keep }.forEach {
-            try { Http.request("DELETE", "$DRIVE/files/${it.id}", token, null, null) } catch (_: Exception) {}
+    }
+
+    const val KNOWLEDGE_PREFIX = "zeni-knowledge-"
+    const val MANIFEST_PREFIX = "zeni-manifest-"
+
+    /**
+     * Резервная копия (1.7): одно поколение — финансы (moneta-backup-ДАТА.json), знания (zeni-knowledge-ДАТА.json)
+     * и манифест (zeni-manifest-ДАТА.json) с контрольными суммами. Манифест пишется последним: если загрузка
+     * оборвалась, это видно при восстановлении.
+     */
+    private suspend fun backup(dao: MonetaDao, token: String, base: String) {
+        val generation = java.util.UUID.randomUUID().toString()
+        val day = Rates.day(System.currentTimeMillis())
+        // счета — вместе с закрытыми: на них ссылается история переводов
+        val json = Backup.toJson(base, dao.allAccountsOnce(), dao.categoriesOnce(), dao.operationsOnce(), dao.transfersOnce(),
+            dao.tripsOnce(), dao.budgetsOnce(), dao.recurringOnce(), dao.receiptsOnce(), DupDecisions.all(),
+            dao.merchantRulesOnce(), dao.sourceRulesOnce(),
+            listOfNotNull(com.kurmashev.moneta.ui.AppIcons.savedId(MonetaApp.instance)?.let { "appIcon" to it }).toMap(),
+            generation)
+        val knowledge = com.kurmashev.moneta.knowledge.KnowledgeBackup.toJson(MonetaApp.instance.db.kn(), generation)
+        val finName = "moneta-backup-$day.json"
+        val knName = "$KNOWLEDGE_PREFIX$day.json"
+        val manName = "$MANIFEST_PREFIX$day.json"
+        val files = listAppData(token)
+        putAppData(token, files, finName, json)
+        putAppData(token, files, knName, knowledge)
+        val kb = com.kurmashev.moneta.knowledge.KnowledgeBackup
+        putAppData(token, files, manName, kb.manifest(generation, listOf(
+            kb.entry(finName, "finance", Backup.VERSION, json), kb.entry(knName, "knowledge", kb.VERSION, knowledge))))
+        // Храним: все за 30 дней, по одной на неделю 12 недель, по одной на месяц 12 месяцев — для каждого вида файлов отдельно
+        val all = listAppData(token)
+        val today = Rates.day(System.currentTimeMillis())
+        listOf("moneta-backup-", KNOWLEDGE_PREFIX, MANIFEST_PREFIX).forEach { prefix ->
+            val group = all.filter { it.name.startsWith(prefix) }
+            val keep = com.kurmashev.moneta.data.Retention.keep(group.map { it.name }, today)
+            group.filter { it.name !in keep }.forEach {
+                try { Http.request("DELETE", "$DRIVE/files/${it.id}", token, null, null) } catch (_: Exception) {}
+            }
         }
+    }
+
+    /**
+     * Восстановить набор копий за день выбранной финансовой копии: проверка манифеста и сумм, затем финансы, затем знания.
+     * Без манифеста (копии до 1.7) — только финансы. Возвращает отчёт для экрана.
+     */
+    suspend fun restoreSet(token: String, finance: BackupFile): String {
+        val day = finance.name.removePrefix("moneta-backup-").removeSuffix(".json")
+        val all = listAppData(token)
+        suspend fun text(name: String) = all.firstOrNull { it.name == name }?.let { try { downloadBackup(token, it.id) } catch (_: Exception) { null } }
+        val finText = try { downloadBackup(token, finance.id) } catch (_: Exception) { null }
+        val knName = "$KNOWLEDGE_PREFIX$day.json"
+        val knText = text(knName)
+        val manText = text("$MANIFEST_PREFIX$day.json")
+        val kb = com.kurmashev.moneta.knowledge.KnowledgeBackup
+        val chk = kb.check(manText, finText, knText, Backup.VERSION, finance.name, knName)
+        if (!chk.financeOk) return "Не восстановлено: " + chk.problems.joinToString("; ")
+        val dao = MonetaApp.dao
+        val n = Backup.restore(dao, Backup.fromJson(finText!!))
+        val out = StringBuilder("Восстановлено записей: $n")
+        if (chk.knowledgeOk && knText != null) {
+            val live = dao.categoriesOnce().filter { !it.deleted }.map { it.id }.toHashSet()
+            val db = MonetaApp.instance.db
+            var rep: com.kurmashev.moneta.knowledge.KnowledgeBackup.Report? = null
+            db.withTransaction { rep = kb.restore(db.kn(), knText) { it in live } }
+            out.append("\nБаза знаний: добавлено ${rep!!.added}, обновлено ${rep!!.updated}, без изменений ${rep!!.kept}")
+            if (rep!!.problems.isNotEmpty()) out.append("\n").append(rep!!.problems.take(8).joinToString("\n"))
+        }
+        if (chk.problems.isNotEmpty()) out.append("\n").append(chk.problems.joinToString("\n"))
+        return out.toString()
     }
 
     // ======================= Хеши строк (что мы записали в прошлый раз) =======================

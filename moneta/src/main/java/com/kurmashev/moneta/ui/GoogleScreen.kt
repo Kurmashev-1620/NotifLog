@@ -221,8 +221,8 @@ fun GoogleScreen(onBack: () -> Unit) {
                     scope.launch {
                         try {
                             val t = GoogleAuth.silentToken(ctx) ?: throw Exception("нужно войти заново")
-                            val n = Backup.restore(MonetaApp.dao, Backup.fromJson(GoogleSync.downloadBackup(t, b.id)))
-                            message = "Восстановлено записей: $n"
+                            // 1.7: набор копий дня — финансы, знания, манифест (проверка сумм и связей)
+                            message = GoogleSync.restoreSet(t, b)
                         } catch (e: Exception) {
                             message = "Не удалось: ${e.message}"
                         }

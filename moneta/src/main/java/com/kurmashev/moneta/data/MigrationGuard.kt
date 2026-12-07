@@ -66,21 +66,24 @@ object ControlTotals {
 }
 
 object MigrationGuard {
-    private const val DONE = "kn10.checked"
+    const val DONE = "kn10.checked"
     const val BEFORE = "kn10.before"
     const val AFTER = "kn10.after"
     const val SNAPSHOT = "kn10.snapshot"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("moneta", Context.MODE_PRIVATE)
+    /** Ключи настроек — свои для каждой базы (рабочая moneta.db — без суффикса) */
+    fun key(base: String, dbName: String) = if (dbName == "moneta.db") base else "$base.$dbName"
 
     /** До открытия Room. Только если на телефоне база v9 (будет миграция) и снимок ещё не сделан. */
-    fun beforeOpen(ctx: Context) {
+    fun beforeOpen(ctx: Context, dbName: String = "moneta.db") {
         val p = prefs(ctx)
-        if (p.getBoolean(DONE, false) || p.contains(BEFORE)) return
-        val main = ctx.getDatabasePath("moneta.db")
-        if (!main.exists()) { p.edit().putBoolean(DONE, true).apply(); return }   // новая установка — мигрировать нечего
+        val kDone = key(DONE, dbName); val kBefore = key(BEFORE, dbName); val kSnap = key(SNAPSHOT, dbName)
+        if (p.getBoolean(kDone, false) || p.contains(kBefore)) return
+        val main = ctx.getDatabasePath(dbName)
+        if (!main.exists()) { p.edit().putBoolean(kDone, true).apply(); return }   // новая установка — мигрировать нечего
         val dir = File(ctx.filesDir, "premigration").apply { mkdirs() }
-        val copy = File(dir, "moneta-v9.db")
+        val copy = File(dir, dbName.removeSuffix(".db") + "-v9.db")
         listOf("", "-wal", "-shm").forEach { suf ->
             val f = File(main.path + suf)
             val t = File(copy.path + suf)
@@ -88,34 +91,37 @@ object MigrationGuard {
         }
         val db = SQLiteDatabase.openDatabase(copy.path, null, SQLiteDatabase.OPEN_READWRITE)
         try {
-            if (db.version != 9) {   // не та версия — снимок не нужен
+            val version = db.version
+            if (version != 9) {   // не та версия — снимок не нужен
                 db.close(); listOf("", "-wal", "-shm").forEach { File(copy.path + it).delete() }
-                if (db.version >= 10) p.edit().putBoolean(DONE, true).apply()
+                if (version >= 10) p.edit().putBoolean(kDone, true).apply()
                 return
             }
             val totals = ControlTotals.compute { sql -> db.rawQuery(sql, null) }
-            p.edit().putString(BEFORE, ControlTotals.toJson(totals)).putString(SNAPSHOT, copy.path).commit()
+            p.edit().putString(kBefore, ControlTotals.toJson(totals)).putString(kSnap, copy.path).commit()
         } finally { if (db.isOpen) db.close() }
     }
 
     /** После открытия Room (база уже v10): показатели «после» и сравнение */
-    fun afterOpen(ctx: Context, db: AppDb) {
+    fun afterOpen(ctx: Context, db: AppDb, dbName: String = "moneta.db") = afterOpen(ctx, db.openHelper.readableDatabase, dbName)
+
+    fun afterOpen(ctx: Context, sdb: androidx.sqlite.db.SupportSQLiteDatabase, dbName: String) {
         val p = prefs(ctx)
-        if (p.getBoolean(DONE, false)) return
-        val before = p.getString(BEFORE, null) ?: run { p.edit().putBoolean(DONE, true).apply(); return }
-        val sdb = db.openHelper.readableDatabase
+        val kDone = key(DONE, dbName); val kBefore = key(BEFORE, dbName); val kAfter = key(AFTER, dbName)
+        if (p.getBoolean(kDone, false)) return
+        val before = p.getString(kBefore, null) ?: run { p.edit().putBoolean(kDone, true).apply(); return }
         val after = ControlTotals.compute { sql -> sdb.query(sql) }
-        p.edit().putString(AFTER, ControlTotals.toJson(after)).putBoolean(DONE, true).apply()
+        p.edit().putString(kAfter, ControlTotals.toJson(after)).putBoolean(kDone, true).apply()
         if (before.isNotEmpty()) android.util.Log.i("ZENI", "Миграция v10: расхождений ${ControlTotals.diff(ControlTotals.fromJson(before), after).size}")
     }
 
     data class Report(val before: Map<String, String>, val after: Map<String, String>, val diff: List<String>, val snapshot: String?)
 
-    fun report(ctx: Context): Report? {
+    fun report(ctx: Context, dbName: String = "moneta.db"): Report? {
         val p = prefs(ctx)
-        val b = p.getString(BEFORE, null) ?: return null
-        val a = p.getString(AFTER, null) ?: return null
+        val b = p.getString(key(BEFORE, dbName), null) ?: return null
+        val a = p.getString(key(AFTER, dbName), null) ?: return null
         val bm = ControlTotals.fromJson(b); val am = ControlTotals.fromJson(a)
-        return Report(bm, am, ControlTotals.diff(bm, am), p.getString(SNAPSHOT, null)?.takeIf { File(it).exists() })
+        return Report(bm, am, ControlTotals.diff(bm, am), p.getString(key(SNAPSHOT, dbName), null)?.takeIf { File(it).exists() })
     }
 }

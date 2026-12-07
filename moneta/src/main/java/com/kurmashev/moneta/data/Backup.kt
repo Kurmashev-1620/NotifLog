@@ -5,6 +5,9 @@ import org.json.JSONObject
 
 /** Полная копия данных в JSON (скрытая папка на Google Диске) и восстановление слиянием */
 object Backup {
+    /** Версия формата, которую понимает это приложение */
+    const val VERSION = 8
+
 
     fun toJson(
         base: String, accounts: List<AccountEntity>, categories: List<CategoryEntity>,
@@ -14,13 +17,15 @@ object Backup {
         dupDecisions: Map<String, String> = emptyMap(),
         merchantRules: List<MerchantRuleEntity> = emptyList(),
         sourceRules: List<SourceRuleEntity> = emptyList(),
-        settings: Map<String, String> = emptyMap()
+        settings: Map<String, String> = emptyMap(),
+        generation: String = ""
     ): String {
         val o = JSONObject()
+        // v8 (1.7): generation — поколение набора копий (финансы + знания + манифест, zeni-manifest)
         // v7 (1.6.8): пользовательские настройки (выбранная иконка приложения)
         // v6 (1.6.7): правила «продавец → категория» и «приложение банка → счёт» — раньше терялись при переустановке
         // v5: решения «разные покупки» (RECEIPT-002) и исходный ответ распознавания у чеков
-        o.put("app", "ZENI"); o.put("version", 7); o.put("base", base); o.put("created", System.currentTimeMillis())
+        o.put("app", "ZENI"); o.put("version", 8); o.put("generation", generation); o.put("base", base); o.put("created", System.currentTimeMillis())
         o.put("accounts", JSONArray(accounts.map { a ->
             JSONObject().put("id", a.id).put("name", a.name).put("currency", a.currency)
                 .put("initialBalance", a.initialBalance).put("icon", a.icon).put("color", a.color)
@@ -88,7 +93,8 @@ object Backup {
         val merchantRules: List<MerchantRuleEntity> = emptyList(),
         val sourceRules: List<SourceRuleEntity> = emptyList(),
         val version: Int = 0,
-        val settings: Map<String, String> = emptyMap()
+        val settings: Map<String, String> = emptyMap(),
+        val generation: String = ""
     )
 
     private fun JSONObject.strOrNull(k: String): String? = if (isNull(k) || !has(k)) null else getString(k)
@@ -152,7 +158,8 @@ object Backup {
                 SourceRuleEntity(r.getString("sourceKey"), r.optString("name"), r.strOrNull("accountId"), r.optInt("trust", 1))
             }.filter { it.sourceKey.isNotBlank() },
             o.optInt("version", 1),
-            o.optJSONObject("settings")?.let { d -> d.keys().asSequence().associateWith { d.optString(it) } } ?: emptyMap()
+            o.optJSONObject("settings")?.let { d -> d.keys().asSequence().associateWith { d.optString(it) } } ?: emptyMap(),
+            o.optString("generation", "")
         )
     }
 

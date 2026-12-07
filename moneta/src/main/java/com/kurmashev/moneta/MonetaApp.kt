@@ -25,6 +25,11 @@ class MonetaApp : Application() {
         com.kurmashev.moneta.receipt.ReceiptQueue.scope.launch {
             try { com.kurmashev.moneta.receipt.ReceiptQueue.reconcile(this@MonetaApp) } catch (_: Exception) {}
         }
+        // 1.7: показатели после миграции v10 (сравнение с «до») и встроенное товарное дерево
+        com.kurmashev.moneta.receipt.ReceiptQueue.scope.launch {
+            try { com.kurmashev.moneta.data.MigrationGuard.afterOpen(this@MonetaApp, db) } catch (_: Exception) {}
+            try { com.kurmashev.moneta.knowledge.Knowledge.onStart(db) } catch (_: Exception) {}
+        }
         // Любое изменение счетов, категорий, операций или переводов → синхронизация через 3 секунды
         db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(
             arrayOf("operations", "accounts", "categories", "transfers")

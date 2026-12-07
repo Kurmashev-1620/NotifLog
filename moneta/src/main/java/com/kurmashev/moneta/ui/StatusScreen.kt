@@ -106,6 +106,12 @@ fun StatusScreen(onBack: () -> Unit) {
 
                 Group("Данные")
                 Line(Lvl.OK, "Операций / счетов", "${ops.size} / ${accounts.size}")
+                com.kurmashev.moneta.data.MigrationGuard.report(ctx)?.let { r ->
+                    if (r.diff.isEmpty()) Line(Lvl.OK, "Обновление базы до v10", "контрольные показатели совпали: операций ${r.after["operations"]}, счетов ${r.after["accounts"]}, чеков ${r.after["receipts"]}" +
+                        (if (r.snapshot != null) " · копия базы v9 сохранена на телефоне" else ""))
+                    else Line(Lvl.BAD, "Обновление базы до v10", "расходятся показатели: ${r.diff.joinToString()} — не меняйте данные, сообщите разработчику" +
+                        (if (r.snapshot != null) "; копия базы v9 сохранена" else ""))
+                }
                 IntegrityBlock()
                 RuleIssuesBlock()
                 Line(Lvl.OK, "Версия", "ZENI ${Updater.currentName(ctx)} · сборка ${Updater.currentCode(ctx)}")

@@ -50,8 +50,8 @@ interface KnowledgeDao {
     // ---- журнал ----
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertLog(l: KnLog)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertLogs(l: List<KnLog>)
-    @Query("SELECT * FROM kn_log ORDER BY at DESC LIMIT :limit") suspend fun logRecent(limit: Int): List<KnLog>
-    @Query("SELECT * FROM kn_log WHERE entityId = :id ORDER BY at") suspend fun logOf(id: String): List<KnLog>
+    @Query("SELECT * FROM kn_log ORDER BY at DESC, rowid DESC LIMIT :limit") suspend fun logRecent(limit: Int): List<KnLog>
+    @Query("SELECT * FROM kn_log WHERE entityId = :id ORDER BY at, rowid") suspend fun logOf(id: String): List<KnLog>
 
     // ---- счётчики (для центра знаний 1.8 и проверок) ----
     @Query("SELECT COUNT(*) FROM kn_product WHERE deleted = 0") suspend fun productCount(): Int
