@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kurmashev.moneta.MonetaApp
 import com.kurmashev.moneta.data.*
+import kotlinx.coroutines.launch
 
 /** Категория за период: итоги по каждой валюте + список операций с фильтром по валюте */
 @Composable
@@ -41,6 +42,11 @@ fun CategoryScreen(
     val accounts by Store.accounts.collectAsState()
     val cat = cats.firstOrNull { it.id == categoryId }
     val accMap = accounts.associateBy { it.id }
+    val list2 = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var tagged by remember { mutableIntStateOf(0) }
+    LaunchedEffect(categoryId, allOpsInMem.size) { tagged = TagsToSubs.pending(dao, categoryId) }
 
     val root = rootMap(cats)
     // корневая категория — со всеми подкатегориями; подкатегория — только свои операции
@@ -102,15 +108,30 @@ fun CategoryScreen(
             return@Column
         }
         // нижний отступ — чтобы «+» не закрывал суммы последних операций
-        LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, Z.fabSafe)) {
+        LazyColumn(state = list2, contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, Z.fabSafe)) {
+            // уже сохранённые операции с тегами (#Проезд) раскладываются по подкатегориям только по команде владельца
+            if (tagged > 0 && cat != null && cat.parentId == null) item(key = "tags") {
+                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("$tagged ${plural(tagged, "операция", "операции", "операций")} с тегами (#…) — разложить по подкатегориям «${cat.name}»?",
+                        color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    TextButton({ scope.launch {
+                        val n = TagsToSubs.run(dao, cat.id); tagged = 0
+                        android.widget.Toast.makeText(ctx, "Перенесено в подкатегории: $n", android.widget.Toast.LENGTH_LONG).show()
+                    } }) { Text("Разложить", color = C.Gold) }
+                }
+            }
             days.forEach { (day, l) ->
                 item(key = "d$day") {
                     Text(dayTitle(day), color = C.Dim, fontSize = 14.sp,
                         modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 4.dp))
                 }
                 items(l, key = { it.id }) { o ->
+                    // тег не дублируется, если операция уже в подкатегории с тем же названием
+                    val inSub = catMap[o.categoryId]?.takeIf { it.parentId != null }?.name
                     val sub = listOfNotNull(
-                        o.comment.ifBlank { null }, o.tags.ifBlank { null }?.let { "#$it" }, accMap[o.accountId]?.name
+                        o.comment.ifBlank { null }, o.tags.ifBlank { null }?.takeIf { !it.trim('#', ' ').equals(inSub, true) }?.let { "#$it" },
+                        accMap[o.accountId]?.name
                     ).joinToString(" · ")
                     OpRow(o, catMap[o.categoryId] ?: cat, sub) { onEdit(o.id) }
                 }
@@ -118,9 +139,12 @@ fun CategoryScreen(
         }
     }
     // ZENI-006: «+» прямо в категории — новая операция сразу в ней (и в подкатегории, если открыта она)
-    if (cat != null) FloatingActionButton(
-        { onAdd(cat.type, cat.id, r.from, r.to) }, containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(Z.gutter).size(Z.fab)
-    ) { Icon(Icons.Filled.Add, "Добавить в «${cat.name}»") }
+    if (cat != null) androidx.compose.animation.AnimatedVisibility(list2.fabVisible(), enter = FabIn, exit = FabOut,
+        modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(Z.gutter)) {
+        FloatingActionButton(
+            { onAdd(cat.type, cat.id, r.from, r.to) }, containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.size(Z.fab)
+        ) { Icon(Icons.Filled.Add, "Добавить в «${cat.name}»") }
+    }
     }
 }

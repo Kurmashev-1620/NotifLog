@@ -172,7 +172,9 @@ fun AddScreen(
             if (e != null && e.source == Source.PUSH && e.categoryId != op.categoryId && op.comment.isNotBlank()) {
                 dao.upsertMerchantRule(MerchantRuleEntity(op.comment.trim().lowercase(), op.type, op.categoryId))
             }
-            dao.upsertOperation(op)
+            // «#Проезд» в комментарии (или тег из импорта) → подкатегория «Проезд» выбранной категории,
+            // если подкатегория не выбрана вручную
+            dao.upsertOperation(TagsToSubs.place(dao, op))
             Haptic.success(hView)
             prefs.lastAccountId = account.id
             // открыт старый период, а запись — на сегодня: подскажем, где её искать (дату тайно не меняем)
@@ -196,6 +198,12 @@ fun AddScreen(
         return
     }
 
+    // Стиль суммы: фиксированная высота строки без обрезки — у пустой строки и у цифр одна и та же высота,
+    // поэтому курсор не «прыгает» и не уменьшается при вводе первой цифры
+    val amountStyle = Tnum.merge(TextStyle(fontSize = 34.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End,
+        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+            androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.None),
+        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)))
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         Column(Modifier.fillMaxSize()) {
             // ---- Шапка: назад, заголовок, вкладки ----
@@ -233,12 +241,15 @@ fun AddScreen(
                         // UI-006: разделители разрядов только при показе («12 500»); в самом поле — цифры как введены
                         visualTransformation = GroupDigits,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        textStyle = Tnum.merge(TextStyle(color = color, fontSize = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End)),
+                        textStyle = amountStyle.copy(color = color),
                         cursorBrush = SolidColor(C.Gold),
                         modifier = Modifier.weight(1f).focusRequester(amountFocus),
+                        // Курсор одинаков в пустом и заполненном поле: подсказка «0» рисуется тем же стилем (та же высота строки
+                        // и базовая линия) под полем, а курсор всегда у правого края — сразу после «0» или после цифр
                         decorationBox = { inner ->
-                            Box(contentAlignment = Alignment.CenterEnd) {
-                                if (expr.isEmpty()) Text("0", color = C.Dim, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                                if (expr.isEmpty()) Text("0", style = amountStyle.copy(color = C.Dim), maxLines = 1,
+                                    modifier = Modifier.padding(end = 3.dp))
                                 inner()
                             }
                         }

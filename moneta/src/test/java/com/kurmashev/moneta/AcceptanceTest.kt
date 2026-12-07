@@ -115,6 +115,41 @@ class AcceptanceTest {
         return id
     }
 
+    // ---------------- Тег → подкатегория ----------------
+
+    @Test fun hashtag_becomesSubcategory_newOnly_historyByCommand() = runBlocking {
+        val trip = CategoryEntity(name = "Командировка 1", type = OpType.EXPENSE, icon = "other", color = 0)
+        dao.upsertCategory(trip)
+        val acc = AccountEntity(name = "Forte Bank (ЗП)", currency = "KZT"); dao.upsertAccount(acc)
+        fun op(comment: String, tags: String = "", source: String = Source.MANUAL) = OperationEntity(type = OpType.EXPENSE, amount = 1920.0,
+            currency = "KZT", amountBase = 1920.0, accountId = acc.id, categoryId = trip.id, date = 1_000L, comment = comment, tags = tags, source = source)
+        // новая операция: «#Проезд» → подкатегория «Проезд» внутри «Командировка 1»
+        val placed = TagsToSubs.place(dao, op("Такси до вокзала #Проезд"))
+        val sub = dao.categoriesOnce().single { it.name == "Проезд" }
+        assertEquals(trip.id, sub.parentId); assertEquals(sub.id, placed.categoryId)
+        assertEquals("Такси до вокзала #Проезд", placed.comment)                       // текст не теряется
+        // второй раз подкатегория не дублируется
+        assertEquals(sub.id, TagsToSubs.place(dao, op("#проезд")).categoryId)
+        assertEquals(1, dao.categoriesOnce().count { it.name.equals("Проезд", true) })
+        // импорт: тег из другого приложения (поле tags)
+        assertEquals(sub.id, TagsToSubs.place(dao, op("", "Проезд", Source.IMPORT)).categoryId)
+        // служебные метки и номера тегами не считаются
+        assertEquals(trip.id, TagsToSubs.place(dao, op("Возврат", "возврат", Source.PUSH)).categoryId)
+        assertEquals(trip.id, TagsToSubs.place(dao, op("Заказ #12345 ORDER#AB")).categoryId)
+        // уже выбранная подкатегория не меняется
+        val other = CategoryEntity(name = "Жильё", type = OpType.EXPENSE, icon = "other", color = 0, parentId = trip.id); dao.upsertCategory(other)
+        assertEquals(other.id, TagsToSubs.place(dao, op("#Проезд").copy(categoryId = other.id)).categoryId)
+        // сохранённые раньше операции сами не меняются — только по команде
+        val old = op("", "Обед", Source.IMPORT); dao.upsertOperation(old)
+        assertEquals(trip.id, dao.operationById(old.id)!!.categoryId)
+        assertEquals(1, TagsToSubs.pending(dao, trip.id))
+        assertEquals(1, TagsToSubs.run(dao, trip.id))
+        val moved = dao.operationById(old.id)!!
+        assertEquals("Обед", dao.categoriesOnce().single { it.id == moved.categoryId }.name)
+        assertEquals(1920.0, moved.amount, 0.0); assertEquals("Обед", moved.tags)    // сумма и тег прежние
+        assertEquals(0, TagsToSubs.pending(dao, trip.id))
+    }
+
     @Test fun receipt_fiveItems_onePayment_idempotent() = runBlocking {
         val acc = setupCats()
         val rid = newReceipt()

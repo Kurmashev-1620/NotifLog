@@ -81,10 +81,10 @@ object ReceiptSaver {
                     l.items.forEach { k -> opOf[k] = opId }
                     if (i == 0) dao.upsertOperation(link.copy(categoryId = cat.id, amount = amounts[0], amountBase = r2(amounts[0] * link.rate),
                         receiptId = r.id, comment = l.comment.ifBlank { link.comment }, updatedAt = now))
-                    else dao.upsertOperation(OperationEntity(id = opId,
+                    else dao.upsertOperation(TagsToSubs.place(dao, OperationEntity(id = opId,
                         type = OpType.EXPENSE, amount = amounts[i], currency = link.currency, amountBase = r2(amounts[i] * link.rate), rate = link.rate,
                         accountId = link.accountId, categoryId = cat.id, date = link.date, comment = l.comment,
-                        source = Source.PUSH, receiptId = r.id, tripId = link.tripId))
+                        source = Source.PUSH, receiptId = r.id, tripId = link.tripId)))
                 }
                 dao.upsertReceipt(r.copy(status = ReceiptStatus.CONFIRMED, store = d.store.trim(), total = d.total, currency = cur,
                     date = link.date, accountId = link.accountId, itemsJson = ReceiptAi.itemsToJson(linked()), updatedAt = now))
@@ -98,11 +98,11 @@ object ReceiptSaver {
                 val cat = categoryFor(l.category)
                 val opId = newId()
                 l.items.forEach { k -> opOf[k] = opId }
-                dao.upsertOperation(OperationEntity(id = opId,
+                dao.upsertOperation(TagsToSubs.place(dao, OperationEntity(id = opId,
                     type = OpType.EXPENSE, amount = amounts[i], currency = d.account.currency, amountBase = r2(amounts[i] * accToBase),
                     rate = accToBase, accountId = d.account.id, categoryId = cat.id, date = d.date,
                     comment = if (cur == d.account.currency) l.comment else "${l.comment} (${moneyRaw(l.amount, cur)})",
-                    source = Source.RECEIPT, receiptId = r.id, tripId = trip))
+                    source = Source.RECEIPT, receiptId = r.id, tripId = trip)))
             }
             dao.upsertReceipt(r.copy(status = ReceiptStatus.CONFIRMED, store = d.store.trim(), total = d.total, currency = cur,
                 date = d.date, accountId = d.account.id, itemsJson = ReceiptAi.itemsToJson(linked()), updatedAt = now))

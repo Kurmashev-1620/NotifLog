@@ -187,13 +187,13 @@ object PushProcessor {
             ?: pickCategory(cats, type, guessKey("$title $text ${p.merchant}", type))
             ?: return inbox(dao, src, name, title, text, p, cur, type, time, account.id, null, "Нет подходящей категории")
         val rate = Rates.rate(dao, time, cur, base) ?: 1.0
-        dao.upsertOperation(
+        dao.upsertOperation(TagsToSubs.place(dao,
             OperationEntity(
                 type = type, amount = p.amount, currency = cur, amountBase = r2(p.amount * rate), rate = rate,
                 accountId = account.id, categoryId = cat.id, date = time, comment = p.merchant,
                 source = Source.PUSH, tripId = trip
             )
-        )
+        ))
         // Комиссия отдельной строкой в том же уведомлении — отдельная операция (сумма покупки её не включает)
         if (p.fee > 0) {
             val f = Special.fees(dao)
@@ -227,13 +227,13 @@ object PushProcessor {
     ) {
         val cur = if (item.currency.isEmpty()) account.currency else item.currency
         val rate = Rates.rate(dao, item.time, cur, base) ?: 1.0
-        dao.upsertOperation(
+        dao.upsertOperation(TagsToSubs.place(dao,
             OperationEntity(
                 type = type, amount = amount, currency = cur, amountBase = r2(amount * rate), rate = rate,
                 accountId = account.id, categoryId = category.id, date = item.time, comment = item.merchant,
                 source = Source.PUSH, tripId = MonetaApp.instance.prefs.activeTripId.ifEmpty { null }
             )
-        )
+        ))
         if (rememberAccount) dao.upsertSourceRule(SourceRuleEntity(item.sourceKey, item.app, account.id, 1))
         if (item.merchant.isNotBlank()) dao.upsertMerchantRule(MerchantRuleEntity(merchantKey(item.merchant), type, category.id))
         dao.setPushStatus(item.id, 1)

@@ -386,12 +386,16 @@ object Importer {
         var inc = 0
         val touched = LinkedHashSet<String>()
         val newOps = ArrayList<OperationEntity>()
+        val allCats = dao.categoriesOnce().toMutableList()   // для подкатегорий по тегам
 
         p.ops.forEachIndexed { i, o ->
             if (i % 25 == 0) progress("Операции: $i из ${p.ops.size}")
             if (o.key in opKeys) { skipped++; return@forEachIndexed }
             val a = account(o.account)
             val c = category(o.category, o.type)
+            if (allCats.none { it.id == c.id }) allCats.add(c)
+            // тег («#Проезд» или тег из другого приложения) → подкатегория внутри категории
+            val catId = TagsToSubs.target(dao, c.id, TagsToSubs.tagOf(o.comment, o.tags, Source.IMPORT), allCats)
             val cur = o.currency.ifEmpty { a.currency }
             var manual = false
             val rate = when {
@@ -402,7 +406,7 @@ object Importer {
             newOps.add(
                 OperationEntity(
                     type = o.type, amount = o.amount, currency = cur, amountBase = o.amount * rate, rate = rate,
-                    accountId = a.id, categoryId = c.id, date = o.date, comment = o.comment, tags = o.tags,
+                    accountId = a.id, categoryId = catId, date = o.date, comment = o.comment, tags = o.tags,
                     source = Source.IMPORT, rateManual = manual, importKey = o.key
                 )
             )

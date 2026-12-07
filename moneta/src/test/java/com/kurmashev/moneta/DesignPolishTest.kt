@@ -73,4 +73,17 @@ class DesignPolishTest {
             for (o in 0..src.length) assertEquals(o, m.transformedToOriginal(m.originalToTransformed(o)))
         }
     }
+
+    // ---- Тег → подкатегория: разбор ----
+    @Test fun tagParsing() {
+        assertEquals("Проезд", TagsToSubs.tagOf("#Проезд", "", Source.MANUAL))
+        assertEquals("Проезд", TagsToSubs.tagOf("Такси #проезд до вокзала", "", Source.PUSH))
+        assertEquals("Билет", TagsToSubs.tagOf("Астана Петропавловск", "Билет", Source.IMPORT))
+        assertEquals("Жилье", TagsToSubs.tagOf("Документы", "#Жилье", Source.IMPORT))
+        assertEquals(null, TagsToSubs.tagOf("Чек #123", "", Source.MANUAL))
+        assertEquals(null, TagsToSubs.tagOf("ORDER#AB", "", Source.MANUAL))
+        assertEquals(null, TagsToSubs.tagOf("Возврат", "возврат", Source.PUSH))
+        assertEquals(null, TagsToSubs.tagOf("", "регулярный", Source.MANUAL))
+        assertEquals(null, TagsToSubs.tagOf("", "Проезд", Source.MANUAL))   // поле tags вне импорта — не тег владельца
+    }
 }
