@@ -117,6 +117,18 @@ object Integrity {
                 com.kurmashev.moneta.receipt.ReceiptAi.itemsFromJson(r.itemsJson)
                     .filter { it.opId != null && it.opId !in opIds }.map { "${r.store}: ${it.name}" }
             })
+        // ---- Возможные повторы чеков (продавец, день, валюта, итог, номер, время, состав, фото) ----
+        val pairs = HashSet<String>()
+        add("RECEIPT_DUP", Level.WARN, "Возможные повторы чеков",
+            confirmed.flatMap { r ->
+                com.kurmashev.moneta.receipt.ReceiptDup.check(r, confirmed).mapNotNull { m ->
+                    val k = listOf(r.id, m.other.id).sorted().joinToString("|")
+                    if (!pairs.add(k)) null
+                    else "${d(r.date)} ${r.store} ↔ ${m.other.store}: ${r.total} ${r.currency} — " +
+                        (if (m.level == com.kurmashev.moneta.receipt.ReceiptDup.Level.LIKELY) "вероятный повтор" else "возможный повтор")
+                }
+            },
+            "Ничего не удаляется и не объединяется автоматически: откройте чек — там видно, что совпало, и можно отметить «разные покупки».")
         return out
     }
 }

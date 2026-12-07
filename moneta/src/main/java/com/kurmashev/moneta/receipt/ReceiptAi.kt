@@ -59,6 +59,8 @@ object ReceiptAi {
 - currency: код валюты ISO 4217 (KZT, RUB, BDT, THB, USD, EUR, VND, …) — по символам, стране, языку чека.
 - total: итоговая сумма к оплате (ИТОГ / TOTAL / К ОПЛАТЕ). Не сумма НДС, не «получено», не сдача.
 - payment: способ оплаты («карта», «наличные» или пусто).
+- number: номер чека / документа / заказа, если напечатан; иначе пустая строка.
+- time: время покупки ЧЧ:ММ, если напечатано; иначе пустая строка.
 - items: ВСЕ товары и услуги. name — понятное название по-русски (можно сократить), qty — количество,
   price — цена за единицу, sum — итоговая стоимость позиции с учётом скидки.
   category — РОВНО одно название из списка: ${categories.joinToString(" | ")}. Если ничего не подходит — «Другое».
@@ -73,7 +75,7 @@ object ReceiptAi {
             .put("required", JSONArray(listOf("name", "sum", "category")))
         return t("OBJECT").put("properties", JSONObject()
             .put("store", t("STRING")).put("date", t("STRING")).put("currency", t("STRING"))
-            .put("total", t("NUMBER")).put("payment", t("STRING"))
+            .put("total", t("NUMBER")).put("payment", t("STRING")).put("number", t("STRING")).put("time", t("STRING"))
             .put("items", t("ARRAY").put("items", item)))
             .put("required", JSONArray(listOf("store", "total", "items")))
     }

@@ -284,7 +284,7 @@ private fun ReceiptRow(r: ReceiptEntity, onClick: () -> Unit) {
 
 /** Экран одного чека: открывается из списка и из уведомления «Чек распознан» */
 @Composable
-fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onBack: () -> Unit) {
+fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onOpenReceipt: (String) -> Unit = {}, onBack: () -> Unit) {
     val dao = MonetaApp.dao
     val ctx = LocalContext.current
     val r by remember(id) { dao.receiptFlow(id) }.collectAsState(null)
@@ -331,7 +331,7 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onBack: () -> Unit)
                 }
                 Photo(rec)
             }
-            rec.status == ReceiptStatus.CONFIRMED -> SavedReceipt(rec, onEdit) { confirmDelete = true }
+            rec.status == ReceiptStatus.CONFIRMED -> SavedReceipt(rec, onEdit, onOpenReceipt) { confirmDelete = true }
             else -> ReviewReceipt(rec, onBack)    // READY, REJECTED (можно вернуть) или ручное заполнение
         }
     }
@@ -339,10 +339,19 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onBack: () -> Unit)
         onDismissRequest = { confirmDelete = false }, containerColor = C.Card,
         title = { Text("Удалить чек?", color = C.Text) },
         text = {
-            Text(if (rec.status == ReceiptStatus.CONFIRMED)
-                "Чек и записанные по нему операции будут удалены. Если покупка пришла из уведомления банка, " +
-                    "сама трата останется одной операцией на всю сумму."
-            else "Фото и распознанные данные будут удалены. На баланс это не влияет.", color = C.Text)
+            // п. 7: заранее показываем, что останется в учёте
+            val recOps = Store.ops.collectAsState().value.filter { it.receiptId == rec.id }
+            val plan = ReceiptSaver.deletePlan(recOps)
+            val keep = plan.keep
+            Text(when {
+                rec.status != ReceiptStatus.CONFIRMED -> "Фото и распознанные данные будут удалены. На баланс это не влияет."
+                keep != null -> "Покупка подтверждена уведомлением банка. В учёте останется одна операция списания:\n" +
+                    "${dayTitle(keep.date)} · ${keep.comment.ifBlank { "покупка" }} · ${money(plan.keepAmount, keep.currency)}" +
+                    " (${Store.accounts.value.firstOrNull { it.id == keep.accountId }?.name ?: "счёт"}).\n" +
+                    "Удалятся чек и ещё ${plan.removed} ${plural(plan.removed, "запись", "записи", "записей")}; баланс счёта не изменится."
+                else -> "Чек и ${plan.removed} ${plural(plan.removed, "запись", "записи", "записей")} в учёте будут удалены " +
+                    "(${money(recOps.sumOf { it.amount }, recOps.firstOrNull()?.currency ?: rec.currency)}) — баланс счёта изменится на эту сумму."
+            }, color = C.Text)
         },
         confirmButton = {
             TextButton({ confirmDelete = false; ReceiptQueue.scope.launch { ReceiptSaver.delete(rec.id) }; onBack() }) { Text("Удалить", color = C.Expense) }
@@ -372,69 +381,148 @@ private fun Photo(r: ReceiptEntity) {
     if (bmp != null) Image(bmp, "Фото чека", Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Fit)
 }
 
-/** Сохранённый чек: что записано и куда */
+/** Сохранённый чек: сверка сумм, возможные дубликаты, записи с выбором и массовыми действиями (замечания к 1.6.4) */
 @Composable
-private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onDelete: () -> Unit) {
+private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenReceipt: (String) -> Unit, onDelete: () -> Unit) {
     val ops by Store.ops.collectAsState()
     val cats by Store.categories.collectAsState()
     val accounts by Store.accounts.collectAsState()
-    val mine = ops.filter { it.receiptId == r.id }
+    val mine = ops.filter { it.receiptId == r.id }.sortedBy { it.id }
+    val items = remember(r.itemsJson) { ReceiptAi.itemsFromJson(r.itemsJson) }
     var photo by remember { mutableStateOf(false) }
     var pickCat by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    val sel = remember { mutableStateListOf<String>() }
+    var confirmRemove by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
+    val opsCur = mine.firstOrNull()?.currency ?: r.currency
+    val opsSum = Math.round(mine.sumOf { it.amount } * 100) / 100.0
+    val comparable = mine.isNotEmpty() && mine.all { it.currency == r.currency }
+    val diff = if (comparable) Math.round((opsSum - r.total) * 100) / 100.0 else 0.0
+    val bank = ReceiptSaver.bankOp(mine)
+    // возможные дубликаты — только подсказка, ничего не объединяется само
+    val all by remember { MonetaApp.dao.receipts() }.collectAsState(emptyList())
+    val dismissed = remember { mutableStateListOf<String>().apply { addAll(DupDismiss.load()) } }
+    val dups = remember(all, r) { ReceiptDup.check(r, all) }.filter { DupDismiss.key(r.id, it.other.id) !in dismissed }
+
     LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp)) {
-                Text(money(r.total, r.currency), color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Z.rCard)).background(C.Card).padding(14.dp)) {
+                Text("Итог чека", color = C.Dim, fontSize = 12.sp)
+                Text(money(r.total, r.currency), color = C.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, style = Tnum)
                 Text("${dayTitle(r.date)} · ${accounts.firstOrNull { it.id == r.accountId }?.name ?: ""}", color = C.Dim, fontSize = 13.sp)
-                val pushed = mine.any { it.source == Source.PUSH }
-                Text(if (pushed) "Оплата подтверждена уведомлением банка — списана один раз" else "Записано из чека", color = C.Dim, fontSize = 12.sp)
+                Spacer(Modifier.height(10.dp))
+                // сверка: позиции чека, итог, записи в учёте, расхождение
+                @Composable fun line(k: String, v: String, col: androidx.compose.ui.graphics.Color = C.Text) = Row(Modifier.padding(vertical = 2.dp)) {
+                    Text(k, color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(v, color = col, fontSize = 13.sp, style = Tnum)
+                }
+                line("Позиций в чеке", "${items.size}")
+                line("Записей в учёте", "${mine.size} · ${money(opsSum, opsCur)}")
+                when {
+                    mine.isEmpty() -> line("Сверка", "записей нет", ZC.Warn)
+                    !comparable -> line("Сверка", "записи в другой валюте (${opsCur})", C.Dim)
+                    kotlin.math.abs(diff) < 0.005 -> line("Сверка", "✓ суммы совпадают", C.Income)
+                    else -> line("Расхождение", signedMoney(if (diff > 0) "+" else "−", kotlin.math.abs(diff), r.currency), ZC.Warn)
+                }
+                if (comparable && kotlin.math.abs(diff) >= 0.005) Text(
+                    "Итог чека не меняется: это данные документа. Расхождение появилось после правки или удаления записей.",
+                    color = C.Dim, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+                if (bank != null) Text("Оплата подтверждена уведомлением банка — списание учтено один раз", color = C.Dim, fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 4.dp))
+                if (r.driveFileId != null) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.CloudDone, null, tint = C.Dim, modifier = Modifier.size(14.dp))
+                    Text("Фото на Google Диске", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+        }
+        // возможные дубликаты
+        dups.forEach { m ->
+            item(key = "dup" + m.other.id) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card)
+                    .border(1.dp, ZC.Warn.copy(alpha = 0.6f), RoundedCornerShape(14.dp)).padding(12.dp)) {
+                    Text(if (m.level == ReceiptDup.Level.LIKELY) "⚠ Похоже на повтор этого чека" else "⚠ Возможный повтор покупки",
+                        color = ZC.Warn, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${m.other.store} · ${dayTitle(m.other.date)} · ${money(m.other.total, m.other.currency)}", color = C.Text, fontSize = 13.sp, style = Tnum)
+                    Text(m.reasons.joinToString("; "), color = C.Dim, fontSize = 12.sp)
+                    Text("Ничего не удаляется и не объединяется само.", color = C.Dim, fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                        Text("Открыть второй", color = C.Gold, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(50))
+                            .clickable { onOpenReceipt(m.other.id) }.padding(horizontal = 10.dp, vertical = 6.dp))
+                        Text("Это разные покупки", color = C.Dim, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(50))
+                            .clickable { dismissed.add(DupDismiss.key(r.id, m.other.id)); DupDismiss.save(dismissed) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp))
+                    }
+                }
             }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Записи (${mine.size}) — сумма ${money(mine.sumOf { it.amount }, mine.firstOrNull()?.currency ?: r.currency)}",
-                    color = C.Dim, fontSize = 13.sp, style = Tnum, modifier = Modifier.weight(1f))
-                // категория сразу для всех записей чека (суммы не меняются)
-                if (mine.size > 1) Text("Категория для всех", color = C.Gold, fontSize = 13.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { pickCat = true }.padding(horizontal = 8.dp, vertical = 6.dp))
+                Text(if (selecting) "Выбрано: ${sel.size} из ${mine.size}" else "Записи · ${mine.size}",
+                    color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                if (selecting && mine.isNotEmpty()) Text(if (sel.size == mine.size) "Снять все" else "Все", color = C.Gold, fontSize = 13.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                        if (sel.size == mine.size) sel.clear() else { sel.clear(); sel.addAll(mine.map { it.id }) }
+                    }.padding(horizontal = 10.dp, vertical = 6.dp))
+                if (mine.isNotEmpty()) Text(if (selecting) "Готово" else "Выбрать", color = C.Gold, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { selecting = !selecting; sel.clear() }.padding(horizontal = 10.dp, vertical = 6.dp))
             }
-            Text("Нажмите на запись, чтобы изменить категорию, сумму, дату или комментарий", color = ZC.Inactive, fontSize = 12.sp)
+            Text(if (selecting) "Отметьте записи — внизу появятся действия" else "Нажмите на запись, чтобы изменить её; «Выбрать» — для нескольких сразу",
+                color = ZC.Inactive, fontSize = 12.sp)
         }
         items(mine, key = { it.id }) { o ->
             val c = cats.firstOrNull { it.id == o.categoryId }
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card).clickable { onEdit(o.id) }.padding(10.dp),
+            val checked = o.id in sel
+            val nItems = items.count { it.opId == o.id }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (checked) ZC.Elevated else C.Card)
+                .border(1.dp, if (checked) C.Gold.copy(alpha = 0.7f) else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(12.dp))
+                .clickable { if (selecting) { if (checked) sel.remove(o.id) else sel.add(o.id) } else onEdit(o.id) }.padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
+                if (selecting) Checkbox(checked, { if (it) sel.add(o.id) else sel.remove(o.id) },
+                    colors = CheckboxDefaults.colors(checkedColor = C.Gold, checkmarkColor = C.OnAccent, uncheckedColor = C.Dim),
+                    modifier = Modifier.size(32.dp))
                 CatIcon(c?.icon ?: "other", c?.color ?: 0xFF9AA5A0, 30)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(o.comment.ifBlank { c?.name ?: "" }, color = C.Text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(c?.let { fullName(it, cats) } ?: "", color = C.Dim, fontSize = 12.sp)
+                    Text(listOfNotNull(c?.let { fullName(it, cats) }, if (nItems > 1) "$nItems поз." else null,
+                        if (o.id == bank?.id) "списание банка" else null).joinToString(" · "), color = C.Dim, fontSize = 12.sp)
                 }
                 Text(money(o.amount, o.currency), color = C.Text, style = Tnum)
-                Icon(Icons.Filled.ChevronRight, "Изменить", tint = ZC.Inactive, modifier = Modifier.padding(start = 4.dp).size(18.dp))
+                if (!selecting) Icon(Icons.Filled.ChevronRight, "Изменить", tint = ZC.Inactive, modifier = Modifier.padding(start = 4.dp).size(18.dp))
+            }
+        }
+        // позиции, чьи записи удалены (связь осталась в чеке)
+        val orphan = items.filter { it.opId != null && mine.none { o -> o.id == it.opId } }
+        if (orphan.isNotEmpty()) item {
+            Text("Позиции без записи в учёте: " + orphan.joinToString { it.name } + " — запись удалена", color = ZC.Warn, fontSize = 12.sp)
+        }
+        if (selecting && sel.isNotEmpty()) item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                ZeniSecondaryButton("Категория (${sel.size})", Modifier.weight(1f)) { pickCat = true }
+                ZeniSecondaryButton("Удалить (${sel.size})", Modifier.weight(1f), danger = true) { confirmRemove = true }
             }
         }
         item { TextButton({ photo = !photo }) { Text(if (photo) "Скрыть фото" else "Показать фото", color = C.Mint) } }
         if (photo) item { Photo(r) }
-        // удаление — отдельно внизу, с подтверждением (то же, что корзина вверху)
-        item {
+        if (!selecting) item {
             Spacer(Modifier.height(8.dp))
             ZeniSecondaryButton("Удалить чек и все записи (${mine.size})", Modifier.fillMaxWidth(), danger = true, onClick = onDelete)
         }
     }
     if (pickCat) ZeniSheet({ pickCat = false }) {
-        Text("Категория для всех записей чека", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
+        val ids = if (selecting && sel.isNotEmpty()) sel.toList() else mine.map { it.id }
+        Text("Категория для ${ids.size} ${plural(ids.size, "записи", "записей", "записей")}", color = C.Text, fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
         val list = cats.filter { it.type == OpType.EXPENSE && !it.deleted }.sortedBy { fullName(it, cats) }
         LazyColumn(Modifier.heightIn(max = 480.dp)) {
             items(list, key = { it.id }) { c ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
                     pickCat = false
                     scope.launch {
-                        val now = System.currentTimeMillis()
-                        mine.forEach { MonetaApp.dao.upsertOperation(it.copy(categoryId = c.id, updatedAt = now)) }
-                        android.widget.Toast.makeText(ctx, "Категория изменена: ${mine.size}", android.widget.Toast.LENGTH_SHORT).show()
+                        ReceiptSaver.setCategory(ids, c.id)
+                        selecting = false; sel.clear()
+                        android.widget.Toast.makeText(ctx, "Категория изменена: ${ids.size}", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }.padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     CatIcon(c.icon, c.color, 30)
@@ -444,6 +532,40 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onDelete: (
             }
         }
     }
+    // удаление выбранных: заранее показать, как изменятся суммы
+    if (confirmRemove) {
+        val plan = ReceiptSaver.removePlan(mine, sel.toSet())
+        val after = Math.round((if (plan.keep != null) opsSum else opsSum - plan.toDelete.sumOf { it.amount }) * 100) / 100.0
+        AlertDialog(onDismissRequest = { confirmRemove = false }, containerColor = C.Card,
+            title = { Text(if (plan.blocked) "Нельзя удалить списание банка" else "Удалить ${plan.toDelete.size} ${plural(plan.toDelete.size, "запись", "записи", "записей")}?", color = C.Text) },
+            text = {
+                Text(when {
+                    plan.blocked -> "Среди выбранных — основная операция списания из уведомления банка. Реальное списание нельзя удалить по частям: " +
+                        "снимите её с выбора или удалите весь чек."
+                    plan.keep != null -> "Покупка подтверждена банком, поэтому деньги не пропадут: ${money(plan.toDelete.sumOf { it.amount }, opsCur)} " +
+                        "вернутся в операцию списания «${plan.keep.comment.ifBlank { "покупка" }}» — она станет ${money(plan.keepNewAmount, opsCur)}. " +
+                        "Итог чека не меняется."
+                    else -> "Записи в учёте: ${money(opsSum, opsCur)} → ${money(after, opsCur)}. Итог чека ${money(r.total, r.currency)} не меняется" +
+                        (if (comparable) ", расхождение станет ${signedMoney(if (after - r.total >= 0) "+" else "−", kotlin.math.abs(after - r.total), r.currency)}" else "") +
+                        ". Баланс счёта изменится на эту сумму."
+                }, color = C.Text)
+            },
+            confirmButton = {
+                if (!plan.blocked) TextButton({
+                    confirmRemove = false
+                    scope.launch { ReceiptSaver.removeOps(r.id, sel.toSet()); sel.clear(); selecting = false }
+                }) { Text("Удалить", color = C.Expense) }
+            },
+            dismissButton = { TextButton({ confirmRemove = false }) { Text(if (plan.blocked) "Понятно" else "Отмена", color = C.Dim) } })
+    }
+}
+
+/** «Это разные покупки» — владелец сам отметил, что похожие чеки не повтор (хранится на телефоне) */
+object DupDismiss {
+    private val p get() = MonetaApp.instance.getSharedPreferences("appearance", 0)
+    fun key(a: String, b: String) = if (a < b) "$a|$b" else "$b|$a"
+    fun load(): Set<String> = p.getStringSet("dupDismissed", emptySet()) ?: emptySet()
+    fun save(v: Collection<String>) { p.edit().putStringSet("dupDismissed", v.toSet()).apply() }
 }
 
 /** Проверка распознанного (или ручное заполнение) перед сохранением */
@@ -531,9 +653,23 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
+        val dupsAll by remember { MonetaApp.dao.receipts() }.collectAsState(emptyList())
+        val dupList = remember(dupsAll, r) { ReceiptDup.check(r, dupsAll.filter { it.status == ReceiptStatus.CONFIRMED }) }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (r.status == ReceiptStatus.REJECTED) item {
                 Text("Чек отклонён и в балансе не участвует. Можно проверить и сохранить заново.", color = C.Gold, fontSize = 13.sp)
+            }
+            // повтор уже сохранённого чека (другое фото того же документа и т. п.) — предупредить ДО сохранения
+            if (dupList.isNotEmpty()) item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card)
+                    .border(1.dp, ZC.Warn.copy(alpha = 0.6f), RoundedCornerShape(14.dp)).padding(12.dp)) {
+                    Text("⚠ Такой чек, похоже, уже сохранён", color = ZC.Warn, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    dupList.forEach { m ->
+                        Text("${m.other.store} · ${dayTitle(m.other.date)} · ${money(m.other.total, m.other.currency)} — ${m.reasons.joinToString("; ")}",
+                            color = C.Text, fontSize = 12.sp)
+                    }
+                    Text("Проверьте, не сохраняете ли покупку второй раз. Решение за вами — ничего не объединяется само.", color = C.Dim, fontSize = 11.sp)
+                }
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {

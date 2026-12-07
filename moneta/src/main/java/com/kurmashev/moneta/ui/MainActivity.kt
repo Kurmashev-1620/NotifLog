@@ -252,7 +252,8 @@ fun AppRoot() {
             }
             composable("scan") { ScanScreen(onOpen = { id -> nav.navigate("receipt/$id") }) }
             composable("receipt/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
-                ReceiptScreen(it.arguments?.getString("id") ?: "", onEdit = { id -> nav.navigate("edit/$id") }) { nav.popBackStack() }
+                ReceiptScreen(it.arguments?.getString("id") ?: "", onEdit = { id -> nav.navigate("edit/$id") },
+                    onOpenReceipt = { id -> nav.navigate("receipt/$id") }) { nav.popBackStack() }
             }
             composable("accounts") { AccountsScreen(onTransfer = { nav.navigate("transfer/new") }, onOpen = { id -> nav.navigate("account/$id") }) }
             composable("account/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {

@@ -120,20 +120,82 @@ object ReceiptSaver {
     }
 
     /** Удалить чек совсем. У сохранённого — вместе с его операциями (баланс пересчитается). */
+    /** Операция банковского списания, к которой привязан чек (доли получают ID «<её id>-<n>»), или null */
+    fun bankOp(ops: List<OperationEntity>): OperationEntity? {
+        if (ops.none { it.source == Source.PUSH }) return null
+        return ops.firstOrNull { o -> ops.any { it.id.startsWith(o.id + "-") } } ?: ops.minByOrNull { it.date }
+    }
+
+    /** Что останется в учёте после удаления чека (для показа ДО подтверждения): операция и её сумма, или null — ничего */
+    data class DeletePlan(val keep: OperationEntity?, val keepAmount: Double, val removed: Int)
+    fun deletePlan(ops: List<OperationEntity>): DeletePlan {
+        val keep = bankOp(ops) ?: return DeletePlan(null, 0.0, ops.size)
+        return DeletePlan(keep, r2(ops.sumOf { it.amount }), ops.size - 1)
+    }
+
     suspend fun delete(id: String) {
         val dao = MonetaApp.dao
         val r = dao.receipt(id) ?: return
         val now = System.currentTimeMillis()
         MonetaApp.instance.db.withTransaction {
             val ops = dao.opsOfReceipt(id)
-            if (ops.any { it.source == Source.PUSH }) {
+            val plan = deletePlan(ops)
+            val keep = plan.keep
+            if (keep != null) {
                 // покупка подтверждена банком — реальное списание остаётся одной операцией на всю сумму, без чека
-                val keep = ops.firstOrNull { o -> ops.any { it.id.startsWith(o.id + "-") } } ?: ops.minByOrNull { it.date }!!
-                val sum = r2(ops.sumOf { it.amount })
-                dao.upsertOperation(keep.copy(amount = sum, amountBase = r2(sum * keep.rate), receiptId = null, updatedAt = now))
+                dao.upsertOperation(keep.copy(amount = plan.keepAmount, amountBase = r2(plan.keepAmount * keep.rate), receiptId = null, updatedAt = now))
                 ops.filter { it.id != keep.id }.forEach { dao.upsertOperation(it.copy(deleted = true, updatedAt = now)) }
             } else ops.forEach { dao.upsertOperation(it.copy(deleted = true, updatedAt = now)) }
             dao.upsertReceipt(r.copy(deleted = true, updatedAt = now))
+        }
+    }
+
+    /** Результат удаления выбранных записей чека */
+    data class RemovePlan(val toDelete: List<OperationEntity>, val keep: OperationEntity?, val keepNewAmount: Double, val blocked: Boolean)
+
+    /**
+     * Удаление выбранных записей сохранённого чека.
+     * Обычный чек: выбранные операции удаляются (сумма записей уменьшается — расхождение с итогом видно на странице чека).
+     * Чек, привязанный к уведомлению банка: банковское списание не может «уменьшиться» — суммы выбранных долей
+     * возвращаются в основную операцию списания; саму основную операцию так удалить нельзя (blocked) — только весь чек.
+     * Оригинальные данные чека (итог, позиции) не меняются.
+     */
+    fun removePlan(ops: List<OperationEntity>, ids: Set<String>): RemovePlan {
+        val sel = ops.filter { it.id in ids }
+        val bank = bankOp(ops) ?: return RemovePlan(sel, null, 0.0, false)
+        if (bank.id in ids) return RemovePlan(emptyList(), bank, bank.amount, true)
+        return RemovePlan(sel, bank, r2(bank.amount + sel.sumOf { it.amount }), false)
+    }
+
+    suspend fun removeOps(receiptId: String, ids: Set<String>): RemovePlan {
+        val dao = MonetaApp.dao
+        val now = System.currentTimeMillis()
+        var plan: RemovePlan? = null
+        MonetaApp.instance.db.withTransaction {
+            val ops = dao.opsOfReceipt(receiptId)
+            val p = removePlan(ops, ids); plan = p
+            if (p.blocked) return@withTransaction
+            p.toDelete.forEach { dao.upsertOperation(it.copy(deleted = true, updatedAt = now)) }
+            p.keep?.let { k ->
+                dao.upsertOperation(k.copy(amount = p.keepNewAmount, amountBase = r2(p.keepNewAmount * k.rate), updatedAt = now))
+                // позиции удалённых долей теперь относятся к основной операции списания — связь позиция → платёж сохраняется
+                val r = dao.receipt(receiptId)
+                if (r != null && p.toDelete.isNotEmpty()) {
+                    val gone = p.toDelete.map { it.id }.toSet()
+                    val items = ReceiptAi.itemsFromJson(r.itemsJson).map { if (it.opId in gone) it.copy(opId = k.id) else it }
+                    dao.upsertReceipt(r.copy(itemsJson = ReceiptAi.itemsToJson(items), updatedAt = now))
+                }
+            }
+        }
+        return plan!!
+    }
+
+    /** Одна категория выбранным записям; связи с чеком и платежом не трогаются (receiptId, id операции, opId позиций) */
+    suspend fun setCategory(ids: Collection<String>, categoryId: String) {
+        val dao = MonetaApp.dao
+        val now = System.currentTimeMillis()
+        MonetaApp.instance.db.withTransaction {
+            ids.forEach { id -> dao.operationById(id)?.let { dao.upsertOperation(it.copy(categoryId = categoryId, updatedAt = now)) } }
         }
     }
 }

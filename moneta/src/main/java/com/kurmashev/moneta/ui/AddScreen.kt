@@ -142,6 +142,9 @@ fun AddScreen(
     val lastDay = allOps.firstOrNull { startOfDay(it.date) < yesterday }?.let { startOfDay(it.date) }
 
     val hView = androidx.compose.ui.platform.LocalView.current
+    // п. 3 замечаний к 1.6.4: правка суммы записи чека — только после явного подтверждения расхождения
+    var receiptAsk by remember { mutableStateOf(false) }
+    var receiptOk by remember { mutableStateOf(false) }
     fun save() {
         // отклик: ошибка — двойной короткий, успех — один (ТЗ, легенда виброотклика)
         val bad = amount == null || amount == 0.0 || (amount < 0 && (editing?.amount ?: 0.0) >= 0) || categoryId == null || account == null
@@ -166,6 +169,8 @@ fun AddScreen(
             rateManual = needRate && rateEdited, updatedAt = System.currentTimeMillis(),
             tripId = if (tripOn) trip?.id else null
         )
+        val ed = editing
+        if (ed?.receiptId != null && !receiptOk && kotlin.math.abs(op.amount - ed.amount) >= 0.005) { receiptAsk = true; return }
         saving = true
         scope.launch {
             val e = editing
@@ -444,6 +449,24 @@ fun AddScreen(
         }
     }
 
+    if (receiptAsk) {
+        val e = editing
+        val rec by remember(e?.receiptId) { dao.receiptFlow(e?.receiptId ?: "") }.collectAsState(null)
+        val recOps = Store.ops.collectAsState().value.filter { it.receiptId != null && it.receiptId == e?.receiptId }
+        val before = Math.round(recOps.sumOf { it.amount } * 100) / 100.0
+        val after = Math.round((before - (e?.amount ?: 0.0) + (amount ?: 0.0)) * 100) / 100.0
+        val r = rec
+        AlertDialog(onDismissRequest = { receiptAsk = false }, containerColor = C.Card,
+            title = { Text("Изменить сумму записи чека?", color = C.Text) },
+            text = {
+                Text("Записи чека: ${money(before, accCur)} → ${money(after, accCur)}." +
+                    (if (r != null && r.currency == accCur) " Итог чека ${money(r.total, r.currency)} не меняется — " +
+                        (if (kotlin.math.abs(after - r.total) < 0.005) "суммы совпадут." else "расхождение будет ${signedMoney(if (after >= r.total) "+" else "−", kotlin.math.abs(after - r.total), r.currency)} и останется видно на странице чека.")
+                    else "") + " Баланс счёта изменится на разницу.", color = C.Text)
+            },
+            confirmButton = { TextButton({ receiptAsk = false; receiptOk = true; save() }) { Text("Подтвердить", color = C.Gold) } },
+            dismissButton = { TextButton({ receiptAsk = false }) { Text("Отмена", color = C.Dim) } })
+    }
     // выбор счёта — нижняя панель; избранные сверху
     if (accDialog) ZeniSheet({ accDialog = false }) {
         Text("Выберите счёт", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))

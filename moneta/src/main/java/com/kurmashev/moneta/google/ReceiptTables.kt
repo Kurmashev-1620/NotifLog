@@ -39,13 +39,15 @@ object ReceiptTables {
         for (r in receipts.sortedByDescending { it.date }) {
             val list = ReceiptAi.itemsFromJson(r.itemsJson)
             list.forEachIndexed { i, it ->
-                val op = it.opId?.let { id -> ops[id] }
+                val op = it.opId?.let { id -> ops[id] }?.takeIf { o -> !o.deleted }
+                // запись по позиции удалена владельцем — позиция чека остаётся (это данные документа), помечаем
+                val gone = it.opId != null && op == null
                 val cat = op?.let { cats[it.categoryId] }
                 val root = cat?.parentId?.let { cats[it] } ?: cat
                 out += listOf(
                     "${r.id}#${i + 1}", r.id, SheetRows.msToSerial(startOfDay(r.date), tz), r.store, merchantId(r.store),
                     it.name, it.qty, Math.round(it.price * 100) / 100.0, Math.round(it.sum * 100) / 100.0, r.currency,
-                    root?.name ?: it.category, if (cat?.parentId != null) cat.name else "",
+                    if (gone) "запись удалена" else root?.name ?: it.category, if (cat?.parentId != null) cat.name else "",
                     it.opId ?: "", accs[op?.accountId ?: r.accountId]?.name ?: ""
                 )
             }

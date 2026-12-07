@@ -10,12 +10,15 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import com.kurmashev.moneta.data.*
 import com.kurmashev.moneta.push.PushProcessor
 import com.kurmashev.moneta.receipt.ReceiptAi
+import com.kurmashev.moneta.receipt.ReceiptDup
 import com.kurmashev.moneta.receipt.ReceiptItem
 import com.kurmashev.moneta.receipt.ReceiptPlan
 import com.kurmashev.moneta.receipt.ReceiptSaver
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -192,6 +195,86 @@ class AcceptanceTest {
         ReceiptSaver.delete(rid)
         val after = dao.operationsOnce()
         assertEquals(1, after.size); assertEquals(push.id, after[0].id); assertEquals(1250.0, after[0].amount, 0.001)
+    }
+
+    // ---------------- Сохранённый чек: выбор, массовые действия, сверка (замечания к 1.6.4) ----------------
+
+    @Test fun savedReceipt_bulkCategory_keepsLinks_removeSelected_receiptUnchanged() = runBlocking {
+        val acc = setupCats()
+        val rid = newReceipt()
+        ReceiptSaver.confirm(ReceiptSaver.Draft(rid, "KC BAZAR", System.currentTimeMillis(), "KZT", 1250.0, items(), ReceiptPlan.Mode.ITEMS, false, acc, null))
+        val ops = dao.opsOfReceipt(rid).sortedBy { it.amount }
+        val rec0 = dao.receipt(rid)!!
+        // массово сменить категорию двум записям — связи (receiptId, ID операций, opId позиций) не меняются
+        val other = dao.categoriesOnce().first { it.name == "Другое" }
+        ReceiptSaver.setCategory(ops.take(2).map { it.id }, other.id)
+        val after = dao.opsOfReceipt(rid)
+        assertEquals(5, after.size)
+        assertEquals(2, after.count { it.categoryId == other.id })
+        assertTrue(after.all { it.receiptId == rid })
+        assertEquals(rec0.itemsJson, dao.receipt(rid)!!.itemsJson)
+        // удалить выбранную запись (обычный чек): запись удалена, итог и позиции чека не менялись
+        val victim = ops.first()
+        val plan = ReceiptSaver.removeOps(rid, setOf(victim.id))
+        assertFalse(plan.blocked); assertNull(plan.keep)
+        assertEquals(4, dao.opsOfReceipt(rid).size)
+        val rec1 = dao.receipt(rid)!!
+        assertEquals(1250.0, rec1.total, 0.0); assertEquals(rec0.itemsJson, rec1.itemsJson)
+        // сверка видит расхождение — и в проверке целостности
+        val r = Integrity.check(dao.allAccountsOnce(), dao.operationsOnce(), dao.transfersOnce(), dao.categoriesOnce(), dao.receiptsOnce(), "KZT")
+        assertEquals(1, r.first { it.code == "RECEIPT_SUM" }.count)
+        assertEquals(1, r.first { it.code == "ITEM_NO_OP" }.count)
+    }
+
+    @Test fun savedReceipt_linkedToPush_removeParts_returnsMoneyToBankOp_deletePlanShown() = runBlocking {
+        val acc = setupCats()
+        val push = OperationEntity(type = OpType.EXPENSE, amount = 1250.0, currency = "KZT", amountBase = 1250.0, accountId = acc.id,
+            categoryId = dao.categoriesOnce().first { it.name == "Другое" }.id, date = System.currentTimeMillis(), comment = "KC BAZAR", source = Source.PUSH)
+        dao.upsertOperation(push)
+        val rid = newReceipt()
+        ReceiptSaver.confirm(ReceiptSaver.Draft(rid, "KC BAZAR", push.date, "KZT", 1250.0, items(), ReceiptPlan.Mode.CATEGORIES, false, acc, push.id))
+        val ops = dao.opsOfReceipt(rid)
+        // план удаления всего чека: остаётся операция списания на всю сумму
+        val dp = ReceiptSaver.deletePlan(ops)
+        assertEquals(push.id, dp.keep!!.id); assertEquals(1250.0, dp.keepAmount, 0.001); assertEquals(2, dp.removed)
+        // основную операцию списания по частям удалить нельзя
+        assertTrue(ReceiptSaver.removePlan(ops, setOf(push.id)).blocked)
+        // удалить долю: деньги возвращаются в списание, баланс не меняется, позиции доли привязаны к списанию
+        val part = ops.first { it.id != push.id }
+        val p = ReceiptSaver.removeOps(rid, setOf(part.id))
+        assertFalse(p.blocked)
+        val left = dao.operationsOnce()
+        assertEquals(1250.0, left.sumOf { it.amount }, 0.001)
+        assertEquals(2, left.size)
+        val items = ReceiptAi.itemsFromJson(dao.receipt(rid)!!.itemsJson)
+        assertTrue(items.none { it.opId == part.id })
+        assertTrue(items.all { it.opId == null || left.any { o -> o.id == it.opId } })
+    }
+
+    @Test fun receiptDuplicates_detectedNotMerged() = runBlocking {
+        setupCats()
+        val day = System.currentTimeMillis()
+        fun rec(store: String, total: Double, items: List<ReceiptItem>, raw: String = "", checksum: String = "") = ReceiptEntity(date = day, store = store,
+            total = total, currency = "BDT", accountId = "", imagePath = "", itemsJson = ReceiptAi.itemsToJson(items),
+            status = ReceiptStatus.CONFIRMED, resultJson = raw, checksum = checksum)
+        val scarf = listOf(ReceiptItem("Soft Long Scarf", 1.0, 4500.0, 4500.0, "Экипировка"))
+        val a = rec("Sopura Silk Mills Ltd.", 4500.0, scarf)
+        val b = rec("Sopura Silk Mills", 4500.0, scarf)                 // другое фото того же документа
+        val c = rec("Sopura Silk Mills", 4500.0, listOf(ReceiptItem("Silk Saree", 1.0, 4500.0, 4500.0, "Экипировка")))
+        val d = rec("KC BAZAR", 4500.0, scarf)                           // та же сумма и дата, другой продавец
+        val e = rec("Sopura Silk Mills", 4500.0, scarf, raw = "{\"number\":\"A-17\"}")
+        val f = rec("Sopura Silk Mills", 4500.0, scarf, raw = "{\"number\":\"A-18\"}")
+        listOf(a, b, c, d, e, f).forEach { dao.upsertReceipt(it) }
+        val all = dao.receiptsOnce()
+        val mA = ReceiptDup.check(a, all).associateBy { it.other.id }
+        assertEquals(ReceiptDup.Level.LIKELY, mA[b.id]!!.level)          // «Ltd.» не мешает, состав тот же
+        assertEquals(ReceiptDup.Level.POSSIBLE, mA[c.id]!!.level)        // состав другой — только «возможно»
+        assertNull(mA[d.id])                                              // совпадение суммы и даты недостаточно
+        assertNull(ReceiptDup.check(e, all).firstOrNull { it.other.id == f.id })   // разные номера чеков — не дубль
+        // ничего не удалено и не объединено
+        assertEquals(6, dao.receiptsOnce().size)
+        val r = Integrity.check(dao.allAccountsOnce(), dao.operationsOnce(), dao.transfersOnce(), dao.categoriesOnce(), dao.receiptsOnce(), "KZT")
+        assertTrue(r.first { it.code == "RECEIPT_DUP" }.count > 0)
     }
 
     // ---------------- Уведомления с базой ----------------
