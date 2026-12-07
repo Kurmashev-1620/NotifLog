@@ -284,7 +284,7 @@ private fun ReceiptRow(r: ReceiptEntity, onClick: () -> Unit) {
 
 /** Экран одного чека: открывается из списка и из уведомления «Чек распознан» */
 @Composable
-fun ReceiptScreen(id: String, onBack: () -> Unit) {
+fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onBack: () -> Unit) {
     val dao = MonetaApp.dao
     val ctx = LocalContext.current
     val r by remember(id) { dao.receiptFlow(id) }.collectAsState(null)
@@ -331,7 +331,7 @@ fun ReceiptScreen(id: String, onBack: () -> Unit) {
                 }
                 Photo(rec)
             }
-            rec.status == ReceiptStatus.CONFIRMED -> SavedReceipt(rec)
+            rec.status == ReceiptStatus.CONFIRMED -> SavedReceipt(rec, onEdit) { confirmDelete = true }
             else -> ReviewReceipt(rec, onBack)    // READY, REJECTED (можно вернуть) или ручное заполнение
         }
     }
@@ -374,13 +374,16 @@ private fun Photo(r: ReceiptEntity) {
 
 /** Сохранённый чек: что записано и куда */
 @Composable
-private fun SavedReceipt(r: ReceiptEntity) {
+private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onDelete: () -> Unit) {
     val ops by Store.ops.collectAsState()
     val cats by Store.categories.collectAsState()
     val accounts by Store.accounts.collectAsState()
     val mine = ops.filter { it.receiptId == r.id }
     var photo by remember { mutableStateOf(false) }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    var pickCat by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp)) {
                 Text(money(r.total, r.currency), color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -389,21 +392,57 @@ private fun SavedReceipt(r: ReceiptEntity) {
                 Text(if (pushed) "Оплата подтверждена уведомлением банка — списана один раз" else "Записано из чека", color = C.Dim, fontSize = 12.sp)
             }
         }
-        item { Text("Записи (${mine.size}) — сумма ${money(mine.sumOf { it.amount }, mine.firstOrNull()?.currency ?: r.currency)}", color = C.Dim, fontSize = 13.sp) }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Записи (${mine.size}) — сумма ${money(mine.sumOf { it.amount }, mine.firstOrNull()?.currency ?: r.currency)}",
+                    color = C.Dim, fontSize = 13.sp, style = Tnum, modifier = Modifier.weight(1f))
+                // категория сразу для всех записей чека (суммы не меняются)
+                if (mine.size > 1) Text("Категория для всех", color = C.Gold, fontSize = 13.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { pickCat = true }.padding(horizontal = 8.dp, vertical = 6.dp))
+            }
+            Text("Нажмите на запись, чтобы изменить категорию, сумму, дату или комментарий", color = ZC.Inactive, fontSize = 12.sp)
+        }
         items(mine, key = { it.id }) { o ->
             val c = cats.firstOrNull { it.id == o.categoryId }
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card).clickable { onEdit(o.id) }.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 CatIcon(c?.icon ?: "other", c?.color ?: 0xFF9AA5A0, 30)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(o.comment.ifBlank { c?.name ?: "" }, color = C.Text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(c?.let { fullName(it, cats) } ?: "", color = C.Dim, fontSize = 12.sp)
                 }
-                Text(money(o.amount, o.currency), color = C.Text)
+                Text(money(o.amount, o.currency), color = C.Text, style = Tnum)
+                Icon(Icons.Filled.ChevronRight, "Изменить", tint = ZC.Inactive, modifier = Modifier.padding(start = 4.dp).size(18.dp))
             }
         }
         item { TextButton({ photo = !photo }) { Text(if (photo) "Скрыть фото" else "Показать фото", color = C.Mint) } }
         if (photo) item { Photo(r) }
+        // удаление — отдельно внизу, с подтверждением (то же, что корзина вверху)
+        item {
+            Spacer(Modifier.height(8.dp))
+            ZeniSecondaryButton("Удалить чек и все записи (${mine.size})", Modifier.fillMaxWidth(), danger = true, onClick = onDelete)
+        }
+    }
+    if (pickCat) ZeniSheet({ pickCat = false }) {
+        Text("Категория для всех записей чека", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
+        val list = cats.filter { it.type == OpType.EXPENSE && !it.deleted }.sortedBy { fullName(it, cats) }
+        LazyColumn(Modifier.heightIn(max = 480.dp)) {
+            items(list, key = { it.id }) { c ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                    pickCat = false
+                    scope.launch {
+                        val now = System.currentTimeMillis()
+                        mine.forEach { MonetaApp.dao.upsertOperation(it.copy(categoryId = c.id, updatedAt = now)) }
+                        android.widget.Toast.makeText(ctx, "Категория изменена: ${mine.size}", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }.padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CatIcon(c.icon, c.color, 30)
+                    Spacer(Modifier.width(10.dp))
+                    Text(fullName(c, cats), color = C.Text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
 }
 
