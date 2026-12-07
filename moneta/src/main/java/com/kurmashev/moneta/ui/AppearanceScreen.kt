@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.sp
 
 /** «Ещё» → «Внешний вид»: тема и варианты оформления, всё видно сразу на примере */
 @Composable
-fun AppearanceScreen(onBack: () -> Unit) {
+fun AppearanceScreen(onAppIcon: () -> Unit = {}, onBack: () -> Unit) {
     fun set(block: () -> Unit) { block(); Appearance.save() }
     Column(Modifier.fillMaxSize().background(C.Bg)) {
         Row(
@@ -37,6 +37,19 @@ fun AppearanceScreen(onBack: () -> Unit) {
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
             Preview()
+
+            Section("Иконка приложения")
+            val iconId by AppIcons.current.collectAsState()
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).pressable(onClick = onAppIcon).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                AppIconImage(iconId, 48.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(AppIcons.variant(iconId).title, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text("6 вариантов · ZENI Signature Icons", color = C.Dim, fontSize = 12.sp)
+                }
+                Text("Изменить", color = C.Gold, fontSize = 14.sp)
+            }
 
             Section("Тема")
             val options = THEMES.map { it.id to it } + listOf("system" to null)

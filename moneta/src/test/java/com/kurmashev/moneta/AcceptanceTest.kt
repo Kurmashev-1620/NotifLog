@@ -456,7 +456,7 @@ class AcceptanceTest {
         val sr = listOf(SourceRuleEntity("kz.kaspi.mobile", "Kaspi.kz", acc.id, 1), SourceRuleEntity("sms:SPAM", "SPAM", null, -1),
             SourceRuleEntity("com.old.bank", "Old", "no-such-account", 1))
         val json = Backup.toJson("KZT", dao.allAccountsOnce(), dao.categoriesOnce(), emptyList(), emptyList(), merchantRules = m, sourceRules = sr)
-        assertEquals(6, org.json.JSONObject(json).getInt("version"))
+        assertEquals(7, org.json.JSONObject(json).getInt("version"))
         val c = Backup.fromJson(json)
         assertEquals(m, c.merchantRules); assertEquals(sr, c.sourceRules)
         // на телефоне уже есть своё решение по magnum — оно важнее копии

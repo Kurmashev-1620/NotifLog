@@ -93,7 +93,7 @@ class RecurringWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
             if (p.getBoolean(key, false)) continue
             p.edit().putBoolean(key, true).apply()
             val open = PendingIntent.getActivity(applicationContext, 4,
-                Intent(applicationContext, com.kurmashev.moneta.ui.MainActivity::class.java).putExtra("route", "recurring")
+                Intent(applicationContext, com.kurmashev.moneta.ui.ZeniActivity::class.java).putExtra("route", "recurring")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(applicationContext, "recurring")

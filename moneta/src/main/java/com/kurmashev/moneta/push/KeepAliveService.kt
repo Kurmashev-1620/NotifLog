@@ -41,7 +41,7 @@ class KeepAliveService : Service() {
         }
 
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, com.kurmashev.moneta.ui.MainActivity::class.java),
+            this, 0, Intent(this, com.kurmashev.moneta.ui.ZeniActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 

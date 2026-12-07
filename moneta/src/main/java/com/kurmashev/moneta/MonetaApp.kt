@@ -17,6 +17,8 @@ class MonetaApp : Application() {
         instance = this
         com.kurmashev.moneta.ui.Appearance.load()
         com.kurmashev.moneta.data.Store.warmUp()
+        // 1.6.8: выбранная иконка — единый источник состояния; ярлыки приводятся к настройке, если разошлись
+        try { com.kurmashev.moneta.ui.AppIcons.init(this) } catch (_: Exception) {}
         // 1.6.7: ключ Gemini из старого открытого хранения — в зашифрованное (открытое стирается только после проверки)
         try { prefs.migrateSecrets() } catch (_: Exception) {}
         // ZENI-001: чеки, которые не успели распознаться до закрытия/выгрузки приложения, — снова в очередь

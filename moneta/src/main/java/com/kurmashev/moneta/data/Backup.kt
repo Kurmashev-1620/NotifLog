@@ -13,12 +13,14 @@ object Backup {
         receipts: List<ReceiptEntity> = emptyList(),
         dupDecisions: Map<String, String> = emptyMap(),
         merchantRules: List<MerchantRuleEntity> = emptyList(),
-        sourceRules: List<SourceRuleEntity> = emptyList()
+        sourceRules: List<SourceRuleEntity> = emptyList(),
+        settings: Map<String, String> = emptyMap()
     ): String {
         val o = JSONObject()
+        // v7 (1.6.8): пользовательские настройки (выбранная иконка приложения)
         // v6 (1.6.7): правила «продавец → категория» и «приложение банка → счёт» — раньше терялись при переустановке
         // v5: решения «разные покупки» (RECEIPT-002) и исходный ответ распознавания у чеков
-        o.put("app", "ZENI"); o.put("version", 6); o.put("base", base); o.put("created", System.currentTimeMillis())
+        o.put("app", "ZENI"); o.put("version", 7); o.put("base", base); o.put("created", System.currentTimeMillis())
         o.put("accounts", JSONArray(accounts.map { a ->
             JSONObject().put("id", a.id).put("name", a.name).put("currency", a.currency)
                 .put("initialBalance", a.initialBalance).put("icon", a.icon).put("color", a.color)
@@ -72,6 +74,7 @@ object Backup {
         o.put("sourceRules", JSONArray(sourceRules.map { r ->
             JSONObject().put("sourceKey", r.sourceKey).put("name", r.name).put("accountId", r.accountId ?: JSONObject.NULL).put("trust", r.trust)
         }))
+        o.put("settings", JSONObject(settings))
         return o.toString()
     }
 
@@ -84,7 +87,8 @@ object Backup {
         val dupDecisions: Map<String, String> = emptyMap(),
         val merchantRules: List<MerchantRuleEntity> = emptyList(),
         val sourceRules: List<SourceRuleEntity> = emptyList(),
-        val version: Int = 0
+        val version: Int = 0,
+        val settings: Map<String, String> = emptyMap()
     )
 
     private fun JSONObject.strOrNull(k: String): String? = if (isNull(k) || !has(k)) null else getString(k)
@@ -147,7 +151,8 @@ object Backup {
             o.optJSONArray("sourceRules").list { r ->
                 SourceRuleEntity(r.getString("sourceKey"), r.optString("name"), r.strOrNull("accountId"), r.optInt("trust", 1))
             }.filter { it.sourceKey.isNotBlank() },
-            o.optInt("version", 1)
+            o.optInt("version", 1),
+            o.optJSONObject("settings")?.let { d -> d.keys().asSequence().associateWith { d.optString(it) } } ?: emptyMap()
         )
     }
 
@@ -181,6 +186,10 @@ object Backup {
             n++
         }
         DupDecisions.merge(c.dupDecisions)
+        // v7: иконка приложения; неизвестный идентификатор — классическая (AppIcons.parse)
+        c.settings["appIcon"]?.let { id ->
+            try { com.kurmashev.moneta.ui.AppIcons.apply(com.kurmashev.moneta.MonetaApp.instance, id) } catch (_: Exception) {}
+        }
         n += restoreRules(dao, c)
         return n
     }
@@ -194,12 +203,18 @@ object Backup {
         var n = 0
         val liveCats = dao.categoriesOnce().filter { !it.deleted }.map { it.id }.toHashSet()
         val haveM = dao.merchantRulesOnce().map { it.merchant to it.type }.toHashSet()
-        val m = c.merchantRules.filter { (it.merchant to it.type) !in haveM && it.categoryId in liveCats }
+        val fresh = c.merchantRules.filter { (it.merchant to it.type) !in haveM }
+        val m = fresh.filter { it.categoryId in liveCats }
         if (m.isNotEmpty()) { dao.upsertMerchantRules(m); n += m.size }
+        val now = System.currentTimeMillis()
+        // без категории правило не восстанавливается и не привязывается к другой — запоминаем проблему для ручной связи
+        RuleIssues.add(fresh.filter { it.categoryId !in liveCats }.map { RuleIssues.Issue("merchant", it.merchant, it.type, it.merchant, it.categoryId, now) })
         val accIds = dao.allAccountsOnce().map { it.id }.toHashSet()
         val haveS = dao.sourceRulesOnce().map { it.sourceKey }.toHashSet()
         val s = c.sourceRules.filter { it.sourceKey !in haveS }.map { if (it.accountId != null && it.accountId !in accIds) it.copy(accountId = null) else it }
         if (s.isNotEmpty()) { dao.upsertSourceRules(s); n += s.size }
+        RuleIssues.add(c.sourceRules.filter { it.sourceKey !in haveS && it.accountId != null && it.accountId !in accIds }
+            .map { RuleIssues.Issue("source", it.sourceKey, "", it.name.ifBlank { it.sourceKey }, it.accountId!!, now) })
         return n
     }
 }

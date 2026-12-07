@@ -579,7 +579,8 @@ object GoogleSync {
         // счета — вместе с закрытыми: на них ссылается история переводов
         val json = Backup.toJson(base, dao.allAccountsOnce(), dao.categoriesOnce(), dao.operationsOnce(), dao.transfersOnce(),
             dao.tripsOnce(), dao.budgetsOnce(), dao.recurringOnce(), dao.receiptsOnce(), DupDecisions.all(),
-            dao.merchantRulesOnce(), dao.sourceRulesOnce())
+            dao.merchantRulesOnce(), dao.sourceRulesOnce(),
+            listOfNotNull(com.kurmashev.moneta.ui.AppIcons.savedId(MonetaApp.instance)?.let { "appIcon" to it }).toMap())
         val name = "moneta-backup-${Rates.day(System.currentTimeMillis())}.json"
         val files = listBackups(token)
         val same = files.firstOrNull { it.name == name }

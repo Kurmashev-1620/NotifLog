@@ -26,16 +26,93 @@
         android:label="ZENI"
         android:theme="@style/Theme.Zeni">
 
+        <!-- Само приложение. Ярлыков на рабочем столе у него нет: их дают псевдонимы ниже (выбор иконки, 1.6.8) -->
         <activity
-            android:name=".ui.MainActivity"
+            android:name=".ui.ZeniActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Классическая иконка. Имя «.ui.MainActivity» сохранено от прежних версий, чтобы ярлык на рабочем столе
+             после обновления остался на месте. Одновременно включён ровно один псевдоним с LAUNCHER (AppIcons). -->
+        <activity-alias
+            android:name=".ui.MainActivity"
+            android:targetActivity=".ui.ZeniActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
+            android:label="ZENI">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".ui.IconSignature"
+            android:targetActivity=".ui.ZeniActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_signature"
+            android:roundIcon="@mipmap/ic_launcher_signature"
+            android:label="ZENI">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".ui.IconTitanium"
+            android:targetActivity=".ui.ZeniActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_titanium"
+            android:roundIcon="@mipmap/ic_launcher_titanium"
+            android:label="ZENI">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".ui.IconOrbit"
+            android:targetActivity=".ui.ZeniActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_orbit"
+            android:roundIcon="@mipmap/ic_launcher_orbit"
+            android:label="ZENI">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".ui.IconVault"
+            android:targetActivity=".ui.ZeniActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_vault"
+            android:roundIcon="@mipmap/ic_launcher_vault"
+            android:label="ZENI">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".ui.IconFlow"
+            android:targetActivity=".ui.ZeniActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_flow"
+            android:roundIcon="@mipmap/ic_launcher_flow"
+            android:label="ZENI">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name=".push.PushListener"

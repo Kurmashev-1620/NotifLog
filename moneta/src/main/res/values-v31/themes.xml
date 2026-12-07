@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Заставка при запуске (Android 12+): чёрный фон и жёлтый знак ZENI -->
+    <!-- Заставка при запуске (Android 12+): чёрный фон и иконка ярлыка, с которого запущено приложение
+         (система берёт её сама — так заставка совпадает с выбранной иконкой там, где оболочка это поддерживает) -->
     <style name="Theme.Zeni" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/zeni_black</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowSplashScreenBackground">@color/zeni_black</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">@color/zeni_yellow</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_zeni_fg</item>
     </style>
 </resources>

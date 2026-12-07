@@ -186,7 +186,7 @@ object ReceiptQueue {
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null)
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Распознавание чеков", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(ctx, r.id.hashCode(),
-            Intent(ctx, com.kurmashev.moneta.ui.MainActivity::class.java).putExtra("route", "receipt/${r.id}")
+            Intent(ctx, com.kurmashev.moneta.ui.ZeniActivity::class.java).putExtra("route", "receipt/${r.id}")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(ctx)

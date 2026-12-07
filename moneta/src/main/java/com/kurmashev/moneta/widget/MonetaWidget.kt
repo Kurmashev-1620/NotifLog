@@ -11,7 +11,7 @@ import android.widget.RemoteViews
 import com.kurmashev.moneta.MonetaApp
 import com.kurmashev.moneta.R
 import com.kurmashev.moneta.data.*
-import com.kurmashev.moneta.ui.MainActivity
+import com.kurmashev.moneta.ui.ZeniActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.combine
@@ -26,7 +26,7 @@ class MonetaWidget : AppWidgetProvider() {
     companion object {
         private fun open(ctx: Context, route: String, code: Int): PendingIntent =
             PendingIntent.getActivity(ctx, code,
-                Intent(ctx, MainActivity::class.java).putExtra("route", route)
+                Intent(ctx, ZeniActivity::class.java).putExtra("route", route)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 

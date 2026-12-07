@@ -43,7 +43,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-class MainActivity : androidx.fragment.app.FragmentActivity() {
+class ZeniActivity : androidx.fragment.app.FragmentActivity() {
     companion object {
         /** Приложение заблокировано — нужен отпечаток / PIN телефона */
         val locked = mutableStateOf(false)
@@ -91,7 +91,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 while (true) {
                     delay(20_000)
                     try {
-                        if (GoogleSync.sheetChanged(this@MainActivity)) GoogleSync.run(this@MainActivity)
+                        if (GoogleSync.sheetChanged(this@ZeniActivity)) GoogleSync.run(this@ZeniActivity)
                     } catch (_: Exception) {}
                 }
             }
@@ -169,10 +169,10 @@ fun AppRoot() {
     LaunchedEffect(Unit) { checkUpdate(appCtx, manual = false) }
     UpdateDialog()
     // Переход с виджета или из уведомления
-    val pr = MainActivity.pendingRoute.value
+    val pr = ZeniActivity.pendingRoute.value
     LaunchedEffect(pr) {
         if (pr != null) {
-            MainActivity.pendingRoute.value = null
+            ZeniActivity.pendingRoute.value = null
             if (pr == "home") nav.popBackStack("home", false)
             else nav.navigate(pr) { launchSingleTop = true }
         }
@@ -275,7 +275,8 @@ fun AppRoot() {
             }
             composable("budgets") { BudgetsScreen { nav.popBackStack() }
             }
-            composable("appearance") { AppearanceScreen { nav.popBackStack() }
+            composable("app-icon") { AppIconScreen { nav.popBackStack() } }
+            composable("appearance") { AppearanceScreen(onAppIcon = { nav.navigate("app-icon") }) { nav.popBackStack() }
             }
             composable("categories/{type}", arguments = listOf(navArgument("type") { type = NavType.StringType })) {
                 CategoriesScreen(it.arguments?.getString("type") ?: "EXPENSE") { nav.popBackStack() }
@@ -372,10 +373,7 @@ private fun LockScreen(onUnlock: () -> Unit) {
     LaunchedEffect(Unit) { onUnlock() }
     Column(Modifier.fillMaxSize().background(C.Bg), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(96.dp).clip(RoundedCornerShape(28.dp)).background(Color(0xFFFFC21A)), contentAlignment = Alignment.Center) {
-            Icon(androidx.compose.ui.res.painterResource(com.kurmashev.moneta.R.drawable.ic_zeni_fg), null, tint = Color.Unspecified,
-                modifier = Modifier.size(140.dp))
-        }
+        ZeniLogo(96.dp)   // выбранная иконка приложения (AppIcons)
         Spacer(Modifier.height(20.dp))
         Text("ZENI", color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Text("Данные защищены", color = C.Dim, fontSize = 14.sp)
@@ -439,7 +437,7 @@ private fun ZeniBottomBar(route: String, attention: Int, onTab: (String) -> Unit
     }
 }
 
-/** Заставка: логотип ZENI (жёлтый круг с чёрным кошельком), надпись, тонкая дуга-индикатор; исчезает, как только прочитана база */
+/** Заставка: выбранная иконка ZENI, надпись, тонкая дуга-индикатор; исчезает, как только прочитана база */
 @Composable
 private fun SplashOverlay(onDone: () -> Unit) {
     var ready by remember { mutableStateOf(false) }
@@ -467,11 +465,9 @@ private fun SplashOverlay(onDone: () -> Unit) {
                     drawArc(gold.copy(alpha = 0.55f), angle, 70f, false, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(),
                         cap = androidx.compose.ui.graphics.StrokeCap.Round))
                 }
-                Box(Modifier.size(104.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFFFFC21A)),
-                    contentAlignment = Alignment.Center) {
-                    androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.kurmashev.moneta.R.drawable.ic_zeni_fg), null,
-                        modifier = Modifier.fillMaxSize())
-                }
+                // выбранная иконка: классическая — жёлтый круг, как раньше; остальные — скруглённый квадрат
+                val iconId by AppIcons.current.collectAsState()
+                AppIconImage(iconId, 104.dp, if (iconId == AppIcons.CLASSIC) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(29.dp))
             }
             Spacer(Modifier.height(20.dp))
             Text("ZENI", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 4.sp)

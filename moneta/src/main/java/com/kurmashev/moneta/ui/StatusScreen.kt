@@ -68,6 +68,12 @@ fun StatusScreen(onBack: () -> Unit) {
                 Text("Состояние ZENI", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // замечание к 1.6.7: явное предупреждение, если ключ Gemini не удалось зашифровать
+                if (prefs.secretState() == com.kurmashev.moneta.data.SecretStore.State.PLAIN_FALLBACK)
+                    Text("⚠ Ключ Gemini хранится без шифрования: хранилище ключей Android на этом телефоне недоступно. " +
+                        "Ключ не попадает в копии и таблицу, но защищён только песочницей приложения. Попробуйте ввести ключ заново после перезагрузки телефона.",
+                        color = ZC.Warn, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .background(ZC.Warn.copy(alpha = 0.12f)).padding(12.dp))
                 Group("Уведомления банков")
                 Line(if (listener) Lvl.OK else Lvl.BAD, "Чтение уведомлений", if (listener) "включено" else "выключено — траты не записываются",
                     if (!listener) "Включить" else null) { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
@@ -101,6 +107,7 @@ fun StatusScreen(onBack: () -> Unit) {
                 Group("Данные")
                 Line(Lvl.OK, "Операций / счетов", "${ops.size} / ${accounts.size}")
                 IntegrityBlock()
+                RuleIssuesBlock()
                 Line(Lvl.OK, "Версия", "ZENI ${Updater.currentName(ctx)} · сборка ${Updater.currentCode(ctx)}")
                 Text("Красный — нужно исправить, жёлтый — желательно. Чаще всего записи пропадают, когда выключено чтение уведомлений или телефон усыпляет приложение.",
                     color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
@@ -164,3 +171,53 @@ private fun IntegrityBlock() {
     if (result != null) Text("Проверка ничего не меняет. Исторические записи исправляются только вручную, после проверки.",
         color = C.Dim, fontSize = 12.sp)
 }
+
+/**
+ * Замечание к 1.6.7: правила из резервной копии без категории или счёта. Ничего не подставляется само —
+ * владелец выбирает категорию / счёт или убирает правило из списка.
+ */
+@Composable
+private fun RuleIssuesBlock() {
+    var issues by remember { mutableStateOf(com.kurmashev.moneta.data.RuleIssues.all()) }
+    if (issues.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Line(Lvl.WARN, "Правила из копии", "${issues.size} без категории или счёта — связать вручную", "Связать") { open = true }
+    if (!open) return
+    val cats by Store.categories.collectAsState()
+    val accs by Store.accounts.collectAsState()
+    val scope = rememberCoroutineScope()
+    ZeniSheet({ open = false }) {
+        Text("Правила из копии", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text("Категория или счёт из копии не найдены. Выберите, к чему привязать правило, — сами они не подставляются.", color = C.Dim, fontSize = 12.sp)
+        issues.forEach { i ->
+            var menu by remember(i.id) { mutableStateOf(false) }
+            Column(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp)) {
+                Text(i.text, color = C.Text, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    Box {
+                        Text(if (i.kind == "merchant") "Выбрать категорию" else "Выбрать счёт", color = C.Gold, fontSize = 13.sp,
+                            modifier = Modifier.clickable { menu = true }.padding(6.dp))
+                        DropdownMenu(menu, { menu = false }) {
+                            if (i.kind == "merchant") cats.filter { !it.deleted && it.type == i.type }.sortedBy { fullName(it, cats) }.forEach { c ->
+                                DropdownMenuItem(text = { Text(fullName(c, cats)) }, onClick = {
+                                    menu = false
+                                    scope.launch { com.kurmashev.moneta.data.RuleIssues.resolveMerchant(MonetaApp.dao, i, c.id); issues = com.kurmashev.moneta.data.RuleIssues.all() }
+                                })
+                            } else accs.filter { !it.deleted }.forEach { a ->
+                                DropdownMenuItem(text = { Text(a.name) }, onClick = {
+                                    menu = false
+                                    scope.launch { com.kurmashev.moneta.data.RuleIssues.resolveSource(MonetaApp.dao, i, a.id); issues = com.kurmashev.moneta.data.RuleIssues.all() }
+                                })
+                            }
+                        }
+                    }
+                    Text("Не нужно", color = C.Dim, fontSize = 13.sp, modifier = Modifier.clickable {
+                        com.kurmashev.moneta.data.RuleIssues.remove(i.id); issues = com.kurmashev.moneta.data.RuleIssues.all()
+                    }.padding(6.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
