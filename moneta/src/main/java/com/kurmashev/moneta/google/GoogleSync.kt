@@ -91,6 +91,11 @@ object GoogleSync {
             }
         } catch (e: java.io.IOException) {
             Result(false, "Нет интернета — синхронизирую позже")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // синхронизацию заменила новая (данные изменились во время синхронизации) — это не ошибка:
+            // изменения не теряются, следующая синхронизация уже запланирована
+            prefs.dirty = true
+            throw e
         } catch (e: Exception) {
             Result(false, "Ошибка: ${e.message?.take(160)}")
         } finally {
