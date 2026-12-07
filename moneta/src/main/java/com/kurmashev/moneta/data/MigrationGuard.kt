@@ -61,6 +61,63 @@ object ControlTotals {
         return out
     }
 
+    /** Таблицы финансовой базы v9 и их первичные ключи — сверяются целиком, по всем столбцам */
+    val TABLES = linkedMapOf(
+        "accounts" to listOf("id"), "categories" to listOf("id"), "operations" to listOf("id"), "transfers" to listOf("id"),
+        "rates" to listOf("date", "currency"), "push_inbox" to listOf("id"), "source_rules" to listOf("sourceKey"),
+        "merchant_rules" to listOf("merchant", "type"), "receipts" to listOf("id"), "trips" to listOf("id"),
+        "budgets" to listOf("id"), "recurring" to listOf("id")
+    )
+
+    fun columns(query: (String) -> Cursor, table: String): List<String> {
+        val out = ArrayList<String>()
+        query("PRAGMA table_info(`$table`)").use { c -> val i = c.getColumnIndex("name"); while (c.moveToNext()) out += c.getString(i) }
+        return out.sorted()
+    }
+
+    /** Отпечаток каждой записи таблицы: ключ → SHA-256 всех столбцов (столбцы — общие для обеих сторон) */
+    fun rows(query: (String) -> Cursor, table: String, cols: List<String>): Map<String, String> {
+        val pk = TABLES[table] ?: return emptyMap()
+        val out = HashMap<String, String>()
+        query("SELECT ${cols.joinToString { "`$it`" }} FROM `$table`").use { c ->
+            val pkIdx = pk.map { c.getColumnIndex(it) }
+            while (c.moveToNext()) {
+                val md = MessageDigest.getInstance("SHA-256")
+                for (i in 0 until c.columnCount) { md.update((c.getString(i) ?: "∅").toByteArray()); md.update(0) }
+                out[pkIdx.joinToString("|") { c.getString(it) ?: "" }] = md.digest().joinToString("") { "%02x".format(it) }.take(20)
+            }
+        }
+        return out
+    }
+
+    /** Полные отпечатки таблиц (все столбцы, все записи, включая удалённые) — для сверки миграции */
+    fun tableHashes(query: (String) -> Cursor): LinkedHashMap<String, String> {
+        val out = LinkedHashMap<String, String>()
+        for (t in TABLES.keys) {
+            val r = rows(query, t, columns(query, t))
+            val md = MessageDigest.getInstance("SHA-256")
+            r.toSortedMap().forEach { (k, v) -> md.update(k.toByteArray()); md.update(0); md.update(v.toByteArray()); md.update(10) }
+            out["table.$t"] = r.size.toString() + ":" + md.digest().joinToString("") { "%02x".format(it) }.take(16)
+        }
+        return out
+    }
+
+    /** Какие записи отличаются: «таблица: ключ — изменена / пропала / появилась» (не больше limit) */
+    fun rowDiff(a: (String) -> Cursor, b: (String) -> Cursor, limit: Int = 30): List<String> {
+        val out = ArrayList<String>()
+        for (t in TABLES.keys) {
+            val cols = columns(a, t).intersect(columns(b, t).toSet()).toList().sorted()
+            val ra = rows(a, t, cols); val rb = rows(b, t, cols)
+            for ((k, v) in ra) {
+                if (out.size >= limit) return out
+                val w = rb[k]
+                if (w == null) out += "$t: $k — пропала" else if (w != v) out += "$t: $k — изменена"
+            }
+            for (k in rb.keys - ra.keys) { if (out.size >= limit) return out; out += "$t: $k — появилась" }
+        }
+        return out
+    }
+
     fun toJson(m: Map<String, String>) = JSONObject(m as Map<*, *>).toString()
     fun fromJson(s: String?): Map<String, String> = try {
         val o = JSONObject(s ?: "{}"); o.keys().asSequence().associateWith { o.getString(it) }
@@ -75,58 +132,104 @@ object MigrationGuard {
     const val BEFORE = "kn10.before"
     const val AFTER = "kn10.after"
     const val SNAPSHOT = "kn10.snapshot"
+    const val SNAPSHOT_OK = "kn10.snapshotOk"
+    const val ROWS = "kn10.rows"
+    const val ALLOW = "kn10.allowSync"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("moneta", Context.MODE_PRIVATE)
     /** Ключи настроек — свои для каждой базы (рабочая moneta.db — без суффикса) */
     fun key(base: String, dbName: String) = if (dbName == "moneta.db") base else "$base.$dbName"
 
-    /** До открытия Room. Только если на телефоне база v9 (будет миграция) и снимок ещё не сделан. */
+    /**
+     * Целостная копия файла SQLite до открытия Room. Копируются основной файл, журнал WAL и журнал отката (-journal);
+     * -shm не копируется (это индекс в памяти, SQLite строит его заново). При открытии копии SQLite сам применяет
+     * подтверждённые транзакции из WAL и отбрасывает незавершённые (неподтверждённые кадры WAL, горячий журнал отката).
+     * Затем копия сводится в один файл (checkpoint, journal_mode=DELETE) и проверяется PRAGMA integrity_check.
+     * Возвращает результат проверки («ok» — копия целостна) или текст ошибки.
+     */
+    fun snapshot(src: File, dst: File): String {
+        listOf("", "-wal", "-shm", "-journal").forEach { File(dst.path + it).delete() }
+        dst.parentFile?.mkdirs()
+        listOf("", "-wal", "-journal").forEach { suf -> val f = File(src.path + suf); if (f.exists()) f.copyTo(File(dst.path + suf), overwrite = true) }
+        val db = SQLiteDatabase.openDatabase(dst.path, null, SQLiteDatabase.OPEN_READWRITE)
+        try {
+            db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+            db.rawQuery("PRAGMA journal_mode=DELETE", null).use { it.moveToFirst() }
+            db.rawQuery("PRAGMA integrity_check", null).use { c -> return if (c.moveToFirst()) c.getString(0) else "нет ответа" }
+        } finally {
+            db.close()
+            listOf("-wal", "-shm").forEach { File(dst.path + it).delete() }
+        }
+    }
+
+    /** До открытия Room. Только если на телефоне база v9 (будет миграция) и снимок ещё не сделан. Рабочий файл не меняется. */
     fun beforeOpen(ctx: Context, dbName: String = "moneta.db") {
         val p = prefs(ctx)
-        val kDone = key(DONE, dbName); val kBefore = key(BEFORE, dbName); val kSnap = key(SNAPSHOT, dbName)
+        val kDone = key(DONE, dbName); val kBefore = key(BEFORE, dbName)
         if (p.getBoolean(kDone, false) || p.contains(kBefore)) return
         val main = ctx.getDatabasePath(dbName)
         if (!main.exists()) { p.edit().putBoolean(kDone, true).apply(); return }   // новая установка — мигрировать нечего
-        val dir = File(ctx.filesDir, "premigration").apply { mkdirs() }
-        val copy = File(dir, dbName.removeSuffix(".db") + "-v9.db")
-        listOf("", "-wal", "-shm").forEach { suf ->
-            val f = File(main.path + suf)
-            val t = File(copy.path + suf)
-            if (f.exists()) f.copyTo(t, overwrite = true) else t.delete()
-        }
-        val db = SQLiteDatabase.openDatabase(copy.path, null, SQLiteDatabase.OPEN_READWRITE)
+        // версия — из заголовка файла (байты 60–63, user_version), без открытия рабочей базы
+        val version = try { java.io.RandomAccessFile(main, "r").use { it.seek(60); it.readInt() } } catch (_: Exception) { -1 }
+        // заголовок может отставать от WAL — точная версия проверяется по копии после применения журнала
+        if (version >= 10) { p.edit().putBoolean(kDone, true).apply(); return }
+        val copy = File(File(ctx.filesDir, "premigration"), dbName.removeSuffix(".db") + "-v9.db")
+        val check = try { snapshot(main, copy) } catch (e: Exception) { "ошибка копии: ${e.javaClass.simpleName}" }
+        val db = SQLiteDatabase.openDatabase(copy.path, null, SQLiteDatabase.OPEN_READONLY)
         try {
-            val version = db.version
-            if (version != 9) {   // не та версия — снимок не нужен
-                db.close(); listOf("", "-wal", "-shm").forEach { File(copy.path + it).delete() }
-                if (version >= 10) p.edit().putBoolean(kDone, true).apply()
-                return
-            }
-            val totals = ControlTotals.compute { sql -> db.rawQuery(sql, null) }
-            p.edit().putString(kBefore, ControlTotals.toJson(totals)).putString(kSnap, copy.path).commit()
+            if (db.version != 9) { db.close(); listOf("", "-journal").forEach { File(copy.path + it).delete() }; return }
+            val q: (String) -> Cursor = { sql -> db.rawQuery(sql, null) }
+            val totals = ControlTotals.compute(query = q).apply { putAll(ControlTotals.tableHashes(q)) }
+            p.edit().putString(kBefore, ControlTotals.toJson(totals)).putString(key(SNAPSHOT, dbName), copy.path)
+                .putString(key(SNAPSHOT_OK, dbName), check).commit()
         } finally { if (db.isOpen) db.close() }
     }
 
-    /** После открытия Room (база уже v10): показатели «после» и сравнение */
+    /** После открытия Room (база уже v10): показатели «после», сравнение, при расхождении — какие именно записи */
     fun afterOpen(ctx: Context, db: AppDb, dbName: String = "moneta.db") = afterOpen(ctx, db.openHelper.readableDatabase, dbName)
 
     fun afterOpen(ctx: Context, sdb: androidx.sqlite.db.SupportSQLiteDatabase, dbName: String) {
         val p = prefs(ctx)
-        val kDone = key(DONE, dbName); val kBefore = key(BEFORE, dbName); val kAfter = key(AFTER, dbName)
+        val kDone = key(DONE, dbName)
         if (p.getBoolean(kDone, false)) return
-        val before = p.getString(kBefore, null) ?: run { p.edit().putBoolean(kDone, true).apply(); return }
-        val after = ControlTotals.compute { sql -> sdb.query(sql) }
-        p.edit().putString(kAfter, ControlTotals.toJson(after)).putBoolean(kDone, true).apply()
-        if (before.isNotEmpty()) android.util.Log.i("ZENI", "Миграция v10: расхождений ${ControlTotals.diff(ControlTotals.fromJson(before), after).size}")
+        val before = p.getString(key(BEFORE, dbName), null) ?: run { p.edit().putBoolean(kDone, true).apply(); return }
+        val q: (String) -> Cursor = { sql -> sdb.query(sql) }
+        val after = ControlTotals.compute(query = q).apply { putAll(ControlTotals.tableHashes(q)) }
+        val e = p.edit().putString(key(AFTER, dbName), ControlTotals.toJson(after)).putBoolean(kDone, true)
+        val diff = ControlTotals.diff(ControlTotals.fromJson(before), after)
+        if (diff.isNotEmpty()) {
+            val snap = p.getString(key(SNAPSHOT, dbName), null)?.let { File(it) }?.takeIf { it.exists() }
+            val rows = if (snap == null) emptyList() else try {
+                val s = SQLiteDatabase.openDatabase(snap.path, null, SQLiteDatabase.OPEN_READONLY)
+                s.use { ControlTotals.rowDiff({ sql -> it.rawQuery(sql, null) }, q) }
+            } catch (_: Exception) { emptyList() }
+            e.putString(key(ROWS, dbName), org.json.JSONArray(rows).toString())
+        }
+        e.apply()
     }
 
-    data class Report(val before: Map<String, String>, val after: Map<String, String>, val diff: List<String>, val snapshot: String?)
+    data class Report(val before: Map<String, String>, val after: Map<String, String>, val diff: List<String>, val snapshot: String?,
+                      val snapshotCheck: String?, val rows: List<String>)
 
     fun report(ctx: Context, dbName: String = "moneta.db"): Report? {
         val p = prefs(ctx)
         val b = p.getString(key(BEFORE, dbName), null) ?: return null
         val a = p.getString(key(AFTER, dbName), null) ?: return null
         val bm = ControlTotals.fromJson(b); val am = ControlTotals.fromJson(a)
-        return Report(bm, am, ControlTotals.diff(bm, am), p.getString(key(SNAPSHOT, dbName), null)?.takeIf { File(it).exists() })
+        val rows = try { org.json.JSONArray(p.getString(key(ROWS, dbName), "[]")).let { j -> (0 until j.length()).map { j.getString(it) } } } catch (_: Exception) { emptyList() }
+        return Report(bm, am, ControlTotals.diff(bm, am), p.getString(key(SNAPSHOT, dbName), null)?.takeIf { File(it).exists() },
+            p.getString(key(SNAPSHOT_OK, dbName), null), rows)
     }
+
+    /**
+     * Показатели разошлись — синхронизация с таблицей и облачная копия остановлены, чтобы не перезаписать облако
+     * возможно повреждёнными данными. Снимает блокировку только владелец («Состояние ZENI»).
+     */
+    fun syncBlockReason(ctx: Context, dbName: String = "moneta.db"): String? {
+        val r = report(ctx, dbName) ?: return null
+        if (r.diff.isEmpty() || prefs(ctx).getBoolean(key(ALLOW, dbName), false)) return null
+        return "Синхронизация остановлена: после обновления базы расходятся контрольные показатели (${r.diff.size}). Откройте «Состояние ZENI»."
+    }
+
+    fun allowSync(ctx: Context, dbName: String = "moneta.db") = prefs(ctx).edit().putBoolean(key(ALLOW, dbName), true).commit()
 }

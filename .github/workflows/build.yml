@@ -23,6 +23,23 @@ jobs:
       - name: Tests + build APKs
         run: chmod +x gradlew && ./gradlew :moneta:testDebugUnitTest :moneta:assembleRelease
 
+      # Подпись этой сборки должна совпадать с последним выпуском — иначе APK не установится поверх
+      - name: Check signature matches latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          AS=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
+          NEW=$($AS verify --print-certs moneta/build/outputs/apk/release/moneta-release.apk | grep -m1 "SHA-256 digest" | awk '{print $NF}')
+          echo "Сертификат сборки: $NEW"
+          if gh release download --pattern 'moneta.apk' -D /tmp/prev 2>/dev/null; then
+            OLD=$($AS verify --print-certs /tmp/prev/moneta.apk | grep -m1 "SHA-256 digest" | awk '{print $NF}')
+            echo "Сертификат последнего выпуска ($(gh release view --json name -q .name)): $OLD"
+            [ "$NEW" = "$OLD" ] || { echo "Подпись не совпадает с выпуском"; exit 1; }
+            echo "Подпись совпадает — сборка ставится поверх выпущенной версии"
+          else
+            echo "Выпусков нет — сравнивать не с чем"
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: ZENI-apk

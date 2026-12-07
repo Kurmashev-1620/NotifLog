@@ -41,6 +41,8 @@ object GoogleSync {
 
     suspend fun run(ctx: Context, token0: String? = null): Result = mutex.withLock {
         val prefs = MonetaApp.instance.prefs
+        // 1.7: показатели миграции v10 разошлись — ни таблица, ни облачная копия не перезаписываются, пока владелец не проверит
+        com.kurmashev.moneta.data.MigrationGuard.syncBlockReason(ctx)?.let { return@withLock Result(false, it) }
         quietUntil = Long.MAX_VALUE
         prefs.dirty = false
         try {
@@ -282,12 +284,7 @@ object GoogleSync {
             val h = SheetRows.hash(r, OPS_W)
             val last = if (oid.isEmpty()) null else hashes[oid]
             val existing = local[oid]
-            when {
-                oid.isNotEmpty() && oid in goneOps -> continue            // удалена в приложении
-                oid.isNotEmpty() && last == h -> continue                 // не менялась
-                oid.isNotEmpty() && existing == null && last != null -> continue // удалена в приложении
-                oid.isNotEmpty() && existing != null && last == null -> continue // нет истории — верим приложению
-            }
+            if (SheetRows.skipOpRow(oid, goneOps, last, h, existing != null)) continue
             val date = SheetRows.num(r.getOrNull(1))?.let { SheetRows.serialToMs(it, tz) } ?: continue
             val amount = SheetRows.num(r.getOrNull(3))?.takeIf { it > 0 } ?: continue
             val type = SheetRows.typeFrom(SheetRows.str(r.getOrNull(2)))
@@ -559,7 +556,7 @@ object GoogleSync {
         val r = Http.json("GET", "$DRIVE/files?spaces=appDataFolder&fields=files(id,name)&pageSize=200&orderBy=name%20desc", token)
         val arr = r?.optJSONArray("files") ?: return emptyList()
         return (0 until arr.length()).map { arr.getJSONObject(it) }.map { BackupFile(it.getString("id"), it.getString("name")) }
-            .filter { it.name.startsWith("moneta-backup-") }
+            .filter { it.name.startsWith("moneta-backup-") || it.name.startsWith(V9_FINAL_PREFIX) }
     }
 
     /** Фото чека после восстановления на новом телефоне: берём с Google Диска по driveFileId */
@@ -598,6 +595,31 @@ object GoogleSync {
     }
 
     const val KNOWLEDGE_PREFIX = "zeni-knowledge-"
+    /** Последняя проверенная копия, сделанная версией с базой v9: хранится отдельно, не перезаписывается и не удаляется */
+    const val V9_FINAL_PREFIX = "zeni-v9-final-"
+
+    /**
+     * Перед первой копией из базы v10: последняя копия v9 на Диске (формат ≤ 7) сохраняется отдельным файлом
+     * zeni-v9-final-ДАТА.json — иначе её перезаписала бы копия того же дня. Копия проверяется (разбирается целиком).
+     * Если сохранить не удалось — копия этого раза не делается (облако не перезаписывается), повтор при следующей синхронизации.
+     */
+    private suspend fun preserveV9(token: String, files: List<BackupFile>): Boolean {
+        val p = MonetaApp.instance.getSharedPreferences("moneta", 0)
+        if (p.getBoolean("v9final.done", false)) return true
+        if (files.any { it.name.startsWith(V9_FINAL_PREFIX) }) { p.edit().putBoolean("v9final.done", true).apply(); return true }
+        val last = files.filter { it.name.startsWith("moneta-backup-") }.maxByOrNull { it.name }
+            ?: run { p.edit().putBoolean("v9final.done", true).apply(); return true }
+        val text = try { downloadBackup(token, last.id) } catch (_: Exception) { return false }
+        val o = try { JSONObject(text) } catch (_: Exception) { null }
+        val ver = o?.optInt("version", 1) ?: return false
+        if (ver >= 8) { p.edit().putBoolean("v9final.done", true).apply(); return true }   // уже копия из v10
+        try { Backup.fromJson(text) } catch (_: Exception) { return false }                // проверка: копия читается целиком
+        val name = V9_FINAL_PREFIX + last.name.removePrefix("moneta-backup-")
+        putAppData(token, files, name, text)
+        p.edit().putBoolean("v9final.done", true).putString("v9final.name", name)
+            .putString("v9final.sha", com.kurmashev.moneta.knowledge.KnowledgeBackup.sha256(text)).apply()
+        return true
+    }
     const val MANIFEST_PREFIX = "zeni-manifest-"
 
     /**
@@ -619,6 +641,7 @@ object GoogleSync {
         val knName = "$KNOWLEDGE_PREFIX$day.json"
         val manName = "$MANIFEST_PREFIX$day.json"
         val files = listAppData(token)
+        if (!preserveV9(token, files)) return
         putAppData(token, files, finName, json)
         putAppData(token, files, knName, knowledge)
         val kb = com.kurmashev.moneta.knowledge.KnowledgeBackup
@@ -641,6 +664,13 @@ object GoogleSync {
      * Без манифеста (копии до 1.7) — только финансы. Возвращает отчёт для экрана.
      */
     suspend fun restoreSet(token: String, finance: BackupFile): String {
+        if (finance.name.startsWith(V9_FINAL_PREFIX)) {
+            // копия v9: только финансы (знаний в v9 не было; файлы знаний того же дня — другого поколения)
+            val t = try { downloadBackup(token, finance.id) } catch (e: Exception) { return "Не восстановлено: ${e.message}" }
+            val n = Backup.restore(MonetaApp.dao, Backup.fromJson(t))
+            com.kurmashev.moneta.data.RestoreIssues.setNotes(listOf("копия версии с базой v9 — только финансы"))
+            return "Восстановлено записей: $n" + restoreIssuesLine()
+        }
         val day = finance.name.removePrefix("moneta-backup-").removeSuffix(".json")
         val all = listAppData(token)
         suspend fun text(name: String) = all.firstOrNull { it.name == name }?.let { try { downloadBackup(token, it.id) } catch (_: Exception) { null } }
@@ -650,20 +680,28 @@ object GoogleSync {
         val manText = text("$MANIFEST_PREFIX$day.json")
         val kb = com.kurmashev.moneta.knowledge.KnowledgeBackup
         val chk = kb.check(manText, finText, knText, Backup.VERSION, finance.name, knName)
-        if (!chk.financeOk) return "Не восстановлено: " + chk.problems.joinToString("; ")
+        if (!chk.financeOk) { com.kurmashev.moneta.data.RestoreIssues.setNotes(chk.problems); return "Не восстановлено: " + chk.problems.joinToString("; ") }
         val dao = MonetaApp.dao
         val n = Backup.restore(dao, Backup.fromJson(finText!!))
         val out = StringBuilder("Восстановлено записей: $n")
+        var knProblems: List<String>? = null
         if (chk.knowledgeOk && knText != null) {
             val live = dao.categoriesOnce().filter { !it.deleted }.map { it.id }.toHashSet()
             val db = MonetaApp.instance.db
             var rep: com.kurmashev.moneta.knowledge.KnowledgeBackup.Report? = null
             db.withTransaction { rep = kb.restore(db.kn(), knText) { it in live } }
+            knProblems = rep!!.problems
             out.append("\nБаза знаний: добавлено ${rep!!.added}, обновлено ${rep!!.updated}, без изменений ${rep!!.kept}")
             if (rep!!.problems.isNotEmpty()) out.append("\n").append(rep!!.problems.take(8).joinToString("\n"))
         }
         if (chk.problems.isNotEmpty()) out.append("\n").append(chk.problems.joinToString("\n"))
-        return out.toString()
+        com.kurmashev.moneta.data.RestoreIssues.setNotes(chk.problems + (knProblems ?: emptyList()))
+        return out.toString() + restoreIssuesLine()
+    }
+
+    private fun restoreIssuesLine(): String {
+        val n = com.kurmashev.moneta.data.RestoreIssues.all().size
+        return if (n == 0) "" else "\nНе восстановлено из-за недоступных связей: $n — список в «Состоянии ZENI»"
     }
 
     // ======================= Хеши строк (что мы записали в прошлый раз) =======================

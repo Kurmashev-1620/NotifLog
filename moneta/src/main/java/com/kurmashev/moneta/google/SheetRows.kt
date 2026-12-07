@@ -13,6 +13,19 @@ import java.util.TimeZone
  */
 object SheetRows {
 
+    /**
+     * Строку листа «Операции» не берём в приложение, если: операция удалена в приложении (удалённое не возвращается);
+     * строка не менялась; строка была, а операции больше нет (удалена); история хешей пуста — верим приложению.
+     */
+    fun skipOpRow(oid: String, gone: Set<String>, lastHash: String?, hash: String, existsLocally: Boolean): Boolean = when {
+        oid.isNotEmpty() && oid in gone -> true
+        oid.isNotEmpty() && lastHash == hash -> true
+        oid.isNotEmpty() && !existsLocally && lastHash != null -> true
+        oid.isNotEmpty() && existsLocally && lastHash == null -> true
+        else -> false
+    }
+
+
     const val OPS = "Операции"
     const val TRANSFERS = "Переводы"
     const val ACCOUNTS = "Счета"

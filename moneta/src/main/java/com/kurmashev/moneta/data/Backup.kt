@@ -166,22 +166,47 @@ object Backup {
     /** Слияние: из копии берём запись, если её нет на телефоне или в копии она новее. Ничего не удаляем. */
     suspend fun restore(dao: MonetaDao, c: Content): Int {
         var n = 0
-        val accs = dao.accountsOnce().associateBy { it.id }
+        val issues = ArrayList<RestoreIssues.Issue>()
+        // 1.7: сравнение — со всеми записями телефона, включая удалённые и закрытые: удалённое на телефоне
+        // (операция, перевод, категория) и закрытый счёт из копии не возвращаются — ни более старой, ни более новой версией
+        val goneOps = dao.deletedOperationIds().toHashSet()
+        val goneTr = dao.deletedTransferIds().toHashSet()
+        val goneCat = dao.deletedCategoryIds().toHashSet()
+        val allAcc = dao.allAccountsOnce().associateBy { it.id }
         val cats = dao.categoriesOnce().associateBy { it.id }
         val ops = dao.operationsOnce().associateBy { it.id }
         val trs = dao.transfersOnce().associateBy { it.id }
-        val a = c.accounts.filter { (accs[it.id]?.updatedAt ?: -1) < it.updatedAt }
-        val k = c.categories.filter { (cats[it.id]?.updatedAt ?: -1) < it.updatedAt }
-        val o = c.ops.filter { (ops[it.id]?.updatedAt ?: -1) < it.updatedAt }
-        val t = c.transfers.filter { (trs[it.id]?.updatedAt ?: -1) < it.updatedAt }
+        val a = c.accounts.filter { x -> val cur = allAcc[x.id]; cur == null || (!cur.deleted && cur.updatedAt < x.updatedAt) }
+        // связи после восстановления: счета и категории телефона (включая закрытые/удалённые — на них ссылается история) + копии
+        val accIds = allAcc.keys + c.accounts.map { it.id }
+        val catIds = cats.keys + goneCat + c.categories.map { it.id }
+        val k = c.categories.filter { x -> x.id !in goneCat && (cats[x.id]?.updatedAt ?: -1) < x.updatedAt }.filter { x ->
+            (x.parentId == null || x.parentId in catIds).also { ok -> if (!ok) issues += RestoreIssues.Issue("category", x.id, x.name, "нет родительской категории ${x.parentId}") }
+        }
+        val o = c.ops.filter { x -> x.id !in goneOps && (ops[x.id]?.updatedAt ?: -1) < x.updatedAt }.filter { x ->
+            val why = when { x.accountId !in accIds -> "нет счёта ${x.accountId}"; x.categoryId !in catIds -> "нет категории ${x.categoryId}"; else -> null }
+            if (why != null) issues += RestoreIssues.Issue("operation", x.id, "${x.amount} ${x.currency}, ${x.comment.take(40)}", why)
+            why == null
+        }
+        val t = c.transfers.filter { x -> x.id !in goneTr && (trs[x.id]?.updatedAt ?: -1) < x.updatedAt }.filter { x ->
+            val ok = x.fromAccountId in accIds && x.toAccountId in accIds
+            if (!ok) issues += RestoreIssues.Issue("transfer", x.id, "${x.fromAmount}", "нет счёта перевода")
+            ok
+        }
         dao.upsertAccounts(a); dao.upsertCategories(k); dao.upsertOperations(o); dao.upsertTransfers(t)
         n += a.size + k.size + o.size + t.size
         val trips = dao.tripsOnce().associateBy { it.id }
         c.trips.filter { (trips[it.id]?.updatedAt ?: -1) < it.updatedAt }.forEach { dao.upsertTrip(it); n++ }
         val buds = dao.budgetsOnce().associateBy { it.id }
-        c.budgets.filter { (buds[it.id]?.updatedAt ?: -1) < it.updatedAt }.forEach { dao.upsertBudget(it); n++ }
+        c.budgets.filter { (buds[it.id]?.updatedAt ?: -1) < it.updatedAt }.forEach {
+            if (it.categoryId != null && it.categoryId !in catIds) issues += RestoreIssues.Issue("budget", it.id, "${it.amount} ${it.currency}", "нет категории ${it.categoryId}")
+            else { dao.upsertBudget(it); n++ }
+        }
         val recs = dao.recurringOnce().associateBy { it.id }
-        c.recurring.filter { (recs[it.id]?.updatedAt ?: -1) < it.updatedAt }.forEach { dao.upsertRecurring(it); n++ }
+        c.recurring.filter { (recs[it.id]?.updatedAt ?: -1) < it.updatedAt }.forEach {
+            if (it.accountId !in accIds || it.categoryId !in catIds) issues += RestoreIssues.Issue("recurring", it.id, it.name, "нет счёта или категории")
+            else { dao.upsertRecurring(it); n++ }
+        }
         // чеки: фото на этом телефоне может не быть — путь к файлу оставляем свой, фото подтянется с Диска при открытии.
         // Незавершённое распознавание из копии не восстанавливаем как «в работе» — только как ошибку, чтобы не потерять.
         val have = dao.allReceiptIds().toHashSet()
@@ -198,6 +223,9 @@ object Backup {
             try { com.kurmashev.moneta.ui.AppIcons.apply(com.kurmashev.moneta.MonetaApp.instance, id) } catch (_: Exception) {}
         }
         n += restoreRules(dao, c)
+        // записи с недоступными связями не восстанавливаются (не появляются «висячие» ссылки) — список для диагностики;
+        // в файле копии они остаются, их можно восстановить, когда связь появится
+        RestoreIssues.set(issues)
         return n
     }
 

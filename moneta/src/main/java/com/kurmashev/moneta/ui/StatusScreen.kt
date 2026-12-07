@@ -106,12 +106,8 @@ fun StatusScreen(onBack: () -> Unit) {
 
                 Group("Данные")
                 Line(Lvl.OK, "Операций / счетов", "${ops.size} / ${accounts.size}")
-                com.kurmashev.moneta.data.MigrationGuard.report(ctx)?.let { r ->
-                    if (r.diff.isEmpty()) Line(Lvl.OK, "Обновление базы до v10", "контрольные показатели совпали: операций ${r.after["operations"]}, счетов ${r.after["accounts"]}, чеков ${r.after["receipts"]}" +
-                        (if (r.snapshot != null) " · копия базы v9 сохранена на телефоне" else ""))
-                    else Line(Lvl.BAD, "Обновление базы до v10", "расходятся показатели: ${r.diff.joinToString()} — не меняйте данные, сообщите разработчику" +
-                        (if (r.snapshot != null) "; копия базы v9 сохранена" else ""))
-                }
+                MigrationBlock()
+                RestoreIssuesBlock()
                 IntegrityBlock()
                 RuleIssuesBlock()
                 Line(Lvl.OK, "Версия", "ZENI ${Updater.currentName(ctx)} · сборка ${Updater.currentCode(ctx)}")
@@ -223,6 +219,59 @@ private fun RuleIssuesBlock() {
                 }
             }
         }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+/** 1.7: итог обновления базы до v10 — показатели, целостность снимка v9, расхождения по записям, блокировка синхронизации */
+@Composable
+private fun MigrationBlock() {
+    val ctx = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    val r = remember(tick) { com.kurmashev.moneta.data.MigrationGuard.report(ctx) } ?: return
+    val blocked = remember(tick) { com.kurmashev.moneta.data.MigrationGuard.syncBlockReason(ctx) }
+    var ask by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf(false) }
+    val snap = when {
+        r.snapshot == null -> ""
+        r.snapshotCheck == "ok" -> " · копия базы v9 сохранена на телефоне и проверена"
+        else -> " · копия базы v9 сохранена, проверка: ${r.snapshotCheck}"
+    }
+    if (r.diff.isEmpty()) Line(Lvl.OK, "Обновление базы до v10", "все записи и показатели совпали: операций ${r.after["operations"]}, счетов ${r.after["accounts"]}, чеков ${r.after["receipts"]}$snap")
+    else {
+        Line(Lvl.BAD, "Обновление базы до v10", "расходятся показатели: ${r.diff.size}$snap", "Подробнее") { details = true }
+        if (blocked != null) Line(Lvl.BAD, "Синхронизация и облачная копия", "остановлены, чтобы не перезаписать облако", "Разрешить") { ask = true }
+    }
+    if (details) ZeniSheet({ details = false }) {
+        Text("Расхождения после обновления", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        r.diff.forEach { k -> Text("$k: было ${r.before[k] ?: "—"}, стало ${r.after[k] ?: "—"}", color = C.Text, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
+        if (r.rows.isNotEmpty()) {
+            Text("Записи:", color = C.Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+            r.rows.forEach { Text(it, color = C.Text, fontSize = 12.sp) }
+        }
+        Text("Данные не исправлялись. Копия базы v9 на телефоне: ${r.snapshot ?: "нет"}.", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp))
+    }
+    if (ask) AlertDialog(onDismissRequest = { ask = false }, containerColor = C.Card,
+        title = { Text("Разрешить синхронизацию?", color = C.Text) },
+        text = { Text("Таблица и облачная копия будут обновлены текущими данными телефона. Последняя копия v9 на Диске и копия базы v9 на телефоне сохраняются отдельно и не перезаписываются. Разрешайте, только если проверили расхождения.", color = C.Text) },
+        confirmButton = { TextButton({ com.kurmashev.moneta.data.MigrationGuard.allowSync(ctx); ask = false; tick++ }) { Text("Разрешить", color = C.Expense) } },
+        dismissButton = { TextButton({ ask = false }) { Text("Отмена", color = C.Dim) } })
+}
+
+/** 1.7: что не восстановлено из копии из-за недоступных связей, и замечания проверки набора копий */
+@Composable
+private fun RestoreIssuesBlock() {
+    val issues = remember { com.kurmashev.moneta.data.RestoreIssues.all() }
+    val notes = remember { com.kurmashev.moneta.data.RestoreIssues.notes() }
+    if (issues.isEmpty() && notes.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Line(if (issues.isEmpty()) Lvl.OK else Lvl.WARN, "Последнее восстановление из копии",
+        if (issues.isEmpty()) "замечаний: ${notes.size}" else "не восстановлено из-за связей: ${issues.size}", "Список") { open = true }
+    if (open) ZeniSheet({ open = false }) {
+        Text("Последнее восстановление", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        notes.forEach { Text("• $it", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
+        if (issues.isNotEmpty()) Text("Не восстановлено (недоступные связи). В файле копии записи остаются:", color = C.Text, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+        issues.forEach { i -> Text("${com.kurmashev.moneta.data.RestoreIssues.label(i.kind)} ${i.title} — ${i.reason}", color = C.Text, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
         Spacer(Modifier.height(12.dp))
     }
 }

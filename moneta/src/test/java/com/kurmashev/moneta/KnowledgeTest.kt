@@ -74,6 +74,8 @@ class KnowledgeTest {
         w.execSQL("INSERT INTO receipts (id,date,store,total,currency,accountId,imagePath,itemsJson,driveFileId,updatedAt,deleted,status,attempts,error,resultJson,model,createdAt,checksum) " +
             "VALUES ('r1',100,'KC BAZAR',650.25,'KZT','a1','/x.jpg','[{\"name\":\"Маска\",\"qty\":1,\"price\":650.25,\"sum\":650.25,\"category\":\"Продукты\",\"opId\":\"o1\"}]',NULL,1,0,'CONFIRMED',1,'','{\"store\":\"KC BAZAR\"}','m',100,'abc')")
         w.execSQL("INSERT INTO merchant_rules (merchant,type,categoryId) VALUES ('kc bazar','EXPENSE','c2')")
+        w.execSQL("INSERT INTO rates (date,currency,perUsd) VALUES ('2026-12-05','BDT',122.35)")
+        w.execSQL("INSERT INTO rates (date,currency,perUsd) VALUES ('2026-12-05','KZT',503.1)")
         w.execSQL("INSERT INTO source_rules (sourceKey,name,accountId,trust) VALUES ('kz.kaspi','Kaspi','a1',1)")
     }
 
@@ -397,5 +399,123 @@ class KnowledgeTest {
         val old = ReceiptAi.itemsFromJson("""[{"name":"Маска","qty":1,"price":250,"sum":250,"category":"Косметика","opId":"o1"}]""").single()
         assertNull(old.raw); assertNull(old.productId); assertEquals("o1", old.opId)
         assertFalse(ReceiptAi.itemsToJson(listOf(items[1])).contains("raw"))
+    }
+
+    // ---------------- проверки перед выпуском (замечания к 1.7) ----------------
+
+    private fun v9File(name: String) {
+        val schema = v9Schema()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(SupportSQLiteOpenHelper.Configuration.builder(ctx).name(name)
+            .callback(object : SupportSQLiteOpenHelper.Callback(9) {
+                override fun onCreate(db: SupportSQLiteDatabase) { schema.forEach { db.execSQL(it) } }
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+            }).build())
+        fillV9(helper.writableDatabase); helper.close()
+    }
+
+    @Test fun snapshot_walCommittedIncluded_uncommittedExcluded_integrityOk() {
+        v9File("walsrc.db")
+        val src = ctx.getDatabasePath("walsrc.db")
+        val live = android.database.sqlite.SQLiteDatabase.openDatabase(src.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)
+        live.enableWriteAheadLogging()
+        live.rawQuery("PRAGMA wal_autocheckpoint=0", null).use { it.moveToFirst() }
+        // подтверждённая запись — пока только в журнале WAL
+        live.execSQL("INSERT INTO operations (id,type,amount,currency,amountBase,rate,accountId,categoryId,date,comment,tags,source,receiptId,updatedAt,deleted,rateManual,importKey,tripId) " +
+            "VALUES ('o-wal','EXPENSE',1.5,'KZT',1.5,1.0,'a1','c1',200,'','','manual',NULL,1,0,0,NULL,NULL)")
+        // незавершённая транзакция
+        live.beginTransaction()
+        live.execSQL("INSERT INTO operations (id,type,amount,currency,amountBase,rate,accountId,categoryId,date,comment,tags,source,receiptId,updatedAt,deleted,rateManual,importKey,tripId) " +
+            "VALUES ('o-uncommitted','EXPENSE',9.0,'KZT',9.0,1.0,'a1','c1',300,'','','manual',NULL,1,0,0,NULL,NULL)")
+        val dst = java.io.File(ctx.filesDir, "premigration/walsrc-v9.db")
+        val check = MigrationGuard.snapshot(src, dst)
+        live.endTransaction(); live.close()
+        assertEquals("ok", check)
+        assertFalse("копия — один самостоятельный файл", java.io.File(dst.path + "-wal").exists())
+        val copy = android.database.sqlite.SQLiteDatabase.openDatabase(dst.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY)
+        val ids = ArrayList<String>(); copy.rawQuery("SELECT id FROM operations ORDER BY id", null).use { c -> while (c.moveToNext()) ids += c.getString(0) }
+        assertEquals(9, copy.version)
+        copy.close()
+        assertTrue("подтверждённое из WAL — в копии", "o-wal" in ids)
+        assertFalse("незавершённое — нет", "o-uncommitted" in ids)
+        // копия пригодна для восстановления: открывается Room и проходит миграцию с теми же данными
+        val m = Room.databaseBuilder(ctx, AppDb::class.java, dst.path)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .allowMainThreadQueries().build()
+        runBlocking { assertTrue(m.dao().operationsOnce().any { it.id == "o-wal" }) }
+        m.close()
+    }
+
+    @Test fun migration_rowLevelDiff_blocksSync_untilOwnerAllows() = runBlocking {
+        val name = "rowdiff.db"
+        v9File(name)
+        val p = ctx.getSharedPreferences("moneta", 0)
+        listOf(MigrationGuard.DONE, MigrationGuard.BEFORE, MigrationGuard.AFTER, MigrationGuard.ROWS, MigrationGuard.ALLOW)
+            .forEach { p.edit().remove(MigrationGuard.key(it, name)).commit() }
+        MigrationGuard.beforeOpen(ctx, name)
+        assertEquals("ok", MigrationGuard.report(ctx, name)?.snapshotCheck ?: p.getString(MigrationGuard.key(MigrationGuard.SNAPSHOT_OK, name), null))
+        val m = Room.databaseBuilder(ctx, AppDb::class.java, name)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .allowMainThreadQueries().build()
+        // имитация порчи при обновлении: изменились сумма одной операции и курс
+        m.openHelper.writableDatabase.execSQL("UPDATE operations SET amount = 650.26 WHERE id = 'o1'")
+        m.openHelper.writableDatabase.execSQL("UPDATE rates SET perUsd = 122.36 WHERE currency = 'BDT'")
+        MigrationGuard.afterOpen(ctx, m, name)
+        val r = MigrationGuard.report(ctx, name)!!
+        assertTrue(r.diff.contains("table.operations")); assertTrue(r.diff.contains("table.rates"))
+        assertTrue(r.rows.contains("operations: o1 — изменена"))
+        assertTrue(r.rows.contains("rates: 2026-12-05|BDT — изменена"))
+        assertNotNull("синхронизация остановлена", MigrationGuard.syncBlockReason(ctx, name))
+        MigrationGuard.allowSync(ctx, name)
+        assertNull(MigrationGuard.syncBlockReason(ctx, name))
+        m.close()
+    }
+
+    @Test fun migration_fullTableHashes_coverEveryFinancialTable() {
+        val q: (String) -> android.database.Cursor = { db.openHelper.readableDatabase.query(it) }
+        val h = ControlTotals.tableHashes(q)
+        assertEquals(ControlTotals.TABLES.keys.map { "table.$it" }, h.keys.toList())
+    }
+
+    @Test fun restore_neverResurrectsDeleted_skipsBrokenLinks_reportsThem() = runBlocking {
+        val d = db.dao()
+        val acc = AccountEntity(id = "a1", name = "Kaspi", currency = "KZT", updatedAt = 10)
+        val closed = AccountEntity(id = "a2", name = "Старый", currency = "KZT", deleted = true, updatedAt = 50)
+        val cat = CategoryEntity(id = "c1", name = "Продукты", type = OpType.EXPENSE, icon = "cart", color = 0, updatedAt = 10)
+        val goneCat = CategoryEntity(id = "c9", name = "Удалённая", type = OpType.EXPENSE, icon = "x", color = 0, updatedAt = 50, deleted = true)
+        d.upsertAccount(acc); d.upsertAccount(closed); d.upsertCategory(cat); d.upsertCategory(goneCat)
+        val op = OperationEntity(id = "o1", type = OpType.EXPENSE, amount = 100.0, currency = "KZT", amountBase = 100.0, accountId = "a1", categoryId = "c1", date = 1, updatedAt = 10)
+        d.upsertOperation(op.copy(deleted = true, updatedAt = 60))                 // удалена на телефоне
+        val tr = TransferEntity(id = "t1", fromAccountId = "a1", toAccountId = "a2", fromAmount = 5.0, toAmount = 5.0, date = 1, updatedAt = 10)
+        d.upsertTransfer(tr.copy(deleted = true, updatedAt = 60))
+        // копия: старая версия удалённой операции, ещё и «более новая» правка, открытый счёт, живая удалённая категория,
+        // операция без счёта и операция без категории
+        val backup = Backup.toJson("KZT", listOf(acc, closed.copy(deleted = false, updatedAt = 99)),
+            listOf(cat, goneCat.copy(deleted = false, updatedAt = 99)),
+            listOf(op.copy(updatedAt = 99),
+                op.copy(id = "o-noacc", accountId = "a-missing", updatedAt = 5),
+                op.copy(id = "o-nocat", categoryId = "c-missing", updatedAt = 5),
+                op.copy(id = "o-ok", updatedAt = 5)),
+            listOf(tr.copy(updatedAt = 99)))
+        Backup.restore(d, Backup.fromJson(backup))
+        assertTrue("удалённая операция не вернулась", d.deletedOperationIds().contains("o1"))
+        assertTrue(d.operationsOnce().none { it.id == "o1" })
+        assertTrue("удалённый перевод не вернулся", d.transfersOnce().none { it.id == "t1" })
+        assertTrue("закрытый счёт не открылся", d.allAccountsOnce().first { it.id == "a2" }.deleted)
+        assertTrue("удалённая категория не вернулась", d.categoriesOnce().none { it.id == "c9" })
+        val live = d.operationsOnce().map { it.id }
+        assertTrue("o-ok" in live); assertFalse("o-noacc" in live); assertFalse("o-nocat" in live)
+        val issues = RestoreIssues.all()
+        assertEquals(setOf("o-noacc", "o-nocat"), issues.map { it.id }.toSet())
+        assertTrue(issues.all { it.reason.startsWith("нет ") })
+    }
+
+    @Test fun sheetsPull_deletedOperationIsNotReturned() {
+        val gone = setOf("o1")
+        assertTrue(com.kurmashev.moneta.google.SheetRows.skipOpRow("o1", gone, null, "h", false))          // удалена — строка в таблице не возвращает
+        assertTrue(com.kurmashev.moneta.google.SheetRows.skipOpRow("o1", gone, "old", "new", false))      // даже если строку правили в таблице
+        assertTrue(com.kurmashev.moneta.google.SheetRows.skipOpRow("o2", emptySet(), "h", "h", true))     // не менялась
+        assertTrue(com.kurmashev.moneta.google.SheetRows.skipOpRow("o3", emptySet(), "h", "h2", false))   // была и пропала в приложении
+        assertFalse(com.kurmashev.moneta.google.SheetRows.skipOpRow("o4", emptySet(), "h", "h2", true))   // правка в таблице — берём
+        assertFalse(com.kurmashev.moneta.google.SheetRows.skipOpRow("", emptySet(), null, "h", false))    // новая строка без ID — берём
     }
 }
