@@ -197,6 +197,20 @@ object ReceiptSaver {
     /** ID новой записи: в чеке, привязанном к уведомлению, — «<id списания>-…», чтобы при удалении чека собраться в списание */
     private fun childId(ops: List<OperationEntity>): String = bankOp(ops)?.let { "${it.id}-${newId().take(8)}" } ?: newId()
 
+    /**
+     * План добавления позиции (для показа ДО подтверждения).
+     * Обычный чек: новая запись — сумма записей чека растёт на sum.
+     * Чек, привязанный к уведомлению банка: фактически списанная сумма известна и не меняется — сумма новой позиции
+     * берётся из основной операции списания (как обратное к удалению доли). Если в ней не хватает — добавить нельзя (blocked):
+     * тогда нужно сменить категорию у записи или разделить её.
+     */
+    data class AddPlan(val bank: OperationEntity?, val bankNewAmount: Double, val blocked: Boolean)
+    fun addPlan(ops: List<OperationEntity>, sum: Double): AddPlan {
+        val bank = bankOp(ops) ?: return AddPlan(null, 0.0, false)
+        val rest = r2(bank.amount - sum)
+        return AddPlan(bank, rest, rest < 0.01)
+    }
+
     /** Добавить пропущенную позицию: новая запись в учёте (сумма — в валюте записей чека) и позиция со связью на неё */
     suspend fun addItem(receiptId: String, item: ReceiptItem, categoryId: String): OperationEntity? {
         val dao = MonetaApp.dao
@@ -204,7 +218,9 @@ object ReceiptSaver {
         MonetaApp.instance.db.withTransaction {
             val r = dao.receipt(receiptId) ?: return@withTransaction
             val ops = dao.opsOfReceipt(receiptId)
-            val ref = ops.firstOrNull()
+            val plan = addPlan(ops, item.sum)
+            if (plan.blocked) return@withTransaction
+            val ref = plan.bank ?: ops.firstOrNull()
             val accountId = ref?.accountId ?: r.accountId
             val acc = dao.allAccountsOnce().firstOrNull { it.id == accountId } ?: return@withTransaction
             val cur = ref?.currency ?: acc.currency
@@ -215,6 +231,8 @@ object ReceiptSaver {
                 date = ref?.date ?: r.date, comment = item.name + if (item.qty > 1) " ×${fmtQty(item.qty)}" else "",
                 source = ref?.source ?: Source.RECEIPT, receiptId = r.id, tripId = ref?.tripId, updatedAt = now)
             dao.upsertOperation(op)
+            // списание банка уменьшается ровно на сумму новой доли — итог по счёту прежний
+            plan.bank?.let { b -> dao.upsertOperation(b.copy(amount = plan.bankNewAmount, amountBase = r2(plan.bankNewAmount * b.rate), updatedAt = now)) }
             val items = ReceiptAi.itemsFromJson(r.itemsJson) + item.copy(opId = op.id)
             dao.upsertReceipt(r.copy(itemsJson = ReceiptAi.itemsToJson(items), updatedAt = now))
             made = op

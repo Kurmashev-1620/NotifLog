@@ -17,6 +17,8 @@ class MonetaApp : Application() {
         instance = this
         com.kurmashev.moneta.ui.Appearance.load()
         com.kurmashev.moneta.data.Store.warmUp()
+        // 1.6.7: ключ Gemini из старого открытого хранения — в зашифрованное (открытое стирается только после проверки)
+        try { prefs.migrateSecrets() } catch (_: Exception) {}
         // ZENI-001: чеки, которые не успели распознаться до закрытия/выгрузки приложения, — снова в очередь
         com.kurmashev.moneta.receipt.ReceiptQueue.scope.launch {
             try { com.kurmashev.moneta.receipt.ReceiptQueue.reconcile(this@MonetaApp) } catch (_: Exception) {}
@@ -94,10 +96,12 @@ class Prefs(ctx: Context) {
         set(v) = p.edit().putBoolean("needSignIn", v).apply()
 
     // ---- Сканер чеков ----
-    /** Личный ключ Gemini API — хранится только на этом телефоне */
+    /** Личный ключ Gemini API — только на этом телефоне, зашифрован ключом Android Keystore (1.6.7, [SecretStore]) */
     var geminiKey: String
-        get() = p.getString("geminiKey", "") ?: ""
-        set(v) = p.edit().putString("geminiKey", v.trim()).apply()
+        get() = com.kurmashev.moneta.data.SecretStore.read(p)
+        set(v) { com.kurmashev.moneta.data.SecretStore.write(p, v) }
+    fun migrateSecrets() = com.kurmashev.moneta.data.SecretStore.migrate(p)
+    fun secretState() = com.kurmashev.moneta.data.SecretStore.state(p)
     var geminiModel: String
         get() = p.getString("geminiModel", "") ?: ""
         set(v) = p.edit().putString("geminiModel", v.trim()).apply()

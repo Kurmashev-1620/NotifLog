@@ -393,4 +393,139 @@ class AcceptanceTest {
         assertEquals(1, r.first { it.code == "TR_NO_ACC" }.count)
         assertEquals(2, dao.transfersOnce().size) // ничего не исправлено автоматически
     }
+
+    // ---------------- ZENI 1.6.7 ----------------
+
+    @Test fun r167_addItem_toBankLinkedReceipt_doesNotIncreaseCharge() = runBlocking {
+        val acc = setupCats()
+        val push = OperationEntity(type = OpType.EXPENSE, amount = 1250.0, currency = "KZT", amountBase = 1250.0, accountId = acc.id,
+            categoryId = dao.categoriesOnce().first { it.name == "Другое" }.id, date = System.currentTimeMillis(), comment = "KC BAZAR", source = Source.PUSH)
+        dao.upsertOperation(push)
+        val rid = newReceipt()
+        dao.upsertReceipt(dao.receipt(rid)!!.copy(resultJson = "{\"store\":\"KC BAZAR\"}"))
+        ReceiptSaver.confirm(ReceiptSaver.Draft(rid, "KC BAZAR", push.date, "KZT", 1250.0, items(), ReceiptPlan.Mode.CATEGORIES, false, acc, push.id))
+        val bank0 = dao.operationById(push.id)!!.amount
+        val cat = dao.categoriesOnce().first { it.name == "Продукты" }
+        // план показывается до подтверждения: списание банка уменьшится на сумму позиции
+        val plan = ReceiptSaver.addPlan(dao.opsOfReceipt(rid), 90.0)
+        assertEquals(push.id, plan.bank!!.id); assertFalse(plan.blocked); assertEquals(bank0 - 90.0, plan.bankNewAmount, 0.001)
+        val added = ReceiptSaver.addItem(rid, ReceiptItem("Хлеб", 1.0, 90.0, 90.0, "Продукты"), cat.id)!!
+        assertTrue(added.id.startsWith(push.id + "-"))                          // доля списания — при удалении чека соберётся обратно
+        assertEquals("фактически списано столько же", 1250.0, dao.operationsOnce().filter { !it.deleted }.sumOf { it.amount }, 0.001)
+        assertEquals(bank0 - 90.0, dao.operationById(push.id)!!.amount, 0.001)
+        assertEquals(added.id, ReceiptAi.itemsFromJson(dao.receipt(rid)!!.itemsJson).last().opId)
+        // больше, чем осталось в списании, — нельзя, ничего не меняется
+        assertTrue(ReceiptSaver.addPlan(dao.opsOfReceipt(rid), 5000.0).blocked)
+        assertNull(ReceiptSaver.addItem(rid, ReceiptItem("Телевизор", 1.0, 5000.0, 5000.0, "Продукты"), cat.id))
+        assertEquals(1250.0, dao.operationsOnce().filter { !it.deleted }.sumOf { it.amount }, 0.001)
+        // удаление чека: остаётся одно списание на всю сумму
+        ReceiptSaver.delete(rid)
+        val left = dao.operationsOnce().filter { !it.deleted }
+        assertEquals(1, left.size); assertEquals(1250.0, left[0].amount, 0.001)
+        // ответ распознавания не менялся
+        assertEquals("{\"store\":\"KC BAZAR\"}", dao.receipt(rid)!!.resultJson)
+    }
+
+    @Test fun r167_similarPhoto_holdIsNotSentToGeminiOnRestart() = runBlocking {
+        val r = ReceiptEntity(date = System.currentTimeMillis(), store = "", total = 0.0, currency = "", accountId = "", imagePath = "",
+            itemsJson = "[]", status = ReceiptStatus.HOLD, createdAt = System.currentTimeMillis())
+        dao.upsertReceipt(r)
+        com.kurmashev.moneta.receipt.ReceiptQueue.reconcile(ctx)                // как при следующем запуске
+        assertEquals(ReceiptStatus.HOLD, dao.receipt(r.id)!!.status)
+        val wm = androidx.work.WorkManager.getInstance(ctx)
+        assertTrue(wm.getWorkInfosForUniqueWork("receipt-${r.id}").get().isEmpty())
+        assertTrue(ReceiptStatus.HOLD in ReceiptStatus.ATTENTION && ReceiptStatus.HOLD !in ReceiptStatus.ACTIVE)
+        // похожий снимок не участвует в поиске повторов
+        assertTrue(ReceiptDup.pairs(dao.receiptsOnce()) { _, _ -> false }.none { it.a.id == r.id || it.b.id == r.id })
+        // владелец выбрал «Распознать» — только теперь в очередь
+        com.kurmashev.moneta.receipt.ReceiptQueue.release(ctx, r.id)
+        assertEquals(ReceiptStatus.QUEUED, dao.receipt(r.id)!!.status)
+        assertEquals(1, wm.getWorkInfosForUniqueWork("receipt-${r.id}").get().size)
+        // «Не нужен» — чек убран
+        val r2 = r.copy(id = newId()); dao.upsertReceipt(r2)
+        com.kurmashev.moneta.receipt.ReceiptQueue.discard(ctx, r2.id)
+        assertTrue(dao.receipt(r2.id)!!.deleted)
+    }
+
+    @Test fun r167_backupV6_keepsMerchantAndSourceRules_oldFormatsRead() = runBlocking {
+        val acc = setupCats()
+        val food = dao.categoriesOnce().first { it.name == "Продукты" }
+        val other = dao.categoriesOnce().first { it.name == "Другое" }
+        val m = listOf(MerchantRuleEntity("kc bazar", OpType.EXPENSE, food.id), MerchantRuleEntity("magnum", OpType.EXPENSE, other.id),
+            MerchantRuleEntity("ghost", OpType.EXPENSE, "no-such-category"))
+        val sr = listOf(SourceRuleEntity("kz.kaspi.mobile", "Kaspi.kz", acc.id, 1), SourceRuleEntity("sms:SPAM", "SPAM", null, -1),
+            SourceRuleEntity("com.old.bank", "Old", "no-such-account", 1))
+        val json = Backup.toJson("KZT", dao.allAccountsOnce(), dao.categoriesOnce(), emptyList(), emptyList(), merchantRules = m, sourceRules = sr)
+        assertEquals(6, org.json.JSONObject(json).getInt("version"))
+        val c = Backup.fromJson(json)
+        assertEquals(m, c.merchantRules); assertEquals(sr, c.sourceRules)
+        // на телефоне уже есть своё решение по magnum — оно важнее копии
+        dao.upsertMerchantRule(MerchantRuleEntity("magnum", OpType.EXPENSE, food.id))
+        Backup.restore(dao, c)
+        val rules = dao.merchantRulesOnce().associateBy { it.merchant }
+        assertEquals(food.id, rules.getValue("kc bazar").categoryId)
+        assertEquals("решение на телефоне не перезаписано", food.id, rules.getValue("magnum").categoryId)
+        assertNull("категория не придумывается", rules["ghost"])
+        val src = dao.sourceRulesOnce().associateBy { it.sourceKey }
+        assertEquals(acc.id, src.getValue("kz.kaspi.mobile").accountId)
+        assertEquals(-1, src.getValue("sms:SPAM").trust)
+        assertNull("несуществующий счёт не подставляется", src.getValue("com.old.bank").accountId)
+        // копии v1–v5 читаются, правил в них нет
+        val v5 = Backup.fromJson("""{"app":"ZENI","version":5,"base":"KZT","accounts":[],"categories":[],"operations":[],"transfers":[],"dupDecisions":{}}""")
+        assertTrue(v5.merchantRules.isEmpty() && v5.sourceRules.isEmpty())
+        assertTrue(Backup.fromJson("""{"version":1,"accounts":[],"categories":[],"operations":[],"transfers":[]}""").merchantRules.isEmpty())
+    }
+
+    @Test fun r167_dupDecisions_restoreTogetherWithReceipts() = runBlocking {
+        setupCats()
+        val day = System.currentTimeMillis()
+        val scarf = listOf(ReceiptItem("Soft Long Scarf", 1.0, 4500.0, 4500.0, "Экипировка"))
+        fun rec(store: String) = ReceiptEntity(date = day, store = store, total = 4500.0, currency = "BDT", accountId = "", imagePath = "",
+            itemsJson = ReceiptAi.itemsToJson(scarf), status = ReceiptStatus.CONFIRMED)
+        val a = rec("Sopura Silk Mills Ltd."); val b = rec("Sopura Silk Mills")
+        DupDecisions.markDifferent(a, b)
+        val json = Backup.toJson("KZT", emptyList(), emptyList(), emptyList(), emptyList(), receipts = listOf(a, b), dupDecisions = DupDecisions.all())
+        // «переустановка»: чеков и решений на телефоне нет
+        MonetaApp.instance.getSharedPreferences("appearance", 0).edit().remove("dupDecisions").commit()
+        assertTrue(dao.receiptsOnce().isEmpty())
+        Backup.restore(dao, Backup.fromJson(json))
+        assertEquals(2, dao.receiptsOnce().size)
+        assertEquals("решение восстановлено вместе с чеками", 0, ReceiptDup.pairs(dao.receiptsOnce()) { x, y -> DupDecisions.isDifferent(x, y) }.size)
+    }
+
+    @Test fun r167_geminiKey_encrypted_migratedSafely_notInBackup() = runBlocking {
+        val soft = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val keep = SecretStore.keyProvider
+        try {
+            SecretStore.keyProvider = { soft }      // в Robolectric нет Android Keystore — тот же AES-GCM с программным ключом
+            val p = MonetaApp.instance.getSharedPreferences("moneta", 0)
+            val secret = "AIzaTEST-not-a-real-key-123"
+            // ключ из старой версии — открытым текстом
+            p.edit().clear().putString(SecretStore.PLAIN, secret).commit()
+            assertEquals(SecretStore.State.ENCRYPTED, SecretStore.migrate(p))
+            assertNull("открытое значение стёрто после проверки", p.getString(SecretStore.PLAIN, null))
+            assertFalse(p.getString(SecretStore.ENC, "")!!.contains(secret))
+            assertEquals(secret, MonetaApp.instance.prefs.geminiKey)
+            // два шифрования одного значения различаются (случайный IV)
+            assertFalse(SecretStore.encrypt(secret) == SecretStore.encrypt(secret))
+            // подделанный шифротекст не расшифровывается (GCM)
+            val enc = p.getString(SecretStore.ENC, "")!!
+            assertNull(SecretStore.decrypt(enc.dropLast(4) + "AAAA"))
+            // хранилище ключей неисправно: открытое значение НЕ удаляется, ключ не теряется
+            p.edit().clear().putString(SecretStore.PLAIN, secret).commit()
+            SecretStore.keyProvider = { throw java.security.KeyStoreException("broken") }
+            assertEquals(SecretStore.State.PLAIN_FALLBACK, SecretStore.migrate(p))
+            assertEquals(secret, p.getString(SecretStore.PLAIN, null))
+            SecretStore.keyProvider = { soft }
+            // ключ не попадает в резервную копию
+            MonetaApp.instance.prefs.geminiKey = secret
+            val acc = setupCats()
+            val json = Backup.toJson("KZT", dao.allAccountsOnce(), dao.categoriesOnce(), dao.operationsOnce(), dao.transfersOnce(),
+                receipts = dao.receiptsOnce(), dupDecisions = DupDecisions.all(), merchantRules = dao.merchantRulesOnce(), sourceRules = dao.sourceRulesOnce())
+            assertFalse(json.contains(secret)); assertTrue(acc.id.isNotEmpty())
+            // удаление ключа
+            MonetaApp.instance.prefs.geminiKey = ""
+            assertEquals(SecretStore.State.NONE, SecretStore.state(p))
+        } finally { SecretStore.keyProvider = keep }
+    }
 }

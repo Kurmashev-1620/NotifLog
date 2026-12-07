@@ -59,6 +59,7 @@ fun receiptStatusText(s: String): Pair<String, Color> = when (s) {
     ReceiptStatus.READY -> "на проверку" to C.Gold
     ReceiptStatus.FAILED -> "ошибка" to C.Expense
     ReceiptStatus.REJECTED -> "отклонён" to C.Dim
+    ReceiptStatus.HOLD -> "ждёт решения" to C.Gold
     else -> "сохранён" to C.Income
 }
 
@@ -124,7 +125,7 @@ fun ScanScreen(onOpen: (String) -> Unit, onDups: () -> Unit = {}) {
     }
 
     val working = receipts.filter { it.status in ReceiptStatus.ACTIVE }
-    val review = receipts.filter { it.status == ReceiptStatus.READY }
+    val review = receipts.filter { it.status == ReceiptStatus.READY || it.status == ReceiptStatus.HOLD }
     val errors = receipts.filter { it.status == ReceiptStatus.FAILED }
     val archive = receipts.filter { it.status == ReceiptStatus.CONFIRMED || it.status == ReceiptStatus.REJECTED }
     val shown = when (filter) {
@@ -221,10 +222,11 @@ fun ScanScreen(onOpen: (String) -> Unit, onDups: () -> Unit = {}) {
                     "Если это другая покупка — распознайте как обычно.", color = C.Text)
             },
             confirmButton = { TextButton({
-                similar = null; ReceiptQueue.schedule(ctx.applicationContext, s.receipt.id)
+                similar = null; ReceiptQueue.scope.launch { ReceiptQueue.release(ctx.applicationContext, s.receipt.id) }
                 Toast.makeText(ctx, "Распознаётся в фоне", Toast.LENGTH_SHORT).show()
             }) { Text("Распознать", color = C.Gold) } },
             dismissButton = { Row {
+                // чек остаётся «ждёт решения» — в Gemini не уходит, пока владелец не выберет на его странице
                 TextButton({ similar = null; onOpen(s.existing.id) }) { Text("Открыть тот", color = C.Dim) }
                 TextButton({ similar = null; ReceiptQueue.scope.launch { ReceiptQueue.discard(ctx.applicationContext, s.receipt.id) } }) {
                     Text("Не нужен", color = C.Expense) }
@@ -365,6 +367,24 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onOpenReceipt: (Str
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button({ ReceiptQueue.scope.launch { ReceiptQueue.retry(ctx.applicationContext, rec.id) } }, Modifier.weight(1f)) { Text("Повторить") }
                     OutlinedButton({ manual = true }, Modifier.weight(1f)) { Text("Вручную", color = C.Text) }
+                }
+                Photo(rec)
+            }
+            rec.status == ReceiptStatus.HOLD && !manual -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                var other by remember(rec.id) { mutableStateOf<ReceiptEntity?>(null) }
+                LaunchedEffect(rec.id) { other = ReceiptQueue.similarTo(rec) }
+                Text("Ждёт решения", color = C.Gold, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(other?.let { "Снимок почти совпадает с чеком «${it.store.ifBlank { "чек" }}» от ${dayTitle(it.date)}" +
+                    (if (it.total > 0) " на ${money(it.total, it.currency)}" else "") + "." } ?: rec.error, color = C.Text, fontSize = 15.sp)
+                Text("Пока вы не решите, снимок не отправляется в Gemini — ни сейчас, ни при следующем запуске.", color = C.Dim, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ ReceiptQueue.scope.launch { ReceiptQueue.release(ctx.applicationContext, rec.id) } }, Modifier.weight(1f)) { Text("Распознать") }
+                    OutlinedButton({ manual = true }, Modifier.weight(1f)) { Text("Вручную", color = C.Text) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    other?.let { o -> OutlinedButton({ onOpenReceipt(o.id) }, Modifier.weight(1f)) { Text("Открыть похожий", color = C.Text) } }
+                    OutlinedButton({ ReceiptQueue.scope.launch { ReceiptQueue.discard(ctx.applicationContext, rec.id) }; onBack() }, Modifier.weight(1f)) {
+                        Text("Не нужен", color = C.Expense) }
                 }
                 Photo(rec)
             }
@@ -613,9 +633,19 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
                     expense.forEach { c -> DropdownMenuItem(text = { Text(fullName(c, cats)) }, onClick = { catId = c.id; catMenu = false }) }
                 }
             }
-            if (v != null && comparable) Text("Записи чека станут ${money(opsSum + v, opsCur)} при итоге ${money(r.total, r.currency)}",
-                color = C.Dim, fontSize = 12.sp, style = Tnum, modifier = Modifier.padding(top = 6.dp))
-            ZeniButton("Добавить", Modifier.fillMaxWidth().padding(top = 12.dp), enabled = name.isNotBlank() && v != null && v > 0 && catId != null) {
+            val plan = v?.let { ReceiptSaver.addPlan(mine, it) }
+            when {
+                v == null || plan == null -> {}
+                plan.bank != null && plan.blocked -> Text("Покупка подтверждена банком на ${money(mine.sumOf { it.amount }, opsCur)}. " +
+                    "В записи «${plan.bank.comment.ifBlank { "списание" }}» осталось ${money(plan.bank.amount, opsCur)} — меньше суммы позиции. " +
+                    "Смените категорию у записи или разделите её.", color = C.Expense, fontSize = 12.sp, style = Tnum, modifier = Modifier.padding(top = 6.dp))
+                plan.bank != null -> Text("Покупка подтверждена банком: сумма списания не меняется. ${money(v, opsCur)} " +
+                    "переносятся из записи «${plan.bank.comment.ifBlank { "списание" }}» — она станет ${money(plan.bankNewAmount, opsCur)}.",
+                    color = C.Dim, fontSize = 12.sp, style = Tnum, modifier = Modifier.padding(top = 6.dp))
+                comparable -> Text("Записи чека станут ${money(opsSum + v, opsCur)} при итоге ${money(r.total, r.currency)}",
+                    color = C.Dim, fontSize = 12.sp, style = Tnum, modifier = Modifier.padding(top = 6.dp))
+            }
+            ZeniButton("Добавить", Modifier.fillMaxWidth().padding(top = 12.dp), enabled = name.isNotBlank() && v != null && v > 0 && catId != null && plan?.blocked != true) {
                 val q = qty.replace(',', '.').toDoubleOrNull() ?: 1.0
                 val item = ReceiptItem(name.trim(), q, v!! / q, v, cats.firstOrNull { it.id == catId }?.name ?: "Другое")
                 addItem = false
@@ -700,13 +730,15 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
                 val chosen = pick.map { fresh[it] }
                 rerun = null
                 if (chosen.isNotEmpty()) scope.launch {
+                    var added = 0
                     val expenseRoots = cats.filter { it.type == OpType.EXPENSE && it.parentId == null && !it.deleted }
                     chosen.forEach { it2 ->
                         val c = expenseRoots.firstOrNull { it.name.equals(it2.category, true) } ?: mine.firstOrNull()?.let { m -> cats.firstOrNull { it.id == m.categoryId } }
                             ?: expenseRoots.firstOrNull()
-                        if (c != null) ReceiptSaver.addItem(r.id, it2, c.id)
+                        if (c != null && ReceiptSaver.addItem(r.id, it2, c.id) != null) added++
                     }
-                    Toast.makeText(ctx, "Добавлено позиций: ${chosen.size}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, if (added == chosen.size) "Добавлено позиций: $added"
+                        else "Добавлено: $added из ${chosen.size} — в списании банка не хватило суммы", Toast.LENGTH_LONG).show()
                 }
             }
         }

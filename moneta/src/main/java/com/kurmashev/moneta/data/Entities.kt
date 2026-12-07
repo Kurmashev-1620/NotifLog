@@ -190,9 +190,11 @@ object ReceiptStatus {
     const val FAILED = "FAILED"                 // не вышло — повторить или заполнить вручную
     const val CONFIRMED = "CONFIRMED"           // сохранён в операциях
     const val REJECTED = "REJECTED"             // отклонён, в балансе не участвует
+    /** 1.6.7: снимок похож на уже загруженный чек — в Gemini не отправляется, пока владелец не решит */
+    const val HOLD = "HOLD"
 
     val ACTIVE = setOf(QUEUED, PROCESSING, WAITING_NETWORK, RETRY)
-    val ATTENTION = setOf(READY, FAILED)
+    val ATTENTION = setOf(READY, FAILED, HOLD)
 }
 
 /** Отсканированный чек: фото на телефоне (и на Google Диске) + распознанные позиции в JSON */

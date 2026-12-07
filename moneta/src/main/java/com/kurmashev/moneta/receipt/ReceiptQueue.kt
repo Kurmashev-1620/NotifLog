@@ -89,12 +89,31 @@ object ReceiptQueue {
         val now = System.currentTimeMillis()
         val r = ReceiptEntity(
             id = id, date = now, store = "", total = 0.0, currency = "", accountId = "",
-            imagePath = proc.absolutePath, itemsJson = "[]", status = ReceiptStatus.QUEUED, createdAt = now, checksum = sum
+            imagePath = proc.absolutePath, itemsJson = "[]", createdAt = now, checksum = sum,
+            // похожий снимок ждёт решения владельца (HOLD): не в очереди, при следующем запуске сам не распознаётся
+            status = if (similar != null) ReceiptStatus.HOLD else ReceiptStatus.QUEUED,
+            error = if (similar != null) "Похож на чек «${similar.store.ifBlank { "чек" }}» — решите, распознавать ли" else ""
         )
         dao.upsertReceipt(r)
         if (similar != null) return@withContext Added.Similar(r, similar)
         schedule(ctx, id)
         Added.Ok(r)
+    }
+
+    /** Владелец решил: это другая покупка — распознать (HOLD → очередь) */
+    suspend fun release(ctx: Context, id: String) = withContext(Dispatchers.IO) {
+        val dao = MonetaApp.dao
+        val r = dao.receipt(id) ?: return@withContext
+        if (r.deleted || r.status != ReceiptStatus.HOLD) return@withContext
+        dao.upsertReceipt(r.copy(status = ReceiptStatus.QUEUED, error = "", updatedAt = System.currentTimeMillis()))
+        schedule(ctx, id)
+    }
+
+    /** На какой из сохранённых чеков похож этот снимок (для экрана чека в статусе HOLD); null — уже не найден */
+    suspend fun similarTo(r: ReceiptEntity): ReceiptEntity? = withContext(Dispatchers.IO) {
+        val h = ReceiptImage.hashOfFile(r.imagePath) ?: return@withContext null
+        MonetaApp.dao.receiptsOnce().filter { it.id != r.id && !it.deleted }
+            .firstOrNull { o -> ReceiptImage.hashOfFile(o.imagePath)?.let { ReceiptImage.distance(it, h) <= ReceiptImage.SIMILAR } == true }
     }
 
     /** Владелец решил: снимок не нужен (повтор) — убираем чек и файлы; в нейросеть он не отправлялся */

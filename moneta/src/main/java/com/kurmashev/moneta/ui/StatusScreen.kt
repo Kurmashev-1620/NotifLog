@@ -91,7 +91,12 @@ fun StatusScreen(onBack: () -> Unit) {
 
                 Group("Курсы и нейросеть")
                 Line(if (rateFresh) Lvl.OK else Lvl.WARN, "Курсы валют", if (rateDay.isEmpty()) "не загружены" else "на $rateDay")
-                Line(if (prefs.geminiKey.isNotBlank()) Lvl.OK else Lvl.WARN, "Ключ для чеков", if (prefs.geminiKey.isNotBlank()) "задан" else "не задан — вкладка «Чек»")
+                when (prefs.secretState()) {
+                    com.kurmashev.moneta.data.SecretStore.State.ENCRYPTED -> Line(Lvl.OK, "Ключ для чеков", "задан, зашифрован (Android Keystore)")
+                    com.kurmashev.moneta.data.SecretStore.State.PLAIN_FALLBACK -> Line(Lvl.WARN, "Ключ для чеков", "задан, но хранилище ключей телефона недоступно — хранится без шифрования")
+                    com.kurmashev.moneta.data.SecretStore.State.UNREADABLE -> Line(Lvl.WARN, "Ключ для чеков", "не читается (сброс хранилища ключей) — введите заново, вкладка «Чек» → ⚙")
+                    com.kurmashev.moneta.data.SecretStore.State.NONE -> Line(Lvl.WARN, "Ключ для чеков", "не задан — вкладка «Чек»")
+                }
 
                 Group("Данные")
                 Line(Lvl.OK, "Операций / счетов", "${ops.size} / ${accounts.size}")

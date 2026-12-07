@@ -84,7 +84,7 @@ object ReceiptDup {
      * «разные покупки» (если с тех пор чеки не менялись). Сначала вероятные.
      */
     fun pairs(all: List<ReceiptEntity>, isDifferent: (ReceiptEntity, ReceiptEntity) -> Boolean): List<Pair2> {
-        val live = all.filter { !it.deleted && it.status != ReceiptStatus.REJECTED && it.status !in ReceiptStatus.ACTIVE }
+        val live = all.filter { !it.deleted && it.status != ReceiptStatus.REJECTED && it.status != ReceiptStatus.HOLD && it.status !in ReceiptStatus.ACTIVE }
         val seen = HashSet<String>()
         val out = ArrayList<Pair2>()
         for (r in live) for (m in check(r, live)) {

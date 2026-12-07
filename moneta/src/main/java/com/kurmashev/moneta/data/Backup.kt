@@ -11,11 +11,14 @@ object Backup {
         ops: List<OperationEntity>, transfers: List<TransferEntity>,
         trips: List<TripEntity> = emptyList(), budgets: List<BudgetEntity> = emptyList(), recurring: List<RecurringEntity> = emptyList(),
         receipts: List<ReceiptEntity> = emptyList(),
-        dupDecisions: Map<String, String> = emptyMap()
+        dupDecisions: Map<String, String> = emptyMap(),
+        merchantRules: List<MerchantRuleEntity> = emptyList(),
+        sourceRules: List<SourceRuleEntity> = emptyList()
     ): String {
         val o = JSONObject()
+        // v6 (1.6.7): правила «продавец → категория» и «приложение банка → счёт» — раньше терялись при переустановке
         // v5: решения «разные покупки» (RECEIPT-002) и исходный ответ распознавания у чеков
-        o.put("app", "ZENI"); o.put("version", 5); o.put("base", base); o.put("created", System.currentTimeMillis())
+        o.put("app", "ZENI"); o.put("version", 6); o.put("base", base); o.put("created", System.currentTimeMillis())
         o.put("accounts", JSONArray(accounts.map { a ->
             JSONObject().put("id", a.id).put("name", a.name).put("currency", a.currency)
                 .put("initialBalance", a.initialBalance).put("icon", a.icon).put("color", a.color)
@@ -63,6 +66,12 @@ object Backup {
                 .put("remind", r.remind).put("updatedAt", r.updatedAt).put("deleted", r.deleted)
         }))
         o.put("dupDecisions", JSONObject(dupDecisions))
+        o.put("merchantRules", JSONArray(merchantRules.map { r ->
+            JSONObject().put("merchant", r.merchant).put("type", r.type).put("categoryId", r.categoryId)
+        }))
+        o.put("sourceRules", JSONArray(sourceRules.map { r ->
+            JSONObject().put("sourceKey", r.sourceKey).put("name", r.name).put("accountId", r.accountId ?: JSONObject.NULL).put("trust", r.trust)
+        }))
         return o.toString()
     }
 
@@ -72,7 +81,10 @@ object Backup {
         val trips: List<TripEntity> = emptyList(), val budgets: List<BudgetEntity> = emptyList(),
         val recurring: List<RecurringEntity> = emptyList(),
         val receipts: List<ReceiptEntity> = emptyList(),
-        val dupDecisions: Map<String, String> = emptyMap()
+        val dupDecisions: Map<String, String> = emptyMap(),
+        val merchantRules: List<MerchantRuleEntity> = emptyList(),
+        val sourceRules: List<SourceRuleEntity> = emptyList(),
+        val version: Int = 0
     )
 
     private fun JSONObject.strOrNull(k: String): String? = if (isNull(k) || !has(k)) null else getString(k)
@@ -127,7 +139,15 @@ object Backup {
                     status = r.optString("status", ReceiptStatus.CONFIRMED), checksum = r.optString("checksum"), createdAt = r.optLong("createdAt"),
                     resultJson = r.optString("resultJson", ""), model = r.optString("model", ""))
             },
-            o.optJSONObject("dupDecisions")?.let { d -> d.keys().asSequence().associateWith { d.getString(it) } } ?: emptyMap()
+            o.optJSONObject("dupDecisions")?.let { d -> d.keys().asSequence().associateWith { d.getString(it) } } ?: emptyMap(),
+            // v6; в копиях v1–v5 правил нет — пустые списки
+            o.optJSONArray("merchantRules").list { r ->
+                MerchantRuleEntity(r.getString("merchant"), r.getString("type"), r.getString("categoryId"))
+            }.filter { it.merchant.isNotBlank() },
+            o.optJSONArray("sourceRules").list { r ->
+                SourceRuleEntity(r.getString("sourceKey"), r.optString("name"), r.strOrNull("accountId"), r.optInt("trust", 1))
+            }.filter { it.sourceKey.isNotBlank() },
+            o.optInt("version", 1)
         )
     }
 
@@ -161,6 +181,25 @@ object Backup {
             n++
         }
         DupDecisions.merge(c.dupDecisions)
+        n += restoreRules(dao, c)
+        return n
+    }
+
+    /**
+     * Правила из копии (v6). Решение на телефоне важнее: существующее правило не перезаписывается.
+     * Правило «продавец → категория» добавляется, только если категория есть (после восстановления) и не удалена —
+     * категории не придумываются. У правила «источник → счёт» с несуществующим счётом счёт не подставляется (null).
+     */
+    suspend fun restoreRules(dao: MonetaDao, c: Content): Int {
+        var n = 0
+        val liveCats = dao.categoriesOnce().filter { !it.deleted }.map { it.id }.toHashSet()
+        val haveM = dao.merchantRulesOnce().map { it.merchant to it.type }.toHashSet()
+        val m = c.merchantRules.filter { (it.merchant to it.type) !in haveM && it.categoryId in liveCats }
+        if (m.isNotEmpty()) { dao.upsertMerchantRules(m); n += m.size }
+        val accIds = dao.allAccountsOnce().map { it.id }.toHashSet()
+        val haveS = dao.sourceRulesOnce().map { it.sourceKey }.toHashSet()
+        val s = c.sourceRules.filter { it.sourceKey !in haveS }.map { if (it.accountId != null && it.accountId !in accIds) it.copy(accountId = null) else it }
+        if (s.isNotEmpty()) { dao.upsertSourceRules(s); n += s.size }
         return n
     }
 }
