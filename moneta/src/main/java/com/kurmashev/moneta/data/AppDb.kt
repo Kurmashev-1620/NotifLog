@@ -377,20 +377,80 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 
 @Database(
     entities = [AccountEntity::class, CategoryEntity::class, OperationEntity::class, TransferEntity::class, RateEntity::class,
-        PushItemEntity::class, SourceRuleEntity::class, MerchantRuleEntity::class, ReceiptEntity::class, TripEntity::class, BudgetEntity::class, RecurringEntity::class],
-    version = 9,
+        PushItemEntity::class, SourceRuleEntity::class, MerchantRuleEntity::class, ReceiptEntity::class, TripEntity::class, BudgetEntity::class, RecurringEntity::class,
+        // v10 (1.7): база знаний — только новые таблицы
+        com.kurmashev.moneta.knowledge.KnMerchant::class, com.kurmashev.moneta.knowledge.KnMerchantAlias::class,
+        com.kurmashev.moneta.knowledge.KnProduct::class, com.kurmashev.moneta.knowledge.KnProductAlias::class,
+        com.kurmashev.moneta.knowledge.KnTaxon::class, com.kurmashev.moneta.knowledge.KnRule::class, com.kurmashev.moneta.knowledge.KnLog::class],
+    version = 10,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): MonetaDao
+    abstract fun kn(): com.kurmashev.moneta.knowledge.KnowledgeDao
 
     companion object {
-        fun build(ctx: Context): AppDb =
-            Room.databaseBuilder(ctx, AppDb::class.java, "moneta.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+        fun build(ctx: Context): AppDb {
+            // 1.7: перед миграцией v9 → v10 — снимок файла базы и контрольные показатели (рабочая база не трогается)
+            try { MigrationGuard.beforeOpen(ctx) } catch (_: Exception) {}
+            return Room.databaseBuilder(ctx, AppDb::class.java, "moneta.db")
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .build()
+        }
     }
 }
+
+/**
+ * v9 → v10 (1.7, согласовано владельцем 07.12.2026): семь таблиц базы знаний kn_*. Существующие таблицы
+ * не затрагиваются — ни ALTER, ни UPDATE, ни DELETE. Начальное товарное дерево заполняется при запуске (Taxonomy.ensureSeed),
+ * одинаково для новой установки и обновления. С переходом Double → Long не совмещается.
+ */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        KN_SCHEMA.forEach { db.execSQL(it) }
+    }
+}
+
+/** Схема kn_* в точности как её ожидает Room (проверяется тестом миграции) */
+val KN_SCHEMA = listOf(
+    "CREATE TABLE IF NOT EXISTS `kn_merchant` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `norm` TEXT NOT NULL, `legalName` TEXT, " +
+        "`businessType` TEXT, `country` TEXT, `city` TEXT, `address` TEXT, `website` TEXT, `chainId` TEXT, `parentId` TEXT, " +
+        "`assortmentJson` TEXT NOT NULL, `status` TEXT NOT NULL, `sourcesJson` TEXT NOT NULL, `factsJson` TEXT NOT NULL, " +
+        "`firstSeen` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `lastResearch` INTEGER, `deleted` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+    "CREATE INDEX IF NOT EXISTS `index_kn_merchant_norm` ON `kn_merchant` (`norm`)",
+    "CREATE INDEX IF NOT EXISTS `index_kn_merchant_chainId` ON `kn_merchant` (`chainId`)",
+    "CREATE INDEX IF NOT EXISTS `index_kn_merchant_parentId` ON `kn_merchant` (`parentId`)",
+    "CREATE TABLE IF NOT EXISTS `kn_merchant_alias` (`norm` TEXT NOT NULL, `merchantId` TEXT NOT NULL, `alias` TEXT NOT NULL, " +
+        "`source` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, PRIMARY KEY(`norm`, `merchantId`))",
+    "CREATE INDEX IF NOT EXISTS `index_kn_merchant_alias_merchantId` ON `kn_merchant_alias` (`merchantId`)",
+    "CREATE TABLE IF NOT EXISTS `kn_product` (`id` TEXT NOT NULL, `rawName` TEXT NOT NULL, `norm` TEXT NOT NULL, `nameUser` TEXT, " +
+        "`brand` TEXT, `model` TEXT, `article` TEXT, `articleScope` TEXT, `barcode` TEXT, `productType` TEXT, `purpose` TEXT, `taxonId` TEXT, " +
+        "`variant` TEXT, `massG` REAL, `volumeMl` REAL, `packCount` INTEGER, `packSize` TEXT, `unit` TEXT, `status` TEXT NOT NULL, " +
+        "`sourcesJson` TEXT NOT NULL, `factsJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+        "`deleted` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+    "CREATE INDEX IF NOT EXISTS `index_kn_product_norm` ON `kn_product` (`norm`)",
+    "CREATE INDEX IF NOT EXISTS `index_kn_product_barcode` ON `kn_product` (`barcode`)",
+    "CREATE INDEX IF NOT EXISTS `index_kn_product_brand` ON `kn_product` (`brand`)",
+    "CREATE INDEX IF NOT EXISTS `index_kn_product_taxonId` ON `kn_product` (`taxonId`)",
+    "CREATE TABLE IF NOT EXISTS `kn_product_alias` (`norm` TEXT NOT NULL, `merchantId` TEXT NOT NULL, `productId` TEXT NOT NULL, " +
+        "`alias` TEXT NOT NULL, `source` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, " +
+        "PRIMARY KEY(`norm`, `merchantId`, `productId`))",
+    "CREATE INDEX IF NOT EXISTS `index_kn_product_alias_productId` ON `kn_product_alias` (`productId`)",
+    "CREATE TABLE IF NOT EXISTS `kn_taxon` (`id` TEXT NOT NULL, `parentId` TEXT, `nameRu` TEXT NOT NULL, `nameEn` TEXT, " +
+        "`builtin` INTEGER NOT NULL, `status` TEXT NOT NULL, `sort` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+    "CREATE INDEX IF NOT EXISTS `index_kn_taxon_parentId` ON `kn_taxon` (`parentId`)",
+    "CREATE TABLE IF NOT EXISTS `kn_rule` (`id` TEXT NOT NULL, `scope` TEXT NOT NULL, `productId` TEXT, `productType` TEXT, `taxonId` TEXT, " +
+        "`merchantId` TEXT, `categoryId` TEXT NOT NULL, `subcategoryId` TEXT, `priority` INTEGER NOT NULL, `active` INTEGER NOT NULL, " +
+        "`confirmed` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `note` TEXT NOT NULL, `deleted` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+    "CREATE INDEX IF NOT EXISTS `index_kn_rule_scope` ON `kn_rule` (`scope`)",
+    "CREATE INDEX IF NOT EXISTS `index_kn_rule_productId` ON `kn_rule` (`productId`)",
+    "CREATE INDEX IF NOT EXISTS `index_kn_rule_merchantId` ON `kn_rule` (`merchantId`)",
+    "CREATE INDEX IF NOT EXISTS `index_kn_rule_taxonId` ON `kn_rule` (`taxonId`)",
+    "CREATE TABLE IF NOT EXISTS `kn_log` (`id` TEXT NOT NULL, `at` INTEGER NOT NULL, `entity` TEXT NOT NULL, `entityId` TEXT NOT NULL, " +
+        "`action` TEXT NOT NULL, `beforeJson` TEXT, `afterJson` TEXT, `actor` TEXT NOT NULL, PRIMARY KEY(`id`))",
+    "CREATE INDEX IF NOT EXISTS `index_kn_log_entityId` ON `kn_log` (`entityId`)",
+    "CREATE INDEX IF NOT EXISTS `index_kn_log_at` ON `kn_log` (`at`)"
+)
 
 /**
  * v8 → v9: только тип счёта и избранное (согласовано владельцем). Суммы, идентификаторы и история не затрагиваются;

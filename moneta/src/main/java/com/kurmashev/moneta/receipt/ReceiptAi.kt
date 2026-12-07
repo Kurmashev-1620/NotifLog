@@ -19,7 +19,11 @@ data class ReceiptItem(
     val sum: Double,
     val category: String,
     /** Какая операция учитывает эту позицию (после сохранения чека) — связь «товар → платёж» */
-    val opId: String? = null
+    val opId: String? = null,
+    /** 1.7: исходная строка, напечатанная в чеке (как есть, без перевода); null — неизвестна (старые чеки) */
+    val raw: String? = null,
+    /** 1.7: товар из базы знаний (kn_product.id), если владелец подтвердил связь */
+    val productId: String? = null
 )
 
 data class ReceiptData(
@@ -238,14 +242,16 @@ object ReceiptAi {
 
     fun itemsToJson(items: List<ReceiptItem>): String = JSONArray(items.map {
         JSONObject().put("name", it.name).put("qty", it.qty).put("price", it.price).put("sum", it.sum).put("category", it.category)
-            .apply { if (it.opId != null) put("opId", it.opId) }
+            .apply { if (it.opId != null) put("opId", it.opId); if (it.raw != null) put("raw", it.raw); if (it.productId != null) put("productId", it.productId) }
     }).toString()
 
     fun itemsFromJson(json: String): List<ReceiptItem> = try {
         val a = JSONArray(json.ifBlank { "[]" })
         (0 until a.length()).map { a.getJSONObject(it) }.map {
             ReceiptItem(it.optString("name"), it.optDouble("qty", 1.0), it.optDouble("price", 0.0), it.optDouble("sum", 0.0),
-                it.optString("category", "Другое"), if (it.has("opId")) it.optString("opId") else null)
+                it.optString("category", "Другое"), if (it.has("opId")) it.optString("opId") else null,
+                if (it.has("raw") && !it.isNull("raw")) it.optString("raw") else null,
+                if (it.has("productId") && !it.isNull("productId")) it.optString("productId") else null)
         }
     } catch (_: Exception) { emptyList() }
 }
