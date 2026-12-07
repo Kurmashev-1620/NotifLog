@@ -83,7 +83,7 @@ class AcceptanceTest {
 
         // Room откроет базу v7, выполнит все миграции и сверит схему с сущностями — при расхождении будет исключение
         val db = Room.databaseBuilder(ctx, AppDb::class.java, "mig.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
             .allowMainThreadQueries().build()
         val d = db.dao()
         val a = d.accountsOnce().single()
@@ -456,7 +456,7 @@ class AcceptanceTest {
         val sr = listOf(SourceRuleEntity("kz.kaspi.mobile", "Kaspi.kz", acc.id, 1), SourceRuleEntity("sms:SPAM", "SPAM", null, -1),
             SourceRuleEntity("com.old.bank", "Old", "no-such-account", 1))
         val json = Backup.toJson("KZT", dao.allAccountsOnce(), dao.categoriesOnce(), emptyList(), emptyList(), merchantRules = m, sourceRules = sr)
-        assertEquals(7, org.json.JSONObject(json).getInt("version"))
+        assertEquals(Backup.VERSION, org.json.JSONObject(json).getInt("version"))
         val c = Backup.fromJson(json)
         assertEquals(m, c.merchantRules); assertEquals(sr, c.sourceRules)
         // на телефоне уже есть своё решение по magnum — оно важнее копии

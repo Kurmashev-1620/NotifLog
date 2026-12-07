@@ -100,7 +100,7 @@ class AppIconTest {
 
     @Test fun backupV7_restoresIcon_unknownIsClassic() = runBlocking {
         val json = Backup.toJson("KZT", emptyList(), emptyList(), emptyList(), emptyList(), settings = mapOf("appIcon" to "flow"))
-        assertEquals(7, org.json.JSONObject(json).getInt("version"))
+        assertEquals(Backup.VERSION, org.json.JSONObject(json).getInt("version"))
         AppIcons.apply(ctx, "classic")
         Backup.restore(MonetaApp.dao, Backup.fromJson(json))
         assertEquals("flow", AppIcons.current.value); assertEquals(listOf("flow"), AppIcons.enabledIds(ctx))

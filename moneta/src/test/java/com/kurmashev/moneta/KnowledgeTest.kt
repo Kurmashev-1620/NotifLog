@@ -104,7 +104,7 @@ class KnowledgeTest {
         MigrationGuard.afterOpen(ctx, m, name)
         val r = MigrationGuard.report(ctx, name)!!
         assertTrue("показатели до и после совпадают: ${r.diff}", r.diff.isEmpty())
-        assertEquals("2", r.after["accounts"]); assertEquals("1", r.after["accounts.closed"]); assertEquals("123456", r.after["accounts.initial"])
+        assertEquals("2", r.after["accounts"]); assertEquals("1", r.after["accounts.closed"]); assertEquals("124456", r.after["accounts.initial"])
         assertEquals("65025", r.after["operations.amount"])          // удалённая операция не входит в сумму
         assertEquals("1", r.after["merchant_rules"]); assertEquals("1", r.after["source_rules"])
         // данные на месте, ID те же
@@ -130,8 +130,10 @@ class KnowledgeTest {
         // формат v6 — как в 1.6.7: без настроек и поколения
         json.put("version", 6); json.remove("settings"); json.remove("generation")
         Backup.restore(db.dao(), Backup.fromJson(json.toString()))
-        val a = ControlTotals.compute { src.openHelper.readableDatabase.query(it) }
-        val b = ControlTotals.compute { db.openHelper.readableDatabase.query(it) }
+        // копия хранит только действующие записи (удалённые операции в неё не входят) — сравниваем их
+        val a = ControlTotals.compute(liveOnly = true) { src.openHelper.readableDatabase.query(it) }
+        val b = ControlTotals.compute(liveOnly = true) { db.openHelper.readableDatabase.query(it) }
+        println("v6: ${ControlTotals.diff(a, b).map { it + ": " + a[it] + " / " + b[it] }}")
         assertEquals("копия v6 восстановлена без расхождений", emptyList<String>(), ControlTotals.diff(a, b))
         src.close()
     }

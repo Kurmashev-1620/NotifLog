@@ -16,7 +16,12 @@ import java.security.MessageDigest
 object ControlTotals {
 
     /** Показатели финансовых данных: количества, суммы в копейках, отпечатки ID и содержимого чеков */
-    fun compute(query: (String) -> Cursor): LinkedHashMap<String, String> {
+    /**
+     * liveOnly = true — только действующие записи (без мягко удалённых): так сравнивается восстановление из копии,
+     * потому что удалённые операции, переводы и чеки в резервную копию не входят. Для миграции — все записи.
+     */
+    fun compute(liveOnly: Boolean = false, query: (String) -> Cursor): LinkedHashMap<String, String> {
+        val live = if (liveOnly) " WHERE deleted = 0" else ""
         val out = LinkedHashMap<String, String>()
         fun one(key: String, sql: String) {
             query(sql).use { c -> out[key] = if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else "0" }
@@ -36,23 +41,23 @@ object ControlTotals {
         one("accounts.closed", "SELECT SUM(deleted) FROM accounts")
         one("accounts.initial", "SELECT CAST(ROUND(SUM(initialBalance) * 100) AS INTEGER) FROM accounts")
         hash("accounts.ids", "SELECT id, name, currency, initialBalance, deleted FROM accounts ORDER BY id")
-        one("categories", "SELECT COUNT(*) FROM categories")
-        hash("categories.ids", "SELECT id, name, type, parentId, deleted FROM categories ORDER BY id")
-        one("operations", "SELECT COUNT(*) FROM operations")
-        one("operations.deleted", "SELECT SUM(deleted) FROM operations")
-        one("operations.amount", "SELECT CAST(ROUND(SUM(CASE WHEN deleted = 0 THEN amount END) * 100) AS INTEGER) FROM operations")
-        one("operations.amountBase", "SELECT CAST(ROUND(SUM(CASE WHEN deleted = 0 THEN amountBase END) * 100) AS INTEGER) FROM operations")
-        hash("operations.ids", "SELECT id, type, amount, currency, accountId, categoryId, date, receiptId, deleted FROM operations ORDER BY id")
-        one("transfers", "SELECT COUNT(*) FROM transfers")
-        one("transfers.amount", "SELECT CAST(ROUND(SUM(CASE WHEN deleted = 0 THEN fromAmount END) * 100) AS INTEGER) FROM transfers")
-        hash("transfers.ids", "SELECT id, fromAccountId, toAccountId, fromAmount, toAmount, date, deleted FROM transfers ORDER BY id")
-        one("receipts", "SELECT COUNT(*) FROM receipts")
-        hash("receipts.content", "SELECT id, total, currency, itemsJson, resultJson, status, deleted FROM receipts ORDER BY id")
+        one("categories", "SELECT COUNT(*) FROM categories$live")
+        hash("categories.ids", "SELECT id, name, type, parentId, deleted FROM categories$live ORDER BY id")
+        one("operations", "SELECT COUNT(*) FROM operations$live")
+        one("operations.deleted", "SELECT SUM(deleted) FROM operations$live")
+        one("operations.amount", "SELECT CAST(ROUND(SUM(CASE WHEN deleted = 0 THEN amount END) * 100) AS INTEGER) FROM operations$live")
+        one("operations.amountBase", "SELECT CAST(ROUND(SUM(CASE WHEN deleted = 0 THEN amountBase END) * 100) AS INTEGER) FROM operations$live")
+        hash("operations.ids", "SELECT id, type, amount, currency, accountId, categoryId, date, receiptId, deleted FROM operations$live ORDER BY id")
+        one("transfers", "SELECT COUNT(*) FROM transfers$live")
+        one("transfers.amount", "SELECT CAST(ROUND(SUM(CASE WHEN deleted = 0 THEN fromAmount END) * 100) AS INTEGER) FROM transfers$live")
+        hash("transfers.ids", "SELECT id, fromAccountId, toAccountId, fromAmount, toAmount, date, deleted FROM transfers$live ORDER BY id")
+        one("receipts", "SELECT COUNT(*) FROM receipts$live")
+        hash("receipts.content", "SELECT id, total, currency, itemsJson, resultJson, status, deleted FROM receipts$live ORDER BY id")
         one("merchant_rules", "SELECT COUNT(*) FROM merchant_rules")
         one("source_rules", "SELECT COUNT(*) FROM source_rules")
         one("budgets", "SELECT COUNT(*) FROM budgets")
-        one("recurring", "SELECT COUNT(*) FROM recurring")
-        one("trips", "SELECT COUNT(*) FROM trips")
+        one("recurring", "SELECT COUNT(*) FROM recurring$live")
+        one("trips", "SELECT COUNT(*) FROM trips$live")
         return out
     }
 
