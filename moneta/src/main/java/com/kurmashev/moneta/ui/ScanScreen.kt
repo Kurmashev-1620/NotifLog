@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -65,7 +66,7 @@ private enum class RFilter(val title: String) { ALL("Все"), WORK("Обраб�
 
 /** Вкладка «Чек»: съёмка → очередь → проверка. Распознавание идёт в фоне — экран можно закрыть. */
 @Composable
-fun ScanScreen(onOpen: (String) -> Unit) {
+fun ScanScreen(onOpen: (String) -> Unit, onDups: () -> Unit = {}) {
     val ctx = LocalContext.current
     val prefs = MonetaApp.instance.prefs
     val dao = MonetaApp.dao
@@ -74,6 +75,10 @@ fun ScanScreen(onOpen: (String) -> Unit) {
     var saving by remember { mutableStateOf(0) }
     var filter by remember { mutableStateOf(RFilter.ALL) }
     val receipts by remember { dao.receipts() }.collectAsState(emptyList())
+    // RECEIPT-001: сколько пар возможных повторов ждут решения
+    val dupCount = remember(receipts) { val d = DupDecisions.all(); ReceiptDup.pairs(receipts) { a, b -> DupDecisions.isDifferent(a, b, d) }.size }
+    // RECEIPT-003: очень похожий снимок — спросить, отправлять ли в нейросеть
+    var similar by remember { mutableStateOf<ReceiptQueue.Added.Similar?>(null) }
 
     fun add(uri: Uri) {
         saving++
@@ -84,6 +89,7 @@ fun ScanScreen(onOpen: (String) -> Unit) {
                 saving--
                 when (res) {
                     is ReceiptQueue.Added.Ok -> Toast.makeText(ctx, "Чек сохранён — распознаётся в фоне. Можно снимать следующий.", Toast.LENGTH_LONG).show()
+                    is ReceiptQueue.Added.Similar -> similar = res
                     is ReceiptQueue.Added.Duplicate -> Toast.makeText(ctx,
                         "Этот снимок уже загружен: ${res.existing.store.ifBlank { "чек" }}, ${dayTitle(res.existing.date)}", Toast.LENGTH_LONG).show()
                     is Exception -> Toast.makeText(ctx, "Не удалось сохранить фото: ${res.message}", Toast.LENGTH_LONG).show()
@@ -183,6 +189,18 @@ fun ScanScreen(onOpen: (String) -> Unit) {
                                 .clickable { filter = RFilter.ALL }.padding(horizontal = 10.dp, vertical = 6.dp))
                     }
                 }
+                if (dupCount > 0) item {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card)
+                        .border(1.dp, ZC.Warn.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).clickable(onClick = onDups).padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("⚠", color = ZC.Warn, fontSize = 16.sp)
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text("Возможные дубликаты · $dupCount", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            Text("Проверить и решить: разные покупки или повтор", color = C.Dim, fontSize = 12.sp)
+                        }
+                        Icon(Icons.Filled.ChevronRight, null, tint = C.Dim)
+                    }
+                }
                 if (shown.isEmpty()) item { Text("Пусто", color = C.Dim, fontSize = 14.sp) }
                 items(shown, key = { it.id }) { r -> ReceiptRow(r) { onOpen(r.id) } }
             } else if (key.isNotEmpty()) item {
@@ -193,6 +211,25 @@ fun ScanScreen(onOpen: (String) -> Unit) {
     }
 
     if (settings) KeyDialog(onClose = { settings = false; key = prefs.geminiKey })
+    similar?.let { s ->
+        AlertDialog(onDismissRequest = { }, containerColor = C.Card,
+            title = { Text("Похоже на уже загруженный чек", color = C.Text) },
+            text = {
+                Text("Снимок почти совпадает с чеком «${s.existing.store.ifBlank { "чек" }}» от ${dayTitle(s.existing.date)}" +
+                    (if (s.existing.total > 0) " на ${money(s.existing.total, s.existing.currency)}" else "") + ".\n" +
+                    "Если это повторное фото того же чека — его можно не распознавать (запрос в Gemini не тратится). " +
+                    "Если это другая покупка — распознайте как обычно.", color = C.Text)
+            },
+            confirmButton = { TextButton({
+                similar = null; ReceiptQueue.schedule(ctx.applicationContext, s.receipt.id)
+                Toast.makeText(ctx, "Распознаётся в фоне", Toast.LENGTH_SHORT).show()
+            }) { Text("Распознать", color = C.Gold) } },
+            dismissButton = { Row {
+                TextButton({ similar = null; onOpen(s.existing.id) }) { Text("Открыть тот", color = C.Dim) }
+                TextButton({ similar = null; ReceiptQueue.scope.launch { ReceiptQueue.discard(ctx.applicationContext, s.receipt.id) } }) {
+                    Text("Не нужен", color = C.Expense) }
+            } })
+    }
 }
 
 @Composable
@@ -361,7 +398,7 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onOpenReceipt: (Str
 }
 
 @Composable
-private fun Photo(r: ReceiptEntity) {
+fun Photo(r: ReceiptEntity, maxHeight: androidx.compose.ui.unit.Dp = 520.dp) {
     val ctx = LocalContext.current
     var ver by remember { mutableStateOf(0) }
     var note by remember { mutableStateOf("") }
@@ -378,7 +415,7 @@ private fun Photo(r: ReceiptEntity) {
     val bmp = remember(r.imagePath, ver) {
         try { BitmapFactory.decodeFile(r.imagePath)?.asImageBitmap() } catch (_: Exception) { null }
     }
-    if (bmp != null) Image(bmp, "Фото чека", Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Fit)
+    if (bmp != null) Image(bmp, "Фото чека", Modifier.fillMaxWidth().heightIn(max = maxHeight).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Fit)
 }
 
 /** Сохранённый чек: сверка сумм, возможные дубликаты, записи с выбором и массовыми действиями (замечания к 1.6.4) */
@@ -394,6 +431,11 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
     var selecting by remember { mutableStateOf(false) }
     val sel = remember { mutableStateListOf<String>() }
     var confirmRemove by remember { mutableStateOf(false) }
+    var addItem by remember { mutableStateOf(false) }
+    var split by remember { mutableStateOf<OperationEntity?>(null) }
+    var askRerun by remember { mutableStateOf(false) }
+    var rerun by remember { mutableStateOf<ReceiptData?>(null) }
+    var rerunBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     val opsCur = mine.firstOrNull()?.currency ?: r.currency
@@ -403,8 +445,8 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
     val bank = ReceiptSaver.bankOp(mine)
     // возможные дубликаты — только подсказка, ничего не объединяется само
     val all by remember { MonetaApp.dao.receipts() }.collectAsState(emptyList())
-    val dismissed = remember { mutableStateListOf<String>().apply { addAll(DupDismiss.load()) } }
-    val dups = remember(all, r) { ReceiptDup.check(r, all) }.filter { DupDismiss.key(r.id, it.other.id) !in dismissed }
+    var decided by remember { mutableStateOf(DupDecisions.all()) }
+    val dups = remember(all, r, decided) { ReceiptDup.check(r, all).filter { !DupDecisions.isDifferent(r, it.other, decided) } }
 
     LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
@@ -450,7 +492,7 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
                         Text("Открыть второй", color = C.Gold, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(50))
                             .clickable { onOpenReceipt(m.other.id) }.padding(horizontal = 10.dp, vertical = 6.dp))
                         Text("Это разные покупки", color = C.Dim, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(50))
-                            .clickable { dismissed.add(DupDismiss.key(r.id, m.other.id)); DupDismiss.save(dismissed) }
+                            .clickable { DupDecisions.markDifferent(r, m.other); decided = DupDecisions.all() }
                             .padding(horizontal = 10.dp, vertical = 6.dp))
                     }
                 }
@@ -502,6 +544,21 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
                 ZeniSecondaryButton("Категория (${sel.size})", Modifier.weight(1f)) { pickCat = true }
                 ZeniSecondaryButton("Удалить (${sel.size})", Modifier.weight(1f), danger = true) { confirmRemove = true }
             }
+            // RECEIPT-004: объединить несколько записей в одну / разделить одну на две (сумма по счёту не меняется)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                if (sel.size >= 2) ZeniSecondaryButton("Объединить (${sel.size})", Modifier.weight(1f)) {
+                    val ids = sel.toSet()
+                    scope.launch { ReceiptSaver.mergeOps(r.id, ids); sel.clear(); selecting = false
+                        Toast.makeText(ctx, "Объединено в одну запись", Toast.LENGTH_SHORT).show() }
+                }
+                if (sel.size == 1) ZeniSecondaryButton("Разделить", Modifier.weight(1f)) { split = mine.firstOrNull { it.id == sel.first() } }
+            }
+        }
+        if (!selecting) item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                ZeniSecondaryButton("Добавить позицию", Modifier.weight(1f)) { addItem = true }
+                ZeniSecondaryButton(if (rerunBusy) "Распознаю…" else "Распознать заново", Modifier.weight(1f), enabled = !rerunBusy) { askRerun = true }
+            }
         }
         item { TextButton({ photo = !photo }) { Text(if (photo) "Скрыть фото" else "Показать фото", color = C.Mint) } }
         if (photo) item { Photo(r) }
@@ -528,6 +585,128 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
                     CatIcon(c.icon, c.color, 30)
                     Spacer(Modifier.width(10.dp))
                     Text(fullName(c, cats), color = C.Text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+    // ---- RECEIPT-004: добавить пропущенную позицию ----
+    if (addItem) {
+        var name by remember { mutableStateOf("") }
+        var qty by remember { mutableStateOf("1") }
+        var sum by remember { mutableStateOf("") }
+        var catId by remember { mutableStateOf(mine.firstOrNull()?.categoryId) }
+        var catMenu by remember { mutableStateOf(false) }
+        val expense = cats.filter { it.type == OpType.EXPENSE && !it.deleted }.sortedBy { fullName(it, cats) }
+        val v = evalExpr(sum)
+        ZeniSheet({ addItem = false }) {
+            Text("Добавить позицию", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text("Новая запись в учёте и позиция чека. Итог и фото чека не меняются.", color = C.Dim, fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+            BasicField(name, { name = it }, "Название", Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                BasicField(qty, { qty = it }, "Кол-во", Modifier.weight(1f))
+                BasicField(sum, { sum = it }, "Сумма, ${symbol(opsCur)}", Modifier.weight(2f))
+            }
+            Box(Modifier.padding(top = 8.dp)) {
+                OutlinedButton({ catMenu = true }) { Text("Категория: " + (cats.firstOrNull { it.id == catId }?.let { fullName(it, cats) } ?: "выбрать"), color = C.Text) }
+                DropdownMenu(catMenu, { catMenu = false }) {
+                    expense.forEach { c -> DropdownMenuItem(text = { Text(fullName(c, cats)) }, onClick = { catId = c.id; catMenu = false }) }
+                }
+            }
+            if (v != null && comparable) Text("Записи чека станут ${money(opsSum + v, opsCur)} при итоге ${money(r.total, r.currency)}",
+                color = C.Dim, fontSize = 12.sp, style = Tnum, modifier = Modifier.padding(top = 6.dp))
+            ZeniButton("Добавить", Modifier.fillMaxWidth().padding(top = 12.dp), enabled = name.isNotBlank() && v != null && v > 0 && catId != null) {
+                val q = qty.replace(',', '.').toDoubleOrNull() ?: 1.0
+                val item = ReceiptItem(name.trim(), q, v!! / q, v, cats.firstOrNull { it.id == catId }?.name ?: "Другое")
+                addItem = false
+                scope.launch { ReceiptSaver.addItem(r.id, item, catId!!) }
+            }
+        }
+    }
+    // ---- RECEIPT-004: разделить запись ----
+    split?.let { o ->
+        var part by remember(o.id) { mutableStateOf("") }
+        var note by remember(o.id) { mutableStateOf("") }
+        val v = evalExpr(part)
+        ZeniSheet({ split = null }) {
+            Text("Разделить запись", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text("${o.comment.ifBlank { "запись" }} · ${money(o.amount, o.currency)}. Часть суммы станет отдельной записью; сумма по счёту не меняется.",
+                color = C.Dim, fontSize = 12.sp)
+            BasicField(part, { part = it }, "Сумма новой записи", Modifier.fillMaxWidth().padding(top = 8.dp))
+            BasicField(note, { note = it }, "Что это (комментарий)", Modifier.fillMaxWidth().padding(top = 8.dp))
+            if (v != null && v > 0 && v < o.amount) Text("${money(o.amount - v, o.currency)} + ${money(v, o.currency)}", color = C.Dim, fontSize = 12.sp,
+                style = Tnum, modifier = Modifier.padding(top = 6.dp))
+            ZeniButton("Разделить", Modifier.fillMaxWidth().padding(top = 12.dp), enabled = v != null && v > 0 && v < o.amount) {
+                split = null; sel.clear(); selecting = false
+                scope.launch { ReceiptSaver.splitOp(r.id, o.id, v!!, note) }
+            }
+        }
+    }
+    // ---- RECEIPT-004: повторное распознавание — только сравнение, ничего не перезаписывается ----
+    if (askRerun) AlertDialog(onDismissRequest = { askRerun = false }, containerColor = C.Card,
+        title = { Text("Распознать чек заново?", color = C.Text) },
+        text = { Text("Фото ещё раз отправится в Gemini. Сначала покажем сравнение со старым результатом; сохранённые записи и данные " +
+            "чека не изменятся — можно будет только добавить найденные новые позиции.", color = C.Text) },
+        confirmButton = { TextButton({
+            askRerun = false; rerunBusy = true
+            scope.launch {
+                try {
+                    val prefs = MonetaApp.instance.prefs
+                    if (!java.io.File(r.imagePath).exists() && r.driveFileId != null) com.kurmashev.moneta.google.GoogleSync.fetchReceiptPhoto(ctx.applicationContext, r)
+                    val bytes = java.io.File(r.imagePath).readBytes()
+                    val names = cats.filter { it.type == OpType.EXPENSE && it.parentId == null }.map { it.name }
+                    rerun = ReceiptAi.recognizeFull(prefs.geminiKey, prefs.geminiModel, bytes, names, rounds = 1).data
+                } catch (e: Exception) {
+                    Toast.makeText(ctx, "Не удалось распознать: ${e.message}", Toast.LENGTH_LONG).show()
+                } finally { rerunBusy = false }
+            }
+        }) { Text("Распознать", color = C.Gold) } },
+        dismissButton = { TextButton({ askRerun = false }) { Text("Отмена", color = C.Dim) } })
+    rerun?.let { d ->
+        fun key(n: String) = n.lowercase().filter { it.isLetterOrDigit() }
+        val oldKeys = items.map { key(it.name) }.toSet()
+        val fresh = d.items.filter { key(it.name) !in oldKeys }
+        val lost = items.filter { o -> d.items.none { key(it.name) == key(o.name) } }
+        val pick = remember(d) { mutableStateListOf<Int>() }
+        ZeniSheet({ rerun = null }) {
+            Text("Сравнение распознаваний", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                @Composable fun row(k: String, a: String, b: String) = Row(Modifier.padding(vertical = 3.dp)) {
+                    Text(k, color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text(a, color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1.2f), style = Tnum)
+                    Text(b, color = if (a != b) ZC.Warn else C.Text, fontSize = 13.sp, modifier = Modifier.weight(1.2f), style = Tnum)
+                }
+                row("", "Было", "Сейчас")
+                row("Магазин", r.store, d.store)
+                row("Итог", money(r.total, r.currency), money(d.total, d.currency.ifEmpty { r.currency }))
+                row("Позиций", "${items.size}", "${d.items.size}")
+                if (fresh.isNotEmpty()) {
+                    Text("Новые позиции (не было в чеке) — отметьте, чтобы добавить записями:", color = C.Text, fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 10.dp))
+                    fresh.forEachIndexed { i, it ->
+                        Row(Modifier.fillMaxWidth().clickable { if (i in pick) pick.remove(i) else pick.add(i) }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(i in pick, { c -> if (c) pick.add(i) else pick.remove(i) },
+                                colors = CheckboxDefaults.colors(checkedColor = C.Gold, checkmarkColor = C.OnAccent, uncheckedColor = C.Dim))
+                            Text(it.name, color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            Text(money(it.sum, d.currency.ifEmpty { r.currency }), color = C.Text, fontSize = 13.sp, style = Tnum)
+                        }
+                    }
+                } else Text("Новых позиций не найдено.", color = C.Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+                if (lost.isNotEmpty()) Text("Нет в новом результате: " + lost.joinToString { it.name } + " — в учёте остаются как есть.",
+                    color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("Сохранённые записи и данные чека не меняются автоматически.", color = C.Dim, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+            ZeniButton(if (pick.isEmpty()) "Закрыть" else "Добавить выбранные (${pick.size})", Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                val chosen = pick.map { fresh[it] }
+                rerun = null
+                if (chosen.isNotEmpty()) scope.launch {
+                    val expenseRoots = cats.filter { it.type == OpType.EXPENSE && it.parentId == null && !it.deleted }
+                    chosen.forEach { it2 ->
+                        val c = expenseRoots.firstOrNull { it.name.equals(it2.category, true) } ?: mine.firstOrNull()?.let { m -> cats.firstOrNull { it.id == m.categoryId } }
+                            ?: expenseRoots.firstOrNull()
+                        if (c != null) ReceiptSaver.addItem(r.id, it2, c.id)
+                    }
+                    Toast.makeText(ctx, "Добавлено позиций: ${chosen.size}", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -560,12 +739,6 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
     }
 }
 
-/** «Это разные покупки» — владелец сам отметил, что похожие чеки не повтор (хранится на телефоне) */
-object DupDismiss {
-    private val p get() = MonetaApp.instance.getSharedPreferences("appearance", 0)
-    fun key(a: String, b: String) = if (a < b) "$a|$b" else "$b|$a"
-    fun load(): Set<String> = p.getStringSet("dupDismissed", emptySet()) ?: emptySet()
-    fun save(v: Collection<String>) { p.edit().putStringSet("dupDismissed", v.toSet()).apply() }
 }
 
 /** Проверка распознанного (или ручное заполнение) перед сохранением */

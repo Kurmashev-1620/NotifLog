@@ -10,10 +10,12 @@ object Backup {
         base: String, accounts: List<AccountEntity>, categories: List<CategoryEntity>,
         ops: List<OperationEntity>, transfers: List<TransferEntity>,
         trips: List<TripEntity> = emptyList(), budgets: List<BudgetEntity> = emptyList(), recurring: List<RecurringEntity> = emptyList(),
-        receipts: List<ReceiptEntity> = emptyList()
+        receipts: List<ReceiptEntity> = emptyList(),
+        dupDecisions: Map<String, String> = emptyMap()
     ): String {
         val o = JSONObject()
-        o.put("app", "ZENI"); o.put("version", 4); o.put("base", base); o.put("created", System.currentTimeMillis())
+        // v5: решения «разные покупки» (RECEIPT-002) и исходный ответ распознавания у чеков
+        o.put("app", "ZENI"); o.put("version", 5); o.put("base", base); o.put("created", System.currentTimeMillis())
         o.put("accounts", JSONArray(accounts.map { a ->
             JSONObject().put("id", a.id).put("name", a.name).put("currency", a.currency)
                 .put("initialBalance", a.initialBalance).put("icon", a.icon).put("color", a.color)
@@ -52,6 +54,7 @@ object Backup {
             JSONObject().put("id", r.id).put("date", r.date).put("store", r.store).put("total", r.total).put("currency", r.currency)
                 .put("accountId", r.accountId).put("itemsJson", r.itemsJson).put("driveFileId", r.driveFileId ?: JSONObject.NULL)
                 .put("status", r.status).put("checksum", r.checksum).put("createdAt", r.createdAt)
+                .put("resultJson", r.resultJson).put("model", r.model)
                 .put("updatedAt", r.updatedAt).put("deleted", r.deleted)
         }))
         o.put("recurring", JSONArray(recurring.map { r ->
@@ -59,6 +62,7 @@ object Backup {
                 .put("accountId", r.accountId).put("categoryId", r.categoryId).put("period", r.period).put("nextDate", r.nextDate)
                 .put("remind", r.remind).put("updatedAt", r.updatedAt).put("deleted", r.deleted)
         }))
+        o.put("dupDecisions", JSONObject(dupDecisions))
         return o.toString()
     }
 
@@ -67,7 +71,8 @@ object Backup {
         val ops: List<OperationEntity>, val transfers: List<TransferEntity>,
         val trips: List<TripEntity> = emptyList(), val budgets: List<BudgetEntity> = emptyList(),
         val recurring: List<RecurringEntity> = emptyList(),
-        val receipts: List<ReceiptEntity> = emptyList()
+        val receipts: List<ReceiptEntity> = emptyList(),
+        val dupDecisions: Map<String, String> = emptyMap()
     )
 
     private fun JSONObject.strOrNull(k: String): String? = if (isNull(k) || !has(k)) null else getString(k)
@@ -119,8 +124,10 @@ object Backup {
                     currency = r.optString("currency"), accountId = r.optString("accountId"), imagePath = "",
                     itemsJson = r.optString("itemsJson", "[]"), driveFileId = r.strOrNull("driveFileId"),
                     updatedAt = r.optLong("updatedAt"), deleted = r.optBoolean("deleted"),
-                    status = r.optString("status", ReceiptStatus.CONFIRMED), checksum = r.optString("checksum"), createdAt = r.optLong("createdAt"))
-            }
+                    status = r.optString("status", ReceiptStatus.CONFIRMED), checksum = r.optString("checksum"), createdAt = r.optLong("createdAt"),
+                    resultJson = r.optString("resultJson", ""), model = r.optString("model", ""))
+            },
+            o.optJSONObject("dupDecisions")?.let { d -> d.keys().asSequence().associateWith { d.getString(it) } } ?: emptyMap()
         )
     }
 
@@ -153,6 +160,7 @@ object Backup {
                 error = if (st != r.status) "Восстановлен из копии до распознавания — повторите" else r.error))
             n++
         }
+        DupDecisions.merge(c.dupDecisions)
         return n
     }
 }

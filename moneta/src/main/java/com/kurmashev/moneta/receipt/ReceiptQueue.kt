@@ -56,6 +56,9 @@ object ReceiptQueue {
     sealed class Added {
         data class Ok(val receipt: ReceiptEntity) : Added()
         data class Duplicate(val existing: ReceiptEntity) : Added()
+        /** Снимок очень похож на уже загруженный (другое фото того же документа?). Сохранён, но в нейросеть
+         *  не отправлен, пока владелец не решит: «Распознать» или «Не нужен» (RECEIPT-003) */
+        data class Similar(val receipt: ReceiptEntity, val existing: ReceiptEntity) : Added()
     }
 
     fun sha256(b: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
@@ -65,8 +68,14 @@ object ReceiptQueue {
         val dao = MonetaApp.dao
         val original = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
         val sum = sha256(original)
+        // точная копия файла: уже есть чек с этим снимком — повторно в Gemini не отправляем
         dao.receiptByChecksum(sum)?.let { return@withContext Added.Duplicate(it) }
         val prepared = ReceiptImage.prepare(ctx, uri)
+        // почти тот же кадр (повторное фото / скриншот того же чека) среди чеков последних 60 дней
+        val h = ReceiptImage.hashOf(prepared)
+        val since = System.currentTimeMillis() - 60L * 86_400_000
+        val similar = if (h == null) null else dao.receiptsOnce().filter { (it.createdAt.takeIf { c -> c > 0 } ?: it.date) >= since }
+            .firstOrNull { o -> ReceiptImage.hashOfFile(o.imagePath)?.let { ReceiptImage.distance(it, h) <= ReceiptImage.SIMILAR } == true }
         val id = newId()
         // сначала файлы (через временное имя — недописанный файл не выдаём за готовый), потом запись в базе
         fun write(f: File, b: ByteArray) {
@@ -83,8 +92,18 @@ object ReceiptQueue {
             imagePath = proc.absolutePath, itemsJson = "[]", status = ReceiptStatus.QUEUED, createdAt = now, checksum = sum
         )
         dao.upsertReceipt(r)
+        if (similar != null) return@withContext Added.Similar(r, similar)
         schedule(ctx, id)
         Added.Ok(r)
+    }
+
+    /** Владелец решил: снимок не нужен (повтор) — убираем чек и файлы; в нейросеть он не отправлялся */
+    suspend fun discard(ctx: Context, id: String) = withContext(Dispatchers.IO) {
+        val dao = MonetaApp.dao
+        val r = dao.receipt(id) ?: return@withContext
+        WorkManager.getInstance(ctx).cancelUniqueWork("receipt-$id")
+        dao.upsertReceipt(r.copy(deleted = true, updatedAt = System.currentTimeMillis()))
+        originalFile(ctx, id).delete(); processedFile(ctx, id).delete()
     }
 
     /** Поставить распознавание в очередь (повторный вызов для того же чека ничего не дублирует) */

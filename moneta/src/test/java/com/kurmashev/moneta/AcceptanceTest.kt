@@ -277,6 +277,75 @@ class AcceptanceTest {
         assertTrue(r.first { it.code == "RECEIPT_DUP" }.count > 0)
     }
 
+    // ---------------- RECEIPT-002…004 ----------------
+
+    @Test fun dupDecisions_persistById_reofferAfterChange_survivesBackup() = runBlocking {
+        setupCats()
+        val day = System.currentTimeMillis()
+        val scarf = listOf(ReceiptItem("Soft Long Scarf", 1.0, 4500.0, 4500.0, "Экипировка"))
+        fun rec(store: String) = ReceiptEntity(date = day, store = store, total = 4500.0, currency = "BDT", accountId = "", imagePath = "",
+            itemsJson = ReceiptAi.itemsToJson(scarf), status = ReceiptStatus.CONFIRMED)
+        val a = rec("Sopura Silk Mills Ltd."); val b = rec("Sopura Silk Mills")
+        dao.upsertReceipt(a); dao.upsertReceipt(b)
+        assertEquals(1, ReceiptDup.pairs(dao.receiptsOnce()) { x, y -> DupDecisions.isDifferent(x, y) }.size)
+        DupDecisions.markDifferent(a, b)
+        assertEquals(0, ReceiptDup.pairs(dao.receiptsOnce()) { x, y -> DupDecisions.isDifferent(x, y) }.size)   // больше не предлагается
+        // через резервную копию (v5) решение переживает переустановку
+        val json = Backup.toJson("KZT", emptyList(), emptyList(), emptyList(), emptyList(), dupDecisions = DupDecisions.all())
+        val c = Backup.fromJson(json)
+        assertEquals(DupDecisions.all(), c.dupDecisions)
+        MonetaApp.instance.getSharedPreferences("appearance", 0).edit().remove("dupDecisions").commit()
+        assertEquals(1, ReceiptDup.pairs(dao.receiptsOnce()) { x, y -> DupDecisions.isDifferent(x, y) }.size)
+        Backup.restore(dao, c)
+        assertEquals(0, ReceiptDup.pairs(dao.receiptsOnce()) { x, y -> DupDecisions.isDifferent(x, y) }.size)
+        // существенная правка (состав) — пару предлагаем снова
+        dao.upsertReceipt(b.copy(itemsJson = ReceiptAi.itemsToJson(listOf(ReceiptItem("Soft Long Scarf", 1.0, 4400.0, 4400.0, "Экипировка"),
+            ReceiptItem("Пакет", 1.0, 100.0, 100.0, "Другое")))))
+        assertEquals(1, ReceiptDup.pairs(dao.receiptsOnce()) { x, y -> DupDecisions.isDifferent(x, y) }.size)
+    }
+
+    @Test fun savedReceipt_addMergeSplit_keepsDocumentAndBalance() = runBlocking {
+        val acc = setupCats()
+        val rid = newReceipt()
+        dao.upsertReceipt(dao.receipt(rid)!!.copy(resultJson = "{\"store\":\"KC BAZAR\"}"))
+        ReceiptSaver.confirm(ReceiptSaver.Draft(rid, "KC BAZAR", System.currentTimeMillis(), "KZT", 1250.0, items(), ReceiptPlan.Mode.ITEMS, false, acc, null))
+        val raw0 = dao.receipt(rid)!!.resultJson
+        val cat = dao.categoriesOnce().first { it.name == "Продукты" }
+        // добавить пропущенную позицию: +1 запись, +1 позиция со связью, итог документа прежний
+        val added = ReceiptSaver.addItem(rid, ReceiptItem("Хлеб", 1.0, 90.0, 90.0, "Продукты"), cat.id)!!
+        assertEquals(6, dao.opsOfReceipt(rid).size)
+        val it1 = ReceiptAi.itemsFromJson(dao.receipt(rid)!!.itemsJson)
+        assertEquals(6, it1.size); assertEquals(added.id, it1.last().opId)
+        assertEquals(1250.0, dao.receipt(rid)!!.total, 0.0)
+        val sum1 = dao.opsOfReceipt(rid).sumOf { it.amount }
+        assertEquals(1340.0, sum1, 0.001)
+        // объединить три записи: сумма та же, позиции переходят к общей записи
+        val three = dao.opsOfReceipt(rid).take(3).map { it.id }.toSet()
+        val merged = ReceiptSaver.mergeOps(rid, three)!!
+        assertEquals(4, dao.opsOfReceipt(rid).size)
+        assertEquals(sum1, dao.opsOfReceipt(rid).sumOf { it.amount }, 0.001)
+        assertTrue(ReceiptAi.itemsFromJson(dao.receipt(rid)!!.itemsJson).all { it.opId == null || dao.opsOfReceipt(rid).any { o -> o.id == it.opId } })
+        assertEquals(3, ReceiptAi.itemsFromJson(dao.receipt(rid)!!.itemsJson).count { it.opId == merged.id })
+        // разделить запись: сумма та же, записей больше на одну
+        ReceiptSaver.splitOp(rid, merged.id, 100.0, "часть")
+        assertEquals(5, dao.opsOfReceipt(rid).size)
+        assertEquals(sum1, dao.opsOfReceipt(rid).sumOf { it.amount }, 0.001)
+        // нельзя отделить всю сумму или больше
+        assertNull(ReceiptSaver.splitOp(rid, merged.id, 100000.0, ""))
+        // исходный ответ распознавания не изменился
+        assertEquals(raw0, dao.receipt(rid)!!.resultJson)
+    }
+
+    @Test fun receiptImage_dHash_similarity() {
+        val g = IntArray(72) { (it * 37) % 255 }
+        val h = com.kurmashev.moneta.receipt.ReceiptImage.dHash(g)
+        assertEquals(0, com.kurmashev.moneta.receipt.ReceiptImage.distance(h, com.kurmashev.moneta.receipt.ReceiptImage.dHash(g.copyOf())))
+        val noisy = g.copyOf().also { it[0] = it[0] + 1 }     // почти тот же кадр
+        assertTrue(com.kurmashev.moneta.receipt.ReceiptImage.distance(h, com.kurmashev.moneta.receipt.ReceiptImage.dHash(noisy)) <= com.kurmashev.moneta.receipt.ReceiptImage.SIMILAR)
+        val other = IntArray(72) { 255 - g[it] }               // совсем другой
+        assertTrue(com.kurmashev.moneta.receipt.ReceiptImage.distance(h, com.kurmashev.moneta.receipt.ReceiptImage.dHash(other)) > com.kurmashev.moneta.receipt.ReceiptImage.SIMILAR)
+    }
+
     // ---------------- Уведомления с базой ----------------
 
     @Test fun push_kaspiTitle_goesToAccount_notComment() = runBlocking {

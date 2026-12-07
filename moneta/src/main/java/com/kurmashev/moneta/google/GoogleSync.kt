@@ -578,7 +578,7 @@ object GoogleSync {
     private suspend fun backup(dao: MonetaDao, token: String, base: String) {
         // счета — вместе с закрытыми: на них ссылается история переводов
         val json = Backup.toJson(base, dao.allAccountsOnce(), dao.categoriesOnce(), dao.operationsOnce(), dao.transfersOnce(),
-            dao.tripsOnce(), dao.budgetsOnce(), dao.recurringOnce(), dao.receiptsOnce())
+            dao.tripsOnce(), dao.budgetsOnce(), dao.recurringOnce(), dao.receiptsOnce(), DupDecisions.all())
         val name = "moneta-backup-${Rates.day(System.currentTimeMillis())}.json"
         val files = listBackups(token)
         val same = files.firstOrNull { it.name == name }

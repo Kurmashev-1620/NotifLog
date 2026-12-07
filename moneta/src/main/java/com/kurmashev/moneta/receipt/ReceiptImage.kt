@@ -25,6 +25,36 @@ object ReceiptImage {
         ByteArrayOutputStream().use { b -> out.compress(Bitmap.CompressFormat.JPEG, 80, b); b.toByteArray() }
     }
 
+    // ---- RECEIPT-003: визуальное сходство (дополнительно к SHA-256 точной копии) ----
+
+    /** dHash: яркость 9×8, бит = «левая точка ярче правой». Похожие снимки дают малое расстояние Хэмминга */
+    fun dHash(gray: IntArray): Long {
+        require(gray.size == 72)
+        var h = 0L; var bit = 0
+        for (y in 0 until 8) for (x in 0 until 8) { if (gray[y * 9 + x] > gray[y * 9 + x + 1]) h = h or (1L shl bit); bit++ }
+        return h
+    }
+
+    fun distance(a: Long, b: Long) = java.lang.Long.bitCount(a xor b)
+
+    /** Порог «почти тот же кадр»: не больше 6 из 64 бит. Только подсказка — сходство само ничего не блокирует */
+    const val SIMILAR = 6
+
+    fun hashOf(jpeg: ByteArray): Long? = try {
+        val o = BitmapFactory.Options().apply { inSampleSize = 8 }
+        val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, o) ?: null
+        bmp?.let { b ->
+            val s = Bitmap.createScaledBitmap(b, 9, 8, true)
+            val g = IntArray(72) { i -> val c = s.getPixel(i % 9, i / 9); ((c shr 16 and 255) * 299 + (c shr 8 and 255) * 587 + (c and 255) * 114) / 1000 }
+            dHash(g)
+        }
+    } catch (_: Throwable) { null }
+
+    private val cache = HashMap<String, Long>()
+    fun hashOfFile(path: String): Long? = synchronized(cache) { cache[path] } ?: try {
+        val f = File(path); if (!f.exists()) null else hashOf(f.readBytes())?.also { synchronized(cache) { cache[path] = it } }
+    } catch (_: Throwable) { null }
+
     /** Сохраняем фото чека в память приложения */
     fun save(ctx: Context, id: String, jpeg: ByteArray): String {
         val dir = File(ctx.filesDir, "receipts").apply { mkdirs() }

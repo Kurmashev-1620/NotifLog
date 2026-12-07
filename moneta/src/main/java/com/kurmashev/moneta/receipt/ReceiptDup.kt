@@ -73,4 +73,26 @@ object ReceiptDup {
                 Match(o, level, why)
             }.toList()
     }
+
+    /** Пара возможных повторов для центра дубликатов (RECEIPT-001) */
+    data class Pair2(val a: ReceiptEntity, val b: ReceiptEntity, val level: Level, val reasons: List<String>) {
+        val key get() = if (a.id < b.id) "${a.id}|${b.id}" else "${b.id}|${a.id}"
+    }
+
+    /**
+     * Все пары возможных повторов среди чеков (кроме отклонённых и удалённых), без тех, что владелец уже отметил
+     * «разные покупки» (если с тех пор чеки не менялись). Сначала вероятные.
+     */
+    fun pairs(all: List<ReceiptEntity>, isDifferent: (ReceiptEntity, ReceiptEntity) -> Boolean): List<Pair2> {
+        val live = all.filter { !it.deleted && it.status != ReceiptStatus.REJECTED && it.status !in ReceiptStatus.ACTIVE }
+        val seen = HashSet<String>()
+        val out = ArrayList<Pair2>()
+        for (r in live) for (m in check(r, live)) {
+            val p = Pair2(r, m.other, m.level, m.reasons)
+            if (!seen.add(p.key)) continue
+            if (isDifferent(r, m.other)) continue
+            out += p
+        }
+        return out.sortedWith(compareBy<Pair2> { it.level.ordinal }.thenByDescending { maxOf(it.a.date, it.b.date) })
+    }
 }

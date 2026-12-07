@@ -190,6 +190,92 @@ object ReceiptSaver {
         return plan!!
     }
 
+    // ---------------- RECEIPT-004: позиции сохранённого чека ----------------
+    // Исходные данные документа — фото и ответ распознавания (resultJson) — не меняются никогда.
+    // Меняются только записи в учёте и рабочий список позиций (itemsJson) со связями позиция → запись.
+
+    /** ID новой записи: в чеке, привязанном к уведомлению, — «<id списания>-…», чтобы при удалении чека собраться в списание */
+    private fun childId(ops: List<OperationEntity>): String = bankOp(ops)?.let { "${it.id}-${newId().take(8)}" } ?: newId()
+
+    /** Добавить пропущенную позицию: новая запись в учёте (сумма — в валюте записей чека) и позиция со связью на неё */
+    suspend fun addItem(receiptId: String, item: ReceiptItem, categoryId: String): OperationEntity? {
+        val dao = MonetaApp.dao
+        var made: OperationEntity? = null
+        MonetaApp.instance.db.withTransaction {
+            val r = dao.receipt(receiptId) ?: return@withTransaction
+            val ops = dao.opsOfReceipt(receiptId)
+            val ref = ops.firstOrNull()
+            val accountId = ref?.accountId ?: r.accountId
+            val acc = dao.allAccountsOnce().firstOrNull { it.id == accountId } ?: return@withTransaction
+            val cur = ref?.currency ?: acc.currency
+            val rate = ref?.rate ?: 1.0
+            val now = System.currentTimeMillis()
+            val op = OperationEntity(id = childId(ops), type = OpType.EXPENSE, amount = r2(item.sum), currency = cur,
+                amountBase = r2(item.sum * rate), rate = rate, accountId = acc.id, categoryId = categoryId,
+                date = ref?.date ?: r.date, comment = item.name + if (item.qty > 1) " ×${fmtQty(item.qty)}" else "",
+                source = ref?.source ?: Source.RECEIPT, receiptId = r.id, tripId = ref?.tripId, updatedAt = now)
+            dao.upsertOperation(op)
+            val items = ReceiptAi.itemsFromJson(r.itemsJson) + item.copy(opId = op.id)
+            dao.upsertReceipt(r.copy(itemsJson = ReceiptAi.itemsToJson(items), updatedAt = now))
+            made = op
+        }
+        return made
+    }
+
+    private fun fmtQty(q: Double) = if (q % 1.0 == 0.0) q.toLong().toString() else q.toString()
+
+    /**
+     * Объединить выбранные записи в одну: сумма — общая, категория и дата — первой (или списания банка, если оно выбрано),
+     * комментарии — через «+». Позиции переходят к общей записи. Сумма по счёту не меняется.
+     */
+    suspend fun mergeOps(receiptId: String, ids: Set<String>): OperationEntity? {
+        if (ids.size < 2) return null
+        val dao = MonetaApp.dao
+        var res: OperationEntity? = null
+        MonetaApp.instance.db.withTransaction {
+            val ops = dao.opsOfReceipt(receiptId)
+            val sel = ops.filter { it.id in ids }
+            if (sel.size < 2) return@withTransaction
+            val bank = bankOp(ops)
+            val target = sel.firstOrNull { it.id == bank?.id } ?: sel.first()
+            val sum = r2(sel.sumOf { it.amount })
+            val now = System.currentTimeMillis()
+            val merged = target.copy(amount = sum, amountBase = r2(sum * target.rate),
+                comment = sel.map { it.comment }.filter { it.isNotBlank() }.distinct().joinToString(" + ").take(200), updatedAt = now)
+            dao.upsertOperation(merged)
+            val gone = sel.filter { it.id != target.id }
+            gone.forEach { dao.upsertOperation(it.copy(deleted = true, updatedAt = now)) }
+            val r = dao.receipt(receiptId)
+            if (r != null) {
+                val goneIds = gone.map { it.id }.toSet()
+                val items = ReceiptAi.itemsFromJson(r.itemsJson).map { if (it.opId in goneIds) it.copy(opId = target.id) else it }
+                dao.upsertReceipt(r.copy(itemsJson = ReceiptAi.itemsToJson(items), updatedAt = now))
+            }
+            res = merged
+        }
+        return res
+    }
+
+    /** Разделить запись: часть суммы — в новую запись (той же категории, или указанной); сумма по счёту не меняется */
+    suspend fun splitOp(receiptId: String, opId: String, part: Double, comment: String, categoryId: String? = null): OperationEntity? {
+        val dao = MonetaApp.dao
+        var made: OperationEntity? = null
+        MonetaApp.instance.db.withTransaction {
+            val ops = dao.opsOfReceipt(receiptId)
+            val o = ops.firstOrNull { it.id == opId } ?: return@withTransaction
+            val p = r2(part)
+            if (p <= 0 || p >= o.amount) return@withTransaction
+            val now = System.currentTimeMillis()
+            val rest = r2(o.amount - p)
+            dao.upsertOperation(o.copy(amount = rest, amountBase = r2(rest * o.rate), updatedAt = now))
+            val n = o.copy(id = childId(ops), amount = p, amountBase = r2(p * o.rate), comment = comment.ifBlank { o.comment },
+                categoryId = categoryId ?: o.categoryId, updatedAt = now)
+            dao.upsertOperation(n)
+            made = n
+        }
+        return made
+    }
+
     /** Одна категория выбранным записям; связи с чеком и платежом не трогаются (receiptId, id операции, opId позиций) */
     suspend fun setCategory(ids: Collection<String>, categoryId: String) {
         val dao = MonetaApp.dao
