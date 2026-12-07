@@ -44,8 +44,8 @@ object KnowledgeBackup {
 
     fun entry(name: String, kind: String, version: Int, text: String) = Entry(name, kind, version, sha256(text), text.toByteArray(Charsets.UTF_8).size)
 
-    fun parseManifest(s: String?): Manifest? = try {
-        val o = JSONObject(s ?: return null)
+    fun parseManifest(s: String?): Manifest? = if (s == null) null else try {
+        val o = JSONObject(s)
         if (o.optString("kind") != "manifest") null
         else Manifest(o.getString("generation"), o.optLong("created"), (0 until o.getJSONArray("files").length()).map { o.getJSONArray("files").getJSONObject(it) }.map {
             Entry(it.getString("name"), it.getString("kind"), it.optInt("version"), it.getString("sha256"), it.optInt("size"))
