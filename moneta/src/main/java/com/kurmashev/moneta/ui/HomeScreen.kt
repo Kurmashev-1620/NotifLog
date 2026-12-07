@@ -267,6 +267,8 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                 Text("Категории", color = C.Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(start = 22.dp, top = 20.dp, bottom = 8.dp))
             }
+            // есть ли хоть одна категория с подкатегориями — тогда место под стрелку есть во всех строках
+            val anySubs = slices.any { sl -> subBreak[sl.category.id].orEmpty().any { it.first != null } }
             itemsIndexed(slices, key = { _, s -> s.category.id }) { i, s ->
                 val parts = subBreak[s.category.id].orEmpty()
                 val canExpand = parts.any { it.first != null }
@@ -281,7 +283,8 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                     if (i > 0) HorizontalDivider(Modifier.padding(start = 58.dp), color = ZC.Divider, thickness = 1.dp)
                     CategoryRow(s, shownCur, maxShare, canExpand, open, catBudget[s.category.id]?.amount,
                         onToggle = { if (open) expanded.remove(s.category.id) else expanded.add(s.category.id) },
-                        subs = parts.filter { canExpand }.map { (cid, sum) -> (cid?.let { id -> cats.firstOrNull { it.id == id }?.name } ?: "Без подкатегории") to sum }
+                        subs = parts.filter { canExpand }.map { (cid, sum) -> (cid?.let { id -> cats.firstOrNull { it.id == id }?.name } ?: "Без подкатегории") to sum },
+                        slot = anySubs
                     ) { onCategory(s.category.id, ptype, offset, filter) }
                 }
             }
@@ -604,7 +607,7 @@ fun pct(share: Double): String = if (Privacy.hide) "•••" else if (share > 
 @Composable
 private fun CategoryRow(
     s: CatSlice, cur: String, maxShare: Double, canExpand: Boolean, open: Boolean, budget: Double?, onToggle: () -> Unit,
-    subs: List<Pair<String, Double>>, onClick: () -> Unit
+    subs: List<Pair<String, Double>>, slot: Boolean = canExpand, onClick: () -> Unit
 ) {
     val col = C.cat(s.category.color)
     Column(Modifier.fillMaxWidth()) {
@@ -629,14 +632,21 @@ private fun CategoryRow(
                     Spacer(Modifier.width(10.dp))
                     Text(if (budget != null) "из ${moneyShort(budget, cur)}" else pct(s.share),
                         color = C.Dim, fontSize = 12.sp, style = Tnum)
+                    // Стрелка подкатегорий — после процентов, во второй строке: сумма у всех категорий стоит
+                    // на одном месте у правого края. Место под стрелку есть в каждой строке списка (slot),
+                    // чтобы полосы тоже заканчивались одинаково. Область нажатия 36 dp, высота строки не растёт.
+                    if (slot) {
+                        Spacer(Modifier.width(4.dp))
+                        Box(Modifier.size(width = 20.dp, height = 16.dp), contentAlignment = Alignment.Center) {
+                            if (canExpand) {
+                                val rot by animateFloatAsState(if (open) 180f else 0f, Motion.tween(Motion.EXPAND), label = "chev")
+                                Icon(Icons.Filled.ExpandMore, if (open) "Свернуть подкатегории" else "Подкатегории", tint = C.Dim,
+                                    modifier = Modifier.requiredSize(36.dp).clip(CircleShape).clickable(onClick = onToggle).padding(8.dp)
+                                        .graphicsLayer { rotationZ = rot })
+                            }
+                        }
+                    }
                 }
-            }
-            if (canExpand) {
-                Spacer(Modifier.width(6.dp))
-                val rot by animateFloatAsState(if (open) 180f else 0f, Motion.tween(Motion.EXPAND), label = "chev")
-                Icon(Icons.Filled.ExpandMore, if (open) "Свернуть подкатегории" else "Подкатегории", tint = C.Dim,
-                    modifier = Modifier.size(Z.touch - 8.dp).clip(CircleShape).clickable(onClick = onToggle).padding(6.dp)
-                        .graphicsLayer { rotationZ = rot })
             }
         }
         AnimatedVisibility(open && subs.isNotEmpty(), enter = Motion.expandIn, exit = Motion.collapseOut) {
@@ -648,7 +658,6 @@ private fun CategoryRow(
                     Text(name, color = if (name == "Без подкатегории") C.Dim else C.Text, fontSize = 14.sp,
                         modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(money(sum, cur), color = C.Text, fontSize = 14.sp, style = Tnum)
-                    Spacer(Modifier.width(if (canExpand) 34.dp else 0.dp))
                 }
             }
         }

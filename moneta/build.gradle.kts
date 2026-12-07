@@ -15,7 +15,7 @@ android {
         targetSdk = 34
         // Номер сборки GitHub Actions — каждая новая сборка «новее» предыдущей, обновление ставится поверх
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 9
-        versionName = "1.6.2"
+        versionName = "1.6.3"
     }
 
     signingConfigs {
