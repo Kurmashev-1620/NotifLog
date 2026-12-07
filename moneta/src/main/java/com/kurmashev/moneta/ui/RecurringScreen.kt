@@ -56,7 +56,7 @@ fun RecurringScreen(onBack: () -> Unit) {
                 IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
                 Text("Регулярные платежи", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             }
-            LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 100.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, Z.fabSafe), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (list.isNotEmpty()) item {
                     Text("Обязательные расходы ≈ ${money(monthly, base)} в месяц", color = C.Dim, fontSize = 13.sp)
                 }

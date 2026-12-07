@@ -11,6 +11,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -160,16 +161,26 @@ fun ScanScreen(onOpen: (String) -> Unit) {
             }
             if (receipts.isNotEmpty()) {
                 item {
-                    // счётчики — сразу видно, что ждёт внимания
+                    // UI-003: карточки-счётчики и есть фильтры. Повторное нажатие — снова все чеки
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Counter("В обработке", working.size, C.Dim, Modifier.weight(1f)) { filter = RFilter.WORK }
-                        Counter("На проверке", review.size, C.Gold, Modifier.weight(1f)) { filter = RFilter.REVIEW }
-                        Counter("Ошибки", errors.size, C.Expense, Modifier.weight(1f)) { filter = RFilter.ERR }
+                        fun toggle(f: RFilter) { filter = if (filter == f) RFilter.ALL else f }
+                        Counter("Обработка", working.size, C.Dim, filter == RFilter.WORK, Modifier.weight(1f)) { toggle(RFilter.WORK) }
+                        Counter("Проверка", review.size, C.Gold, filter == RFilter.REVIEW, Modifier.weight(1f)) { toggle(RFilter.REVIEW) }
+                        Counter("Ошибки", errors.size, C.Expense, filter == RFilter.ERR, Modifier.weight(1f)) { toggle(RFilter.ERR) }
                     }
                 }
                 item {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        RFilter.values().forEach { f -> Chip(f.title, filter == f) { filter = f } }
+                    // заголовок списка: что показано; «Все чеки» — сброс фильтра; «Архив» — сохранённые и отклонённые
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(when (filter) { RFilter.ALL -> "Все чеки"; RFilter.WORK -> "В обработке"; RFilter.REVIEW -> "На проверке"
+                            RFilter.ERR -> "С ошибками"; RFilter.ARCHIVE -> "Архив" } + " · ${shown.size}",
+                            color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        if (filter != RFilter.ARCHIVE && archive.isNotEmpty())
+                            Text("Архив", color = C.Gold, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(50))
+                                .clickable { filter = RFilter.ARCHIVE }.padding(horizontal = 10.dp, vertical = 6.dp))
+                        if (filter != RFilter.ALL)
+                            Text("Все чеки", color = C.Gold, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(50))
+                                .clickable { filter = RFilter.ALL }.padding(horizontal = 10.dp, vertical = 6.dp))
                     }
                 }
                 if (shown.isEmpty()) item { Text("Пусто", color = C.Dim, fontSize = 14.sp) }
@@ -185,10 +196,13 @@ fun ScanScreen(onOpen: (String) -> Unit) {
 }
 
 @Composable
-private fun Counter(title: String, n: Int, color: Color, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(C.Card).clickable(onClick = onClick).padding(10.dp)) {
-        Text("$n", color = if (n > 0) color else C.Dim, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(title, color = C.Dim, fontSize = 12.sp, maxLines = 1)
+private fun Counter(title: String, n: Int, color: Color, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val border by androidx.compose.animation.animateColorAsState(if (selected) color.copy(alpha = 0.9f) else ZC.Divider,
+        Motion.tween(Motion.TAB), label = "cnt")
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(if (selected) ZC.Elevated else C.Card)
+        .border(if (selected) 1.5.dp else 1.dp, border, RoundedCornerShape(14.dp)).pressable(haptic = true, onClick = onClick).padding(10.dp)) {
+        Text("$n", color = if (n > 0) color else C.Dim, fontSize = 20.sp, fontWeight = FontWeight.Bold, style = Tnum)
+        Text(title, color = if (selected) C.Text else C.Dim, fontSize = 12.sp, maxLines = 1)
     }
 }
 
@@ -254,7 +268,13 @@ private fun ReceiptRow(r: ReceiptEntity, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(r.store.ifBlank { "Чек №${r.id.take(4).uppercase()}" }, color = C.Text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(dayTitle(r.date) + " · " + st + if (r.driveFileId != null) " · на Диске ✓" else "", color = if (st == "сохранён") C.Dim else col, fontSize = 13.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(dayTitle(r.date) + " · " + st, color = if (st == "сохранён") C.Dim else col, fontSize = 13.sp, maxLines = 1,
+                    modifier = Modifier.weight(1f, fill = false))
+                // UI-003: компактный знак облака — фото чека сохранено на Google Диске
+                if (r.driveFileId != null) Icon(Icons.Filled.CloudDone, "Фото на Google Диске", tint = C.Dim,
+                    modifier = Modifier.padding(start = 6.dp).size(14.dp))
+            }
         }
         if (r.total > 0) Text(money(r.total, r.currency), color = if (r.status == ReceiptStatus.REJECTED) C.Dim else C.Text, fontWeight = FontWeight.Medium)
     }

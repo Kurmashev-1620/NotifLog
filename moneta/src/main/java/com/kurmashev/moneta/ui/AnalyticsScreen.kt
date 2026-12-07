@@ -52,8 +52,8 @@ fun AnalyticsScreen(onBack: () -> Unit) {
             // ---- Итог периода ----
             Card {
                 Row {
-                    Stat("Доходы", "+" + money(s.income, base), C.Income, Modifier.weight(1f))
-                    Stat("Расходы", "−" + money(s.expense, base), C.Expense, Modifier.weight(1f))
+                    Stat("Доходы", signedMoney("+", s.income, base), C.Income, Modifier.weight(1f))
+                    Stat("Расходы", signedMoney("−", s.expense, base), C.Expense, Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(10.dp))
                 Row {
@@ -85,7 +85,7 @@ fun AnalyticsScreen(onBack: () -> Unit) {
                             Spacer(Modifier.width(10.dp))
                             Text(c?.name ?: "—", color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Column(horizontalAlignment = Alignment.End) {
-                                Text((if (dl.diff >= 0) "+" else "−") + money(kotlin.math.abs(dl.diff), base),
+                                Text(signedMoney(if (dl.diff >= 0) "+" else "−", kotlin.math.abs(dl.diff), base),
                                     color = if (dl.diff > 0) C.Expense else C.Income, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 Text(dl.pct?.let { "${if (it >= 0) "+" else ""}${Math.round(it)}%" } ?: "новое", color = C.Dim, fontSize = 11.sp)
                             }

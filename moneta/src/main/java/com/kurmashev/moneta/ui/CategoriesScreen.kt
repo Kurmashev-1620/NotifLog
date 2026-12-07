@@ -83,7 +83,7 @@ fun CategoriesScreen(initialType: String = OpType.EXPENSE, onBack: () -> Unit) {
                     }
                 }) { Text("Сделать", color = C.Gold) }
             }
-            LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp)) {
+            LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = Z.fabSafe)) {
                 roots.forEach { r ->
                     val kids = typeCats.filter { it.parentId == r.id }.sortedWith(compareBy<CategoryEntity> { it.sort }.thenBy { it.name })
                     item(key = r.id) {

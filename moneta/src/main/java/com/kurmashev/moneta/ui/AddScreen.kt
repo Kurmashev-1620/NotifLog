@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import com.kurmashev.moneta.receipt.Merchants
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -57,6 +58,7 @@ import java.util.Locale
 fun AddScreen(
     initialType: String, editId: String?, onTransfer: () -> Unit = {}, onCategories: () -> Unit = {},
     presetCategory: String? = null, presetAccount: String? = null, viewFrom: Long = 0L, viewTo: Long = 0L,
+    onReceipt: (String) -> Unit = {},
     onDone: () -> Unit
 ) {
     val dao = MonetaApp.dao
@@ -221,15 +223,17 @@ fun AddScreen(
                     .padding(horizontal = 16.dp).padding(bottom = 16.dp)
             ) {
                 // ---- Сумма: можно писать «1500*3+200», ответ виден сразу ----
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val color = if (type == OpType.EXPENSE) C.Expense else C.Income
                     BasicTextField(
                         value = expr,
                         onValueChange = { v -> expr = v.filter { it.isDigit() || it in ".,+-−*/×÷() " }.take(40) },
                         singleLine = true,
+                        // UI-006: разделители разрядов только при показе («12 500»); в самом поле — цифры как введены
+                        visualTransformation = GroupDigits,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        textStyle = TextStyle(color = color, fontSize = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End),
+                        textStyle = Tnum.merge(TextStyle(color = color, fontSize = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End)),
                         cursorBrush = SolidColor(C.Gold),
                         modifier = Modifier.weight(1f).focusRequester(amountFocus),
                         decorationBox = { inner ->
@@ -251,11 +255,19 @@ fun AddScreen(
                 }
                 if (needRate) {
                     val rate = (if (!rateEdited) exactRate else null) ?: rateText.replace(',', '.').toDoubleOrNull()
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                        Text("Курс 1 ${symbol(accCur)} =", color = C.Dim, fontSize = 13.sp)
+                    // UI-006: курс — одна компактная строка «≈ сумма · курс ✎»; поле ввода — только по нажатию
+                    var rateOpen by remember { mutableStateOf(false) }
+                    if (!rateOpen) Row(Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).clickable { rateOpen = true }
+                        .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                        Text((if (amount != null && rate != null) "≈ ${money(amount * rate, base)} · " else "") + "курс ${rateText.ifBlank { "—" }}",
+                            color = C.Dim, fontSize = 13.sp, style = Tnum)
+                        Icon(Icons.Filled.Edit, "Изменить курс", tint = C.Gold, modifier = Modifier.padding(start = 6.dp).size(16.dp))
+                    } else Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                        Text("1 ${symbol(accCur)} =", color = C.Dim, fontSize = 13.sp)
                         BasicField(rateText, { rateText = it; rateEdited = true }, "курс", Modifier.width(110.dp))
-                        Text(symbol(base) + if (amount != null && rate != null) "  → ${money(amount * rate, base)}" else "",
-                            color = C.Dim, fontSize = 13.sp)
+                        Text(symbol(base) + if (amount != null && rate != null) "  ≈ ${money(amount * rate, base)}" else "",
+                            color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        IconButton({ rateOpen = false }) { Icon(Icons.Filled.Check, "Готово", tint = C.Gold) }
                     }
                 }
 
@@ -296,16 +308,18 @@ fun AddScreen(
                 }
 
                 // ---- Подкатегория выбранной категории + поиск / добавление ----
+                // UI-006: вместо длинной инструкции — понятное действие «Выбрать или создать»
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Label("Подкатегория", Modifier.weight(1f))
-                    if (selRoot != null) IconButton({ subSearch = if (subSearch == null) "" else null }) {
-                        Icon(if (subSearch == null) Icons.Filled.Search else Icons.Filled.Close, "Поиск", tint = C.Mint)
-                    }
+                    if (selRoot != null) Text(if (subSearch == null) "Выбрать или создать" else "Готово", color = C.Gold, fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(50)).clickable { subSearch = if (subSearch == null) "" else null }
+                            .padding(horizontal = 10.dp, vertical = 6.dp))
                 }
-                if (selRoot == null) Text("Выберите категорию — здесь появятся её подкатегории", color = C.Dim, fontSize = 13.sp)
+                if (selRoot == null) Text("Сначала выберите категорию", color = C.Dim, fontSize = 13.sp)
                 else {
                     val q = subSearch?.trim().orEmpty()
-                    if (subSearch != null) BasicField(subSearch!!, { subSearch = it }, "Найти или добавить, например «Витамины»",
+                    if (subSearch != null) BasicField(subSearch!!, { subSearch = it }, "Название подкатегории",
                         Modifier.fillMaxWidth())
                     val shown = if (q.isEmpty()) subs else subs.filter { it.name.contains(q, true) }
                     // совпадения в других категориях того же типа — можно выбрать сразу
@@ -314,8 +328,8 @@ fun AddScreen(
                     }
                     val chips = shown.map { it to it.name } + elsewhere.map { it to fullName(it, cats) }
                     val exact = (subs + elsewhere).any { it.name.equals(q, true) }
-                    if (chips.isEmpty() && q.isEmpty())
-                        Text("Подкатегорий пока нет — нажмите 🔍 и впишите название, чтобы добавить", color = C.Dim, fontSize = 13.sp)
+                    if (chips.isEmpty() && q.isEmpty() && subSearch == null)
+                        Text("Подкатегорий пока нет", color = C.Dim, fontSize = 13.sp)
                     // две строки, листаются вбок
                     val rows = listOf(chips.filterIndexed { i, _ -> i % 2 == 0 }, chips.filterIndexed { i, _ -> i % 2 == 1 })
                     Column(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp)) {
@@ -378,21 +392,44 @@ fun AddScreen(
                 // ---- Комментарий ----
                 Label("Комментарий")
                 BasicField(comment, { comment = it }, "Магазин, заметка…", Modifier.fillMaxWidth())
+
+                // UI-006: продавец и связанный чек — если операция пришла из чека
+                val rid = editing?.receiptId
+                if (rid != null) {
+                    val receipt by remember(rid) { dao.receiptFlow(rid) }.collectAsState(null)
+                    receipt?.let { r ->
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).clickable { onReceipt(r.id) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.ReceiptLong, null, tint = C.Gold)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(Merchants.display(r.store).ifBlank { "Чек" }, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                Text("Чек · ${money(r.total, r.currency)}", color = C.Dim, fontSize = 12.sp, style = Tnum)
+                            }
+                            Icon(Icons.Filled.ChevronRight, "Открыть чек", tint = C.Dim)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
             }
 
             // ---- Кнопка сохранения ----
             // UI-006: кнопка закреплена под прокручиваемой формой, а не поверх неё — дату и комментарий она больше не закрывает,
             // а с открытой клавиатурой поднимается над ней
             val ready = amount != null && amount != 0.0 && categoryId != null
-            Button(
-                onClick = { save() },
-                enabled = !saving,
-                colors = ButtonDefaults.buttonColors(containerColor = if (ready) C.Gold else C.Gold.copy(alpha = 0.45f), contentColor = C.OnAccent,
-                    disabledContainerColor = C.Gold.copy(alpha = 0.45f), disabledContentColor = C.OnAccent),
-                shape = RoundedCornerShape(28.dp),
-                modifier = Modifier.fillMaxWidth().background(C.Bg).navigationBarsPadding().imePadding()
-                    .padding(horizontal = 40.dp, vertical = 10.dp).height(54.dp)
-            ) { Text(if (editing != null) "Сохранить" else "Добавить", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
+            // закреплённая нижняя область: своя подложка и линия, системные отступы и клавиатура
+            Column(Modifier.fillMaxWidth().background(C.Bg).navigationBarsPadding().imePadding()) {
+                HorizontalDivider(color = ZC.Divider, thickness = 1.dp)
+                Button(
+                    onClick = { save() },
+                    enabled = !saving,
+                    colors = ButtonDefaults.buttonColors(containerColor = if (ready) C.Gold else C.Gold.copy(alpha = 0.45f), contentColor = C.OnAccent,
+                        disabledContainerColor = C.Gold.copy(alpha = 0.45f), disabledContentColor = C.OnAccent),
+                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Z.gutter, vertical = 10.dp).height(Z.button)
+                ) { Text(if (editing != null) "Сохранить" else "Добавить", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+            }
         }
     }
 
@@ -426,7 +463,7 @@ fun AddScreen(
 
 @Composable
 private fun Label(text: String, modifier: Modifier = Modifier) {
-    Text(text, color = C.Dim, fontSize = 14.sp, modifier = modifier.padding(top = 18.dp, bottom = 8.dp))
+    Text(text, color = C.Dim, fontSize = 13.sp, modifier = modifier.padding(top = 12.dp, bottom = 6.dp))
 }
 
 @Composable
@@ -643,5 +680,43 @@ fun Keypad(onKey: (String) -> Unit, onSave: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Разделители разрядов в поле суммы (UI-006): «12500*3» показывается как «12 500*3».
+ * Меняется только отображение — в выражении остаются цифры как введены; дробная часть после «,»/«.» не группируется.
+ */
+object GroupDigits : androidx.compose.ui.text.input.VisualTransformation {
+    override fun filter(text: androidx.compose.ui.text.AnnotatedString): androidx.compose.ui.text.input.TransformedText {
+        val src = text.text
+        val out = StringBuilder()
+        val o2t = IntArray(src.length + 1)
+        var i = 0
+        while (i < src.length) {
+            if (src[i].isDigit() && (i == 0 || src[i - 1] !in ".,")) {
+                var j = i; while (j < src.length && src[j].isDigit()) j++
+                val n = j - i
+                for (k in i until j) {
+                    if (k > i && (j - k) % 3 == 0 && n > 3) out.append(' ')
+                    o2t[k] = out.length; out.append(src[k])
+                }
+                i = j
+            } else if (src[i].isDigit()) {
+                // дробная часть: без группировки
+                var j = i; while (j < src.length && src[j].isDigit()) { o2t[j] = out.length; out.append(src[j]); j++ }
+                i = j
+            } else { o2t[i] = out.length; out.append(src[i]); i++ }
+        }
+        o2t[src.length] = out.length
+        val t2o = IntArray(out.length + 1)
+        // курсор в показанном тексте → позиция в исходном: сколько исходных символов стоит левее
+        var k = 0
+        for (t in 0..out.length) { while (k < src.length && o2t[k] < t) k++; t2o[t] = k }
+        return androidx.compose.ui.text.input.TransformedText(androidx.compose.ui.text.AnnotatedString(out.toString()),
+            object : androidx.compose.ui.text.input.OffsetMapping {
+                override fun originalToTransformed(offset: Int) = o2t[offset.coerceIn(0, src.length)]
+                override fun transformedToOriginal(offset: Int) = t2o[offset.coerceIn(0, out.length)]
+            })
     }
 }

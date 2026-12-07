@@ -14,6 +14,9 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -110,8 +113,8 @@ fun AccountScreen(
             if (acc != null) Column(Modifier.padding(horizontal = Z.gutter).padding(top = 12.dp)) {
                 // итоги периода
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MiniStat("Доходы", "+" + money(inc, acc.currency), C.Income, Modifier.weight(1f))
-                    MiniStat("Расходы", "−" + money(exp, acc.currency), C.Expense, Modifier.weight(1f))
+                    MiniStat("Доходы", signedMoney("+", inc, acc.currency), C.Income, Modifier.weight(1f))
+                    MiniStat("Расходы", signedMoney("−", exp, acc.currency), C.Expense, Modifier.weight(1f))
                 }
                 // мини-график остатка: только по реальным операциям и переводам этого счёта
                 BalanceSpark(accountId, bal[acc.id] ?: 0.0, since, ops, transfers, acc.currency)
@@ -131,7 +134,7 @@ fun AccountScreen(
                 }
             }
             if (rows.isEmpty()) { Empty("Нет записей", "За выбранный период по этому счёту ничего нет"); return@Column }
-            LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 96.dp)) {
+            LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, Z.fabSafe)) {
                 days.forEach { (day, l) ->
                     item(key = "d$day") {
                         Text(dayTitle(day), color = C.Dim, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 4.dp))
@@ -160,57 +163,128 @@ private fun MiniStat(title: String, value: String, color: androidx.compose.ui.gr
     }
 }
 
+/** Точка графика остатка: момент и остаток после всех изменений этого дня */
+data class BalStep(val t: Long, val v: Double, val delta: Double)
+
 /**
- * Остаток счёта на конец каждого дня периода: сегодняшний баланс минус всё, что изменило его позже.
- * Если за период нет ни одной записи, графика нет — рисовать «ровную линию» без данных не нужно.
+ * Ступени остатка (UI-005, ZENI-AUDIT 14.4). Только визуализация: финансовая модель не меняется.
+ * Остаток на начало периода = текущий баланс (начальный остаток + вся история) − все изменения начиная с начала периода.
+ * Изменения одного дня сливаются в одну ступень. Без изменений за период — две точки с одинаковым остатком (ровная линия).
+ * Переводы счёта самому себе учитываются так же, как в balances(): −fromAmount + toAmount.
  */
+fun balanceSteps(accountId: String, balance: Double, since: Long, now: Long, ops: List<OperationEntity>, transfers: List<TransferEntity>): List<BalStep> {
+    val ch = ArrayList<Pair<Long, Double>>()
+    ops.filter { it.accountId == accountId }.forEach { ch += it.date to (if (it.type == OpType.INCOME) it.amount else -it.amount) }
+    transfers.forEach { t ->
+        if (t.fromAccountId == accountId) ch += t.date to -t.fromAmount
+        if (t.toAccountId == accountId) ch += t.date to t.toAmount
+    }
+    val start = if (since > 0) since else (ch.minOfOrNull { it.first }?.let { startOfDay(it) } ?: startOfDay(now))
+    val inside = ch.filter { it.first >= start }.sortedBy { it.first }
+    var v = balance - inside.sumOf { it.second }
+    val out = arrayListOf(BalStep(start, Math.round(v * 100) / 100.0, 0.0))
+    inside.groupBy { startOfDay(it.first) }.toSortedMap().forEach { (_, l) ->
+        val d = l.sumOf { it.second }
+        if (kotlin.math.abs(d) < 0.005) return@forEach
+        v += d
+        out += BalStep(l.first().first, Math.round(v * 100) / 100.0, Math.round(d * 100) / 100.0)
+    }
+    val end = maxOf(now, out.last().t)
+    out += BalStep(end, out.last().v, 0.0)
+    return out
+}
+
 @Composable
 private fun BalanceSpark(accountId: String, balance: Double, since: Long, ops: List<OperationEntity>, transfers: List<TransferEntity>, cur: String) {
-    val pts = remember(accountId, balance, since, ops, transfers) {
-        val changes = ArrayList<Pair<Long, Double>>()
-        ops.filter { it.accountId == accountId }.forEach { changes += it.date to (if (it.type == OpType.INCOME) it.amount else -it.amount) }
-        transfers.forEach { t ->
-            if (t.fromAccountId == accountId && t.toAccountId != accountId) changes += t.date to -t.fromAmount
-            if (t.toAccountId == accountId && t.fromAccountId != accountId) changes += t.date to t.toAmount
-        }
-        val start = if (since > 0) since else (changes.minOfOrNull { it.first } ?: return@remember emptyList())
-        if (changes.none { it.first >= start }) return@remember emptyList()
-        val day = 86_400_000L
-        val today = startOfDay(System.currentTimeMillis()) + day
-        val days = ((today - startOfDay(start)) / day).toInt().coerceAtLeast(1)
-        val step = maxOf(1, days / 120)                         // не больше ~120 точек
-        val sorted = changes.sortedBy { it.first }
-        (0..days step step).map { k ->
-            val end = startOfDay(start) + (k + 1) * day
-            balance - sorted.filter { it.first >= end }.sumOf { it.second }
-        }.let { if (it.last() != balance) it + balance else it }
-    }
-    if (pts.size < 2) return
-    val gold = C.Gold
+    val steps = remember(accountId, balance, since, ops, transfers) { balanceSteps(accountId, balance, since, System.currentTimeMillis(), ops, transfers) }
+    val changes = steps.filter { it.delta != 0.0 }
+    var stepMode by remember { mutableStateOf(SparkMode.step) }
+    var sel by remember(steps) { mutableStateOf<BalStep?>(null) }
+    val gold = C.Gold; val dim = C.Dim; val bg = C.Card
     val grow = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(pts) { grow.snapTo(0f); grow.animateTo(1f, Motion.tween(Motion.CHART * 2)) }
-    val lo = pts.min(); val hi = pts.max()
-    Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp)) {
-        Row {
+    LaunchedEffect(steps) { grow.snapTo(0f); grow.animateTo(1f, Motion.tween(Motion.CHART * 2)) }
+    val lo = steps.minOf { it.v }; val hi = steps.maxOf { it.v }
+    val t0 = steps.first().t; val t1 = steps.last().t
+    val tm = androidx.compose.ui.text.rememberTextMeasurer()
+    val labelStyle = Tnum.merge(androidx.compose.ui.text.TextStyle(color = dim, fontSize = 10.sp))
+    val view = androidx.compose.ui.platform.LocalView.current
+    Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Остаток", color = C.Dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            if (!Privacy.hide) Text("${money(lo, cur)} … ${money(hi, cur)}", color = C.Dim, fontSize = 11.sp, style = Tnum)
+            // режим: ступени (деньги меняются в момент операции) или сглаженная линия
+            listOf(true to "Ступени", false to "Линия").forEach { (m, l) ->
+                Text(l, color = if (stepMode == m) C.Text else ZC.Inactive, fontSize = 11.sp,
+                    fontWeight = if (stepMode == m) FontWeight.SemiBold else FontWeight.Normal,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { stepMode = m; SparkMode.step = m }.padding(horizontal = 6.dp, vertical = 2.dp))
+            }
         }
-        Spacer(Modifier.height(6.dp))
-        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(56.dp)) {
+        Spacer(Modifier.height(4.dp))
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(if (changes.size in 1..6) 86.dp else 72.dp)
+            .pointerInput(steps) {
+                detectTapGestures { p ->
+                    if (changes.isEmpty()) return@detectTapGestures
+                    val span = (t1 - t0).coerceAtLeast(1)
+                    val hit = changes.minByOrNull { kotlin.math.abs(size.width * (it.t - t0).toFloat() / span - p.x) }
+                    Haptic.tick(view); sel = if (sel == hit) null else hit
+                }
+            }) {
             if (Privacy.hide) return@Canvas
-            val span = (hi - lo).takeIf { it > 0 } ?: 1.0
-            val n = pts.size - 1
+            val labelH = if (changes.size in 1..6) 14.dp.toPx() else 0f
+            val top = 14.dp.toPx(); val h = size.height - top - labelH - 4.dp.toPx()
+            val span = (t1 - t0).coerceAtLeast(1).toFloat()
+            val vr = (hi - lo)
+            fun x(t: Long) = size.width * (t - t0) / span
+            fun y(v: Double) = if (vr < 0.005) top + h / 2 else top + h - (h * ((v - lo) / vr)).toFloat()
             val path = androidx.compose.ui.graphics.Path()
-            pts.forEachIndexed { k, v ->
-                val x = size.width * k / n
-                val y = size.height - (size.height * ((v - lo) / span)).toFloat()
-                if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            steps.forEachIndexed { k, s ->
+                if (k == 0) path.moveTo(x(s.t), y(s.v))
+                else if (stepMode) { path.lineTo(x(s.t), y(steps[k - 1].v)); path.lineTo(x(s.t), y(s.v)) }
+                else path.lineTo(x(s.t), y(s.v))
             }
             clipRect(right = size.width * grow.value) {
-                val fill = androidx.compose.ui.graphics.Path().apply { addPath(path); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
-                drawPath(fill, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(gold.copy(alpha = 0.25f), gold.copy(alpha = 0f))))
+                val fill = androidx.compose.ui.graphics.Path().apply { addPath(path); lineTo(size.width, top + h); lineTo(0f, top + h); close() }
+                drawPath(fill, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(gold.copy(alpha = 0.22f), gold.copy(alpha = 0f)), top, top + h))
                 drawPath(path, gold, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                // точки изменений; выбранная — крупнее
+                if (changes.size <= 40) changes.forEach { c ->
+                    val r = if (c == sel) 5.dp.toPx() else 3.dp.toPx()
+                    drawCircle(bg, r + 1.5.dp.toPx(), androidx.compose.ui.geometry.Offset(x(c.t), y(c.v)))
+                    drawCircle(gold, r, androidx.compose.ui.geometry.Offset(x(c.t), y(c.v)))
+                }
+            }
+            // подписи: остаток в начале и сейчас; даты изменений (если их немного)
+            val first = tm.measure(money(steps.first().v, cur), labelStyle)
+            drawText(first, topLeft = androidx.compose.ui.geometry.Offset(0f, 0f))
+            val last = tm.measure(money(steps.last().v, cur), labelStyle)
+            drawText(last, topLeft = androidx.compose.ui.geometry.Offset(size.width - last.size.width, 0f))
+            if (labelH > 0) {
+                var prevRight = -1f
+                changes.forEach { c ->
+                    val d = tm.measure(dayLabel(c.t), labelStyle)
+                    val lx = (x(c.t) - d.size.width / 2).coerceIn(0f, size.width - d.size.width)
+                    if (lx > prevRight + 4) { drawText(d, topLeft = androidx.compose.ui.geometry.Offset(lx, size.height - labelH)); prevRight = lx + d.size.width }
+                }
             }
         }
+        val s = sel
+        Text(
+            when {
+                Privacy.hide -> ""
+                s != null -> "${dayLabel(s.t)}: ${signedMoney(if (s.delta >= 0) "+" else "−", kotlin.math.abs(s.delta), cur)} → ${money(s.v, cur)}"
+                changes.isEmpty() -> "Без изменений за период · ${money(steps.last().v, cur)}"
+                else -> "${changes.size} ${plural(changes.size, "изменение", "изменения", "изменений")} · нажмите на точку"
+            },
+            color = if (s != null) C.Text else C.Dim, fontSize = 12.sp, style = Tnum, modifier = Modifier.padding(top = 2.dp)
+        )
     }
+}
+
+private fun dayLabel(ms: Long) = java.text.SimpleDateFormat("d MMM", java.util.Locale("ru")).format(java.util.Date(ms)).replace(".", "")
+
+/** Выбранный вид мини-графика запоминается */
+object SparkMode {
+    private val p get() = MonetaApp.instance.getSharedPreferences("appearance", 0)
+    var step: Boolean
+        get() = p.getBoolean("sparkStep", true)
+        set(v) { p.edit().putBoolean("sparkStep", v).apply() }
 }

@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kurmashev.moneta.data.Privacy
 import com.kurmashev.moneta.data.money
+import com.kurmashev.moneta.data.clean
 
 /*
  * ZENI Design System (ТЗ «Design Modernization», раздел 2, 8).
@@ -61,6 +62,8 @@ object Z {
     val icon = 24.dp
     val catIcon = 40.dp           // иконки категорий в списках (40–48)
     val touch = 48.dp             // минимальная область нажатия
+    /** Безопасная область под плавающими кнопками (UI-001): FAB 56 + отступы 16·2 + запас — последняя строка списка всегда выше кнопок */
+    val fabSafe = 104.dp
     val divider = 1.dp
 }
 
@@ -108,8 +111,12 @@ object ZC {
     val Transfer get() = C.Text
 }
 
-/** Табличные цифры — суммы в столбик не «пляшут» */
-val Tnum = TextStyle(fontFeatureSettings = "tnum")
+/**
+ * Табличные цифры — суммы в столбик не «пляшут». Берётся стиль темы (шрифт Manrope и пр.) и добавляется только tnum:
+ * прежний `TextStyle(fontFeatureSettings = "tnum")` заменял стиль целиком, и суммы теряли фирменный шрифт (ZENI-AUDIT 14.5).
+ */
+val Tnum: TextStyle
+    @Composable get() = androidx.compose.material3.LocalTextStyle.current.merge(TextStyle(fontFeatureSettings = "tnum"))
 
 // ======================= Отклик =======================
 
@@ -240,9 +247,15 @@ fun ZeniAmount(
         }
     }
     val shown = if (p.value >= 1f) to else from + (to - from) * p.value
+    // размер шрифта подбирается по самой длинной из строк «было/стало» и не меняется на время анимации (ZENI-AUDIT 14.5)
+    val widest = remember(from, to, currency, prefix) {
+        listOf(money(from, currency), money(to, currency)).maxBy { it.length }.let { prefix + it }
+    }
     Crossfade(Privacy.hide, animationSpec = tween(Motion.PRIVACY), label = "privacy", modifier = modifier) { hidden ->
-        val txt = prefix + if (hidden) "•••" else money(if (p.value >= 1f) to else Math.round(shown * 100) / 100.0, currency)
-        if (fit) FitText(txt, color, size, weight = weight, style = Tnum)
+        val v = if (p.value >= 1f) to else Math.round(shown * 100) / 100.0
+        // знак у нуля не ставится: «0 ₸», а не «−0 ₸» (UI-009)
+        val txt = (if (clean(v) == 0.0 && !hidden) "" else prefix) + if (hidden) "•••" else money(v, currency)
+        if (fit) FitText(txt, color, size, weight = weight, style = Tnum, measure = widest)
         else Text(txt, color = color, fontSize = size, fontWeight = weight, style = Tnum, maxLines = 1, textAlign = align)
     }
 }
@@ -295,3 +308,26 @@ fun ZeniSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit
         Column(Modifier.fillMaxWidth().padding(horizontal = Z.gutter).navigationBarsPadding().imePadding().padding(bottom = 12.dp), content = content)
     }
 }
+
+/**
+ * Плавающие кнопки прячутся, пока список листают вниз, и возвращаются при прокрутке вверх и в конце списка (UI-001):
+ * кнопки не закрывают суммы, а у последних строк есть безопасный отступ [Z.fabSafe].
+ */
+@Composable
+fun androidx.compose.foundation.lazy.LazyListState.fabVisible(): Boolean {
+    var visible by remember { mutableStateOf(true) }
+    LaunchedEffect(this) {
+        var pi = firstVisibleItemIndex; var po = firstVisibleItemScrollOffset
+        androidx.compose.runtime.snapshotFlow { Triple(firstVisibleItemIndex, firstVisibleItemScrollOffset, canScrollForward) }.collect { (i, o, more) ->
+            val down = i > pi || (i == pi && o > po + 6)
+            val up = i < pi || (i == pi && o < po - 6)
+            if (!more || (i == 0 && o == 0)) visible = true else if (down) visible = false else if (up) visible = true
+            pi = i; po = o
+        }
+    }
+    return visible
+}
+
+/** Появление/исчезновение плавающих кнопок */
+val FabIn = scaleIn(Motion.tween(Motion.TOAST), initialScale = 0.6f) + fadeIn(Motion.tween(Motion.TOAST))
+val FabOut = scaleOut(Motion.tween(Motion.TOAST), targetScale = 0.6f) + fadeOut(Motion.tween(Motion.TOAST))

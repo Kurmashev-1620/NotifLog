@@ -304,7 +304,8 @@ fun AppRoot() {
             }
             composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
                 AddScreen(initialType = "EXPENSE", editId = it.arguments?.getString("id"),
-                    onCategories = { nav.navigate("categories/EXPENSE") }, onDone = { nav.popBackStack() })
+                    onCategories = { nav.navigate("categories/EXPENSE") }, onReceipt = { r -> nav.navigate("receipt/$r") },
+                    onDone = { nav.popBackStack() })
             }
         }
     }

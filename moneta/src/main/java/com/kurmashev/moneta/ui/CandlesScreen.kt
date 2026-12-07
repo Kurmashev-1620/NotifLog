@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -112,7 +114,7 @@ fun CandlesScreen(onBack: () -> Unit) {
             }
         }
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            // ---- Текущее значение и сводка, как у пары на бирже ----
+            // ---- Текущее значение и сводка ----
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     Text(if (last != null) usd(last.close) else "—", color = if (upNow) green else red, fontSize = 32.sp, fontWeight = FontWeight.Bold)
@@ -129,12 +131,28 @@ fun CandlesScreen(onBack: () -> Unit) {
             if (cur == base && last != null) {
                 val (balance, missing) = rememberTotal()
                 val diff = balance - last.close
-                Text(
-                    "Баланс по сегодняшнему курсу: ${money(balance, base)}" +
-                        if (kotlin.math.abs(diff) >= 1) ". Разница ${money(diff, base)} — переоценка счетов в других валютах " +
-                            "(график считает по курсу дня операции), переводы со счетами «не в итого»" + (if (missing.isNotEmpty()) " и счета без курса" else "") + "." else " — совпадает.",
-                    color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                )
+                // UI-007: коротко — две суммы и разница; методика — в раскрываемом блоке
+                var how by remember { mutableStateOf(false) }
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    Row { Text("Текущий баланс", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(money(balance, base), color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, style = Tnum) }
+                    Row(Modifier.padding(top = 4.dp)) { Text("Разница с графиком", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(if (kotlin.math.abs(diff) >= 1) money(diff, base) else "нет", color = if (kotlin.math.abs(diff) >= 1) ZC.Warn else C.Income,
+                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, style = Tnum) }
+                    Row(Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable { how = !how }, verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Info, null, tint = C.Dim, modifier = Modifier.size(16.dp))
+                        Text("Методика расчёта и переоценка", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp).weight(1f))
+                        Text(if (how) "Скрыть" else "Подробнее", color = C.Gold, fontSize = 12.sp)
+                    }
+                    AnimatedVisibility(how, enter = Motion.expandIn, exit = Motion.collapseOut) {
+                        Text("График складывает остатки, доходы и расходы по курсу дня каждой операции; баланс — по сегодняшнему курсу. " +
+                            "Разница — переоценка счетов в других валютах, переводы со счетами «не в итого»" +
+                            (if (missing.isNotEmpty()) " и счета без курса" else "") + ". " +
+                            "Свечу можно выбрать нажатием; график листается пальцем и масштабируется щипком.",
+                            color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
             }
             // ---- Интервал свечи ----
             Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -170,9 +188,7 @@ fun CandlesScreen(onBack: () -> Unit) {
                 Row { Cell("Доходы", "+" + usd(c.income), green, Modifier.weight(1f)); Cell("Расходы", "−" + usd(c.expense), red, Modifier.weight(1f)) }
                 Text("операций: ${c.count}", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             }
-            Text("Суммы берутся в ${symbol(cur)} по курсу дня каждой операции. Доход поднимает график, расход опускает. " +
-                "Свечу можно выбрать нажатием; график листается пальцем и масштабируется щипком.",
-                color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -235,7 +251,7 @@ private fun CandleChart(candles: List<Candle>, interval: PeriodType, selected: I
         val padV = (hi - lo) * 0.08; val top = hi + padV; val bot = lo - padV
         fun y(v: Double) = (topPad + (top - v) / (top - bot) * chartH).toFloat()
         fun x(i: Int) = right - (endIdx - i + 0.5f) * candleW + shiftPx
-        val small = TextStyle(color = dim, fontSize = 10.sp)
+        val small = TextStyle(color = dim, fontSize = 10.sp, fontFeatureSettings = "tnum")
 
         // сетка и шкала справа
         for (k in 0..4) {
@@ -276,7 +292,7 @@ private fun CandleChart(candles: List<Candle>, interval: PeriodType, selected: I
             val toLeft = xx > right / 2
             val endX = if (toLeft) xx - 40.dp.toPx() else xx + 40.dp.toPx()
             drawLine(text, Offset(xx, yy), Offset(endX, yy), strokeWidth = 1.2f)
-            val t = tm.measure(usd(v), TextStyle(color = text, fontSize = 11.sp))
+            val t = tm.measure(usd(v), TextStyle(color = text, fontSize = 11.sp, fontFeatureSettings = "tnum"))
             drawText(t, topLeft = Offset(if (toLeft) endX - t.size.width - 4f else endX + 4f, yy - t.size.height / 2f))
         }
         val iHi = vis.maxBy { candles[it].high }; val iLo = vis.minBy { candles[it].low }
@@ -288,7 +304,7 @@ private fun CandleChart(candles: List<Candle>, interval: PeriodType, selected: I
         if (ly in topPad..(topPad + chartH)) {
             val col = if (lastC.up) green else red
             drawLine(col, Offset(0f, ly), Offset(right, ly), strokeWidth = 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
-            val t = tm.measure(usdShort(lastC.close), TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
+            val t = tm.measure(usdShort(lastC.close), TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"))
             drawRect(col, Offset(right + 2f, ly - t.size.height / 2f - 3f), Size(axisW - 4f, t.size.height + 6f))
             drawText(t, topLeft = Offset(right + 6f, ly - t.size.height / 2f))
         }

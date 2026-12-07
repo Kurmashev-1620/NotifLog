@@ -102,7 +102,7 @@ fun CategoryScreen(
             return@Column
         }
         // нижний отступ — чтобы «+» не закрывал суммы последних операций
-        LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 96.dp)) {
+        LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, Z.fabSafe)) {
             days.forEach { (day, l) ->
                 item(key = "d$day") {
                     Text(dayTitle(day), color = C.Dim, fontSize = 14.sp,

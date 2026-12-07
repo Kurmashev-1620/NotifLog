@@ -53,6 +53,10 @@ fun money(v: Double): String = FMT.format(clean(v))
 fun money(v: Double, cur: String): String = if (Privacy.hide) "••• ${symbol(cur)}" else moneyRaw(v, cur)
 
 /** Сумма всегда видна (для таблицы, имён файлов и т. п.) */
+/** Сумма со знаком «+»/«−»; ноль — всегда нейтральный «0 ₸», без знака (UI-009) */
+fun signedMoney(sign: String, v: Double, cur: String): String =
+    if (clean(v) == 0.0 && !Privacy.hide) money(0.0, cur) else sign + money(v, cur)
+
 fun moneyRaw(v: Double, cur: String): String = "${FMT.format(clean(v))} ${symbol(cur)}"
 
 /** 👁 Скрытие сумм на экране. Состояние Compose — экраны перерисовываются сразу. */

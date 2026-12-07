@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Repeat
@@ -133,7 +134,8 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
     val maxShare = slices.maxOfOrNull { it.share } ?: 1.0
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp)) {
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = Z.fabSafe)) {
             // ---- Баланс ----
             item {
                 Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 14.dp)) {
@@ -200,17 +202,27 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
             }
             // ---- Диаграмма и бюджет ----
             item {
+                // UI-002: компактная карточка — меньше отступов, подсказка только при первом использовании или по «ⓘ»
+                val bar = Appearance.chart != "donut"
                 Column(
-                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(C.Card)
-                        .padding(vertical = 18.dp),
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(Z.rCard)).background(C.Card)
+                        .padding(vertical = if (bar) 12.dp else 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (Appearance.chart != "donut") Column(Modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (filter != null) "только ${symbol(filter)}" else if (expense) "расходы за период" else "доходы за период",
-                            color = C.Dim, fontSize = 12.sp)
+                    if (bar) Column(Modifier.padding(horizontal = 14.dp)) {
+                        var hintSeen by remember { mutableStateOf(BarHint.seen) }
+                        var hintShown by remember { mutableStateOf(false) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (filter != null) "${if (expense) "Расходы" else "Доходы"} · только ${symbol(filter)}"
+                                else if (expense) "Расходы за период" else "Доходы за период",
+                                color = C.Dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Icon(Icons.Filled.Info, "Как пользоваться диаграммой", tint = ZC.Inactive,
+                                modifier = Modifier.size(32.dp).clip(CircleShape).clickable { hintShown = !hintShown }.padding(8.dp))
+                        }
                         ZeniAmount(periodSum, shownCur, 28.sp, weight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(14.dp))
-                        DistributionBar(slices, shownCur, key = "$expense|${r.from}|${r.to}|$filter") { onCategory(it.category.id, ptype, offset, filter) }
+                        Spacer(Modifier.height(10.dp))
+                        DistributionBar(slices, shownCur, key = "$expense|${r.from}|${r.to}|$filter", hint = !hintSeen || hintShown,
+                            onTapped = { if (!hintSeen) { hintSeen = true; BarHint.seen = true }; hintShown = false }) { onCategory(it.category.id, ptype, offset, filter) }
                     } else Donut(slices, Modifier.size(210.dp)) {
                         Text(if (expense) "расходы" else "доходы", color = C.Dim, fontSize = 12.sp)
                         FitText(money(periodSum, shownCur), C.Text, 24.sp, weight = FontWeight.Bold)
@@ -274,12 +286,14 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                 }
             }
         }
-        FloatingActionButton(
-            onClick = { onAdd(type) },
-            containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(18.dp),
-            elevation = FloatingActionButtonDefaults.elevation(4.dp),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(Z.gutter).size(Z.fab)
-        ) { Icon(Icons.Filled.Add, "Добавить", Modifier.size(28.dp)) }
+        AnimatedVisibility(list.fabVisible(), enter = FabIn, exit = FabOut, modifier = Modifier.align(Alignment.BottomEnd).padding(Z.gutter)) {
+            FloatingActionButton(
+                onClick = { onAdd(type) },
+                containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(18.dp),
+                elevation = FloatingActionButtonDefaults.elevation(4.dp),
+                modifier = Modifier.size(Z.fab)
+            ) { Icon(Icons.Filled.Add, "Добавить", Modifier.size(28.dp)) }
+        }
     }
 }
 
@@ -472,14 +486,29 @@ fun Donut(slices: List<CatSlice>, modifier: Modifier, center: @Composable Column
 }
 
 /** Текст в одну строку, который уменьшает шрифт, пока не поместится (точные суммы вместо «1,21 млн») */
+/**
+ * Сумма в одну строку с подбором размера (UI-009, ZENI-AUDIT 14.5).
+ * Размер вычисляется сразу измерением текста — без «невидимых» кадров и мерцания при анимации чисел.
+ * measure — строка, по которой подбирается размер (для анимированных сумм — самая длинная из «было/стало»).
+ * Если не помещается даже на минимальном размере — переносится на вторую строку; цифры никогда не обрезаются.
+ */
 @Composable
 fun FitText(text: String, color: Color, maxSize: TextUnit, minSize: TextUnit = 11.sp, weight: FontWeight? = null, modifier: Modifier = Modifier,
-            style: androidx.compose.ui.text.TextStyle = Tnum) {
-    var size by remember(text, maxSize) { mutableStateOf(maxSize) }
-    var ready by remember(text, maxSize) { mutableStateOf(false) }
-    Text(text, color = color, fontSize = size, fontWeight = weight, maxLines = 1, softWrap = false, style = style,
-        modifier = modifier.drawWithContent { if (ready) drawContent() },
-        onTextLayout = { r -> if (r.didOverflowWidth && size.value > minSize.value) size = (size.value * 0.9f).sp else ready = true })
+            style: androidx.compose.ui.text.TextStyle = Tnum, measure: String = text) {
+    val tm = androidx.compose.ui.text.rememberTextMeasurer()
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        val maxW = constraints.maxWidth
+        val base = if (weight != null) style.copy(fontWeight = weight) else style
+        val (size, fits) = remember(measure, maxSize, minSize, maxW, base) {
+            if (maxW == androidx.compose.ui.unit.Constraints.Infinity) return@remember maxSize to true
+            fun width(sz: TextUnit) = tm.measure(measure, base.copy(fontSize = sz), maxLines = 1, softWrap = false).size.width
+            val w = width(maxSize)
+            if (w <= maxW) return@remember maxSize to true
+            val k = (maxSize.value * maxW / w * 0.97f).coerceAtLeast(minSize.value).sp
+            k to (width(k) <= maxW)
+        }
+        Text(text, color = color, fontSize = size, fontWeight = weight, style = style, maxLines = if (fits) 1 else 2, softWrap = !fits)
+    }
 }
 
 @Composable
@@ -513,7 +542,7 @@ fun StackedBar(slices: List<CatSlice>, modifier: Modifier = Modifier) {
  * повторное нажатие (или «Открыть») — экран категории. В режиме конфиденциальности доли скрыты.
  */
 @Composable
-fun DistributionBar(slices: List<CatSlice>, cur: String, key: String, onOpen: (CatSlice) -> Unit) {
+fun DistributionBar(slices: List<CatSlice>, cur: String, key: String, hint: Boolean = true, onTapped: () -> Unit = {}, onOpen: (CatSlice) -> Unit) {
     val grow = remember { Animatable(0f) }
     LaunchedEffect(key) { grow.snapTo(0f); grow.animateTo(1f, Motion.tween(Motion.CHART)) }
     var sel by remember(key) { mutableStateOf<String?>(null) }
@@ -529,7 +558,7 @@ fun DistributionBar(slices: List<CatSlice>, cur: String, key: String, onOpen: (C
                     if (hidden || visible.isEmpty()) return@detectTapGestures
                     var x = 0f
                     val hit = visible.firstOrNull { s -> x += size.width * s.share.toFloat(); pos.x <= x } ?: visible.last()
-                    Haptic.tick(view)
+                    Haptic.tick(view); onTapped()
                     if (sel == hit.category.id) onOpen(hit) else sel = hit.category.id
                 }
             }
@@ -563,7 +592,7 @@ fun DistributionBar(slices: List<CatSlice>, cur: String, key: String, onOpen: (C
                 Text("${money(s.sum, cur)} · ${pct(s.share)}", color = C.Text, fontSize = 14.sp, style = Tnum, maxLines = 1)
                 Icon(Icons.Filled.ChevronRight, "Открыть", tint = C.Dim, modifier = Modifier.size(18.dp))
             }
-            else -> if (slices.isNotEmpty() && !hidden) Text("Нажмите на цвет — увидите категорию", color = ZC.Inactive, fontSize = 12.sp,
+            else -> if (slices.isNotEmpty() && !hidden && hint) Text("Нажмите на цвет — увидите категорию, ещё раз — откроете её", color = ZC.Inactive, fontSize = 12.sp,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = TextAlign.Center)
         }
     }
@@ -670,4 +699,12 @@ fun sourceIcon(o: OperationEntity): Pair<androidx.compose.ui.graphics.vector.Ima
     o.source == Source.IMPORT -> Icons.Filled.FileDownload to "Импорт"
     o.tags.contains("регулярный") -> Icons.Filled.Repeat to "Регулярный платёж"
     else -> Icons.Filled.Edit to "Вручную"
+}
+
+/** Подсказка к полосе распределения: показывается, пока владелец ни разу не нажал на полосу (UI-002) */
+object BarHint {
+    private val p get() = com.kurmashev.moneta.MonetaApp.instance.getSharedPreferences("appearance", 0)
+    var seen: Boolean
+        get() = p.getBoolean("barHintSeen", false)
+        set(v) { p.edit().putBoolean("barHintSeen", v).apply() }
 }
