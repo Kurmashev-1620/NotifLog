@@ -207,6 +207,56 @@ object MerchantIdentity {
         return upd to added
     }
 
+    /**
+     * MERCHANT-011, 012: основное название и тип, подтверждённые владельцем. Прежнее название остаётся написанием продавца —
+     * чеки с ним продолжают узнаваться. Исходные строки чеков не меняются.
+     */
+    suspend fun updateProfile(db: AppDb, m: KnMerchant, name: String, type: String?): KnMerchant {
+        val kn = db.kn(); val repo = Knowledge.repo(db); val now = System.currentTimeMillis()
+        val nn = name.trim().ifEmpty { m.name }
+        val f = KnowledgeRepo.facts(m.factsJson)
+        if (type != m.businessType) f.put("businessType", JSONObject().put("status", KnStatus.USER).put("src", "user").put("at", now))
+        if (nn != m.name) f.put("name", JSONObject().put("status", KnStatus.USER).put("src", "user").put("at", now))
+        val upd = m.copy(name = nn, norm = Merchants.norm(nn).ifEmpty { m.norm }, businessType = type, status = KnStatus.USER, factsJson = f.toString(), updatedAt = now)
+        repo.saveMerchant(m, upd, "user")
+        listOf(m.name, nn).forEach { n ->
+            val k = Merchants.norm(n)
+            if (k.isNotEmpty() && kn.merchantAliases(k).none { it.merchantId == m.id }) repo.addMerchantAlias(KnMerchantAlias(k, m.id, n, KnStatus.USER, now, now), "user")
+        }
+        return upd
+    }
+
+    /** Похожие профили (вероятно, одна организация под разными написаниями) — для объединения по подтверждению */
+    suspend fun similarProfiles(db: AppDb, m: KnMerchant): List<KnMerchant> = db.kn().merchantsAll().filter {
+        !it.deleted && it.id != m.id && (MerchantName.closeness(it.name, m.name) >= 0.6 || (MerchantName.core(it.name).isNotEmpty() && MerchantName.core(it.name) == MerchantName.core(m.name)))
+    }
+
+    /**
+     * Объединить профиль from в into — только по подтверждению владельца. Написания, признаки, товары продавца и правила
+     * переходят к into; from помечается удалённым со ссылкой parentId = into (видно в журнале, отменяется в Knowledge Center).
+     * Чеки, операции и исходные строки не меняются.
+     */
+    suspend fun merge(db: AppDb, from: KnMerchant, into: KnMerchant): KnMerchant {
+        val kn = db.kn(); val repo = Knowledge.repo(db); val now = System.currentTimeMillis()
+        kn.merchantAliasesAll().filter { !it.deleted && it.merchantId == from.id }.forEach { a ->
+            if (kn.merchantAliases(a.norm).none { it.merchantId == into.id }) repo.addMerchantAlias(a.copy(merchantId = into.id, updatedAt = now), "user")
+            kn.upsertMerchantAlias(a.copy(deleted = true, updatedAt = now))
+        }
+        Merchants.norm(from.name).takeIf { it.isNotEmpty() }?.let { k ->
+            if (kn.merchantAliases(k).none { it.merchantId == into.id }) repo.addMerchantAlias(KnMerchantAlias(k, into.id, from.name, KnStatus.USER, now, now), "user")
+        }
+        kn.productAliasesAll().filter { !it.deleted && it.merchantId == from.id }.forEach { a ->
+            repo.addProductAlias(a.copy(merchantId = into.id, updatedAt = now), "user")
+            kn.upsertProductAlias(a.copy(deleted = true, updatedAt = now))
+        }
+        kn.rulesAll().filter { !it.deleted && it.merchantId == from.id }.forEach { r -> repo.saveRule(r, r.copy(merchantId = into.id, updatedAt = now), "user") }
+        val f = KnowledgeRepo.facts(into.factsJson); unionIdFacts(f, KnowledgeRepo.facts(from.factsJson))
+        val upd = into.copy(factsJson = f.toString(), businessType = into.businessType ?: from.businessType, updatedAt = now)
+        repo.saveMerchant(into, upd, "user", "merge")
+        repo.saveMerchant(from, from.copy(deleted = true, parentId = into.id, updatedAt = now), "user", "merge")
+        return upd
+    }
+
     /** Профиль для выбранного владельцем названия: найденный или новый (MERCHANT-008 — после подтверждения) */
     suspend fun ensure(db: AppDb, name: String, type: String? = null): KnMerchant? {
         if (Merchants.norm(name).isEmpty() || MerchantName.isGeneric(name) || MerchantName.damaged(name)) return null
@@ -405,30 +455,61 @@ object MerchantDirectory {
     }
 }
 
-/** Типы организаций: подпись и значок (тип — не название и не финансовая категория) */
+/**
+ * Типы организаций (MERCHANT-012, UI-017): подпись, значок и контекст покупки для классификации (SC-001).
+ * Тип — не название продавца и не финансовая категория.
+ */
 object MerchantTypes {
-    /** синонимы для поиска по типу */
-    private val SYN = mapOf("restaurant" to listOf("общепит", "кафе", "столовая", "ресторан", "еда"), "cart" to listOf("продукты", "супермаркет", "магазин"),
-        "beauty" to listOf("косметика"), "health" to listOf("аптека"), "electronics" to listOf("электроника"), "clothes" to listOf("одежда", "ткани"),
-        "package" to listOf("интернет", "доставка"), "fuel" to listOf("заправка", "азс"))
-    private val T = listOf(
-        Triple(listOf("cafe", "restaurant", "canteen", "fast_food", "food", "bakery", "coffee", "bar"), "Общественное питание", "restaurant"),
-        Triple(listOf("grocery", "supermarket", "hypermarket", "convenience", "market", "minimarket"), "Продукты", "cart"),
-        Triple(listOf("cosmetics", "beauty"), "Косметика", "beauty"),
-        Triple(listOf("pharmacy", "health", "clinic", "medical"), "Аптека и здоровье", "health"),
-        Triple(listOf("electronics", "mobile", "computer"), "Электроника", "electronics"),
-        Triple(listOf("clothing", "textile", "fashion", "shoes", "apparel"), "Одежда и текстиль", "clothes"),
-        Triple(listOf("online", "marketplace", "ecommerce", "delivery"), "Интернет-магазин", "package"),
-        Triple(listOf("fuel", "gas_station", "petrol"), "АЗС", "fuel"),
-        Triple(listOf("transport", "taxi"), "Транспорт", "taxi"),
-        Triple(listOf("hotel"), "Гостиница", "hotel"),
-        Triple(listOf("retail", "store", "shop", "household", "hardware"), "Розничный магазин", "cart"))
+    enum class Ctx(val label: String) {
+        FOOD_SERVICE("общепит"), GROCERY("продуктовый магазин"), PHARMACY("аптека"), COSMETICS("косметика"),
+        CLOTHING("одежда"), ELECTRONICS("электроника"), OTHER("магазин"), UNKNOWN("неизвестно")
+    }
 
-    private fun find(type: String?) = type?.lowercase()?.let { t -> T.firstOrNull { (keys, _, _) -> keys.any { t.contains(it) } } }
+    data class Type(val code: String, val label: String, val icon: String, val ctx: Ctx, val keys: List<String>, val syn: List<String>)
 
-    fun label(type: String?): String? = find(type)?.second ?: type?.replace('_', ' ')
-    fun icon(type: String?): String = find(type)?.third ?: "cart"
-    fun matches(type: String?, q: String): Boolean = type != null && q.length >= 3 &&
-        ((label(type)?.lowercase()?.contains(q) == true) || type.lowercase().contains(q) ||
-            (find(type)?.let { f -> SYN[f.third]?.any { it.startsWith(q) || q.startsWith(it) } } == true))
+    /** Порядок важен: более узкие ключи раньше общих («fast_food» раньше «food», «cosmetics_retail» раньше «retail») */
+    val ALL = listOf(
+        Type("canteen", "Столовая", "restaurant", Ctx.FOOD_SERVICE, listOf("canteen", "cafeteria", "dining"), listOf("столовая", "общепит")),
+        Type("cafe", "Кафе", "restaurant", Ctx.FOOD_SERVICE, listOf("cafe", "café"), listOf("кафе", "общепит")),
+        Type("coffee", "Кофейня", "cafe", Ctx.FOOD_SERVICE, listOf("coffee"), listOf("кофейня", "кофе")),
+        Type("fast_food", "Фастфуд", "restaurant", Ctx.FOOD_SERVICE, listOf("fast_food", "fastfood", "fast food", "bakery"), listOf("фастфуд", "общепит")),
+        Type("restaurant", "Ресторан", "restaurant", Ctx.FOOD_SERVICE, listOf("restaurant", "food_service", "bar", "food"), listOf("ресторан", "общепит")),
+        Type("supermarket", "Супермаркет", "cart", Ctx.GROCERY, listOf("supermarket", "hypermarket"), listOf("супермаркет", "продукты")),
+        Type("grocery", "Продуктовый магазин", "cart", Ctx.GROCERY, listOf("grocery", "convenience", "minimarket", "market"), listOf("продукты", "продуктовый")),
+        Type("pharmacy", "Аптека", "health", Ctx.PHARMACY, listOf("pharmacy", "drugstore", "clinic", "medical", "health"), listOf("аптека")),
+        Type("cosmetics_retail", "Магазин косметики", "beauty", Ctx.COSMETICS, listOf("cosmetic", "beauty"), listOf("косметика")),
+        Type("clothing", "Магазин одежды", "clothes", Ctx.CLOTHING, listOf("clothing", "textile", "fashion", "apparel", "shoes"), listOf("одежда", "ткани")),
+        Type("electronics", "Электроника", "electronics", Ctx.ELECTRONICS, listOf("electronic", "mobile", "computer"), listOf("электроника")),
+        Type("online", "Интернет-магазин", "package", Ctx.OTHER, listOf("online", "marketplace", "ecommerce", "delivery"), listOf("интернет", "доставка")),
+        Type("fuel", "АЗС", "fuel", Ctx.OTHER, listOf("fuel", "gas_station", "petrol"), listOf("заправка", "азс")),
+        Type("retail", "Магазин", "store", Ctx.OTHER, listOf("retail", "store", "shop", "household", "hardware"), listOf("магазин")))
+
+    fun find(type: String?): Type? {
+        val t = type?.lowercase()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return ALL.firstOrNull { it.code == t } ?: ALL.firstOrNull { ty -> ty.keys.any { t.contains(it) } }
+    }
+
+    fun label(type: String?): String? = find(type)?.label ?: type?.replace('_', ' ')
+    /** Неизвестный тип — универсальный значок магазина */
+    fun icon(type: String?): String = find(type)?.icon ?: "store"
+    fun ctx(type: String?): Ctx = find(type)?.ctx ?: Ctx.UNKNOWN
+    fun matches(type: String?, q: String): Boolean {
+        val f = find(type) ?: return false
+        return q.length >= 3 && (f.label.lowercase().contains(q) || f.code.contains(q) || f.syn.any { it.startsWith(q) || q.startsWith(it) })
+    }
+
+    /** Тип по названию — только для показа и контекста, не сохраняется как факт */
+    fun guessFromName(name: String): String? {
+        val n = name.lowercase()
+        return when {
+            listOf("столов", "canteen", "cafeteria").any { n.contains(it) } -> "canteen"
+            listOf("кофейн", "coffee").any { n.contains(it) } -> "coffee"
+            listOf("кафе", "cafe", "café").any { n.contains(it) } -> "cafe"
+            listOf("ресторан", "restaurant", "бистро", "bistro").any { n.contains(it) } -> "restaurant"
+            listOf("kfc", "mcdonald", "burger", "pizza", "пицц", "шаурм").any { n.contains(it) } -> "fast_food"
+            listOf("аптек", "pharmacy").any { n.contains(it) } -> "pharmacy"
+            listOf("супермаркет", "supermarket", "hypermarket").any { n.contains(it) } -> "supermarket"
+            else -> null
+        }
+    }
 }

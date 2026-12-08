@@ -676,9 +676,12 @@ fun TypeChip(text: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-fun BasicField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+fun BasicField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier,
+               visual: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
+               keyboard: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default) {
     OutlinedTextField(
         value = value, onValueChange = onChange, singleLine = true, modifier = modifier,
+        visualTransformation = visual, keyboardOptions = keyboard,
         placeholder = { Text(hint, color = C.Dim) },
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = C.Mint, unfocusedBorderColor = C.CardHi,

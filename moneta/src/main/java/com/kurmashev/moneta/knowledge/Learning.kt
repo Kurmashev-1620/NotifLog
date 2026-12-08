@@ -51,7 +51,10 @@ object Learning {
             when (val found = MerchantMatcher.find(kn, MerchantMatcher.Query(name, merchant.country, merchant.city, merchant.address, merchant.legalName))) {
                 is MerchantMatcher.Match.Known -> m = found.merchant
                 is MerchantMatcher.Match.Ambiguous -> rep.skipped += "продавец «$name»: несколько профилей — не выбран"
-                is MerchantMatcher.Match.New -> {
+                is MerchantMatcher.Match.New -> if (kn.merchantsAll().any { !it.deleted && MerchantName.closeness(name, it.name) >= 0.6 }) {
+                    // MERCHANT-011: похоже на известного продавца (ошибка распознавания) — второй профиль не создаётся без выбора владельца
+                    rep.skipped += "продавец «$name»: похож на известного — профиль не создан, выберите продавца в чеке"
+                } else {
                     val guessed = listOfNotNull(merchant.country?.let { "country" }, merchant.city?.let { "city" }, merchant.address?.let { "address" },
                         merchant.legalName?.let { "legalName" }, merchant.businessType?.let { "businessType" })
                     val nm = KnMerchant(MerchantMatcher.newId(kn, name), Merchants.display(name), Merchants.norm(name), merchant.legalName, merchant.businessType,

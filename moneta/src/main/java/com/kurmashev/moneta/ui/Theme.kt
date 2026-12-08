@@ -179,6 +179,7 @@ fun MonetaTheme(content: @Composable () -> Unit) {
 /** Иконки категорий и счетов по ключу (ключ хранится в базе и в Google Таблице) */
 val ICONS: Map<String, ImageVector> = linkedMapOf(
     "cart" to Icons.Filled.ShoppingCart,
+    "store" to Icons.Filled.Storefront,
     "restaurant" to Icons.Filled.Restaurant,
     "cafe" to Icons.Filled.LocalCafe,
     "taxi" to Icons.Filled.LocalTaxi,

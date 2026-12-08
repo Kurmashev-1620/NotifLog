@@ -42,6 +42,7 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.kurmashev.moneta.MonetaApp
 import com.kurmashev.moneta.data.*
 import com.kurmashev.moneta.push.PushProcessor
+import com.kurmashev.moneta.google.SyncWorker
 import com.kurmashev.moneta.receipt.*
 import com.kurmashev.moneta.knowledge.SmartClassifier
 import com.kurmashev.moneta.knowledge.MerchantName
@@ -505,31 +506,43 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
     var merchantOpen by remember { mutableStateOf(false) }
     var pendingPick by remember { mutableStateOf<MerchantPick?>(null) }
     val savedRm = remember(r.id) { ReceiptMerchant.of(r.resultJson, r.store) }
-    fun applyPick(p: MerchantPick, rememberRaw: Boolean) {
+    // MERCHANT-013: записи, у которых подкатегория создана автоматически по прежнему продавцу (её название = магазин чека)
+    val autoSubOps = ReceiptMerchantChange.autoSubOps(mine, cats, r.store)
+    fun applyPick(p: MerchantPick, rememberRaw: Boolean, withSubs: Boolean) {
         scope.launch {
             try {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val db = MonetaApp.instance.db
-                    MonetaApp.dao.upsertReceipt(r.copy(store = p.name, updatedAt = System.currentTimeMillis()))
-                    val m = p.merchantId?.let { db.kn().merchant(it) }?.takeIf { !it.deleted } ?: MerchantIdentity.ensure(db, p.name, p.type)
-                    if (m != null) MerchantIdentity.rememberSpelling(db, m, savedRm.raw?.takeIf { rememberRaw }, savedRm.ids, r.id)
+                val moved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    ReceiptMerchantChange.apply(r.id, p.name, p.merchantId, p.type, rememberRaw, withSubs)
                 }
-                Toast.makeText(ctx, "Продавец чека изменён. Записи в учёте не менялись", Toast.LENGTH_SHORT).show()
+                MonetaApp.instance.prefs.dirty = true
+                SyncWorker.soon(ctx, 3)
+                Toast.makeText(ctx, if (withSubs) "Продавец изменён, подкатегория обновлена у $moved ${plural(moved, "записи", "записей", "записей")}"
+                    else "Продавец чека изменён. Записи в учёте не менялись", Toast.LENGTH_SHORT).show()
             } catch (_: Exception) { Toast.makeText(ctx, "Не удалось изменить продавца", Toast.LENGTH_SHORT).show() }
         }
     }
     if (merchantOpen) MerchantPicker(r.store, null, onPick = { p ->
         merchantOpen = false
-        if (!savedRm.raw.isNullOrBlank() && !Merchants.same(savedRm.raw!!, p.name) && !MerchantName.isGeneric(savedRm.raw!!)) pendingPick = p
-        else applyPick(p, false)
+        val rawDiffers = !savedRm.raw.isNullOrBlank() && !Merchants.same(savedRm.raw!!, p.name) && !MerchantName.isGeneric(savedRm.raw!!)
+        if (Merchants.same(p.name, r.store) && !rawDiffers) return@MerchantPicker
+        if (rawDiffers || autoSubOps.isNotEmpty()) pendingPick = p else applyPick(p, false, false)
     }, onClose = { merchantOpen = false })
     pendingPick?.let { p ->
         var keep by remember { mutableStateOf(true) }
+        val rawDiffers = !savedRm.raw.isNullOrBlank() && !Merchants.same(savedRm.raw!!, p.name) && !MerchantName.isGeneric(savedRm.raw!!)
         AlertDialog(onDismissRequest = { pendingPick = null }, containerColor = C.Card,
             title = { Text("Продавец: ${p.name}", color = C.Text) },
-            text = { RememberSpellingCard(savedRm.raw!!, p.name, savedRm.ids, keep) { keep = it } },
-            confirmButton = { TextButton({ pendingPick = null; applyPick(p, keep) }) { Text("Сохранить", color = C.Gold) } },
-            dismissButton = { TextButton({ pendingPick = null }) { Text("Отмена", color = C.Dim) } })
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (rawDiffers) RememberSpellingCard(savedRm.raw!!, p.name, savedRm.ids, keep) { keep = it }
+                if (autoSubOps.isNotEmpty()) Text("У ${autoSubOps.size} ${plural(autoSubOps.size, "записи", "записей", "записей")} подкатегория «${Merchants.display(r.store)}» " +
+                    "создана автоматически по прежнему продавцу. Обновить её на «${Merchants.display(p.name)}»? Суммы, даты, счета и выбранные вручную категории не меняются.",
+                    color = C.Dim, fontSize = 13.sp)
+            } },
+            confirmButton = { Column(horizontalAlignment = Alignment.End) {
+                if (autoSubOps.isNotEmpty()) TextButton({ pendingPick = null; applyPick(p, keep && rawDiffers, true) }) { Text("Продавца и подкатегории", color = C.Gold) }
+                TextButton({ pendingPick = null; applyPick(p, keep && rawDiffers, false) }) { Text("Только продавца", color = C.Gold) }
+                TextButton({ pendingPick = null }) { Text("Отмена", color = C.Dim) }
+            } })
     }
 
     LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -860,6 +873,16 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
     var merchantPicked by remember(r.id) { mutableStateOf(false) }               // выбор владельца
     var pickerOpen by remember { mutableStateOf(false) }
     var rememberRaw by remember(r.id) { mutableStateOf(true) }
+    var merchantType by remember(r.id) { mutableStateOf(rm.type) }                // MERCHANT-012: тип организации
+    var profileOpen by remember { mutableStateOf(false) }
+    // SC-004: массовый выбор позиций
+    var selecting by remember(r.id) { mutableStateOf(false) }
+    val selKeys = remember(r.id) { mutableStateListOf<String>() }
+    var bulkCatMenu by remember { mutableStateOf(false) }
+    var bulkSubMenu by remember { mutableStateOf(false) }
+    var newSubFor by remember { mutableStateOf<CategoryEntity?>(null) }
+    var ruleOffer by remember(r.id) { mutableStateOf<Pair<List<String>, CategoryEntity>?>(null) }
+    var ruleAsk by remember { mutableStateOf(false) }
     var currency by remember(r.id) { mutableStateOf(r.currency.ifEmpty { base }) }
     var totalText by remember(r.id) { mutableStateOf(if (r.total > 0) money(r.total).replace(" ", "") else "") }
     var date by remember(r.id) { mutableLongStateOf(r.date) }
@@ -933,7 +956,8 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
         } } catch (_: Exception) { null } ?: return@LaunchedEffect
         merchantRes = res
         if (!merchantPicked) {
-            res.merchant?.let { m -> merchantId = m.id; if (store.isBlank() || res.status != MerchantName.Status.RECOGNIZED) store = m.name; reclass++ }
+            res.merchant?.let { m -> merchantId = m.id; merchantType = m.businessType ?: rm.type
+                if (store.isBlank() || res.status != MerchantName.Status.RECOGNIZED) store = m.name; reclass++ }
             if (res.merchant == null) merchantSel = res.candidates.firstOrNull()?.takeIf { it.strong || res.candidates.size == 1 }?.merchant
         }
     }
@@ -941,6 +965,19 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
         store = name; merchantId = id; merchantPicked = true
         // предложения категорий пересчитываются; ручной выбор владельца не трогается
         applied = false; reclass++
+        ReceiptQueue.scope.launch {
+            try {
+                val db = MonetaApp.instance.db
+                // MERCHANT-008: магазин из истории получает профиль по выбору владельца; тип — из профиля
+                val m = id?.let { db.kn().merchant(it) }?.takeIf { !it.deleted } ?: MerchantIdentity.ensure(db, name, rm.type)
+                // UI-015: заголовок экрана — выбранный продавец (поле магазина неподтверждённого чека)
+                MonetaApp.dao.receipt(r.id)?.takeIf { it.status != ReceiptStatus.CONFIRMED && it.store != name }
+                    ?.let { MonetaApp.dao.upsertReceipt(it.copy(store = name, updatedAt = System.currentTimeMillis())) }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    if (m != null && store == name) { merchantId = m.id; merchantType = m.businessType ?: rm.type; reclass++ }
+                }
+            } catch (_: Exception) {}
+        }
     }
     LaunchedEffect(r.id, cats.size, smartOn, reclass) {
         if (!smartOn || cats.isEmpty() || r.status == ReceiptStatus.CONFIRMED) return@LaunchedEffect
@@ -974,7 +1011,7 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
             list.forEachIndexed { i, it ->
                 val rr = res[i]
                 val c = rr.category
-                if (i < items.size && itemKey(items[i]) == itemKey(it) && itemKey(it) !in manual && itemKey(it) !in resolved) {
+                if (i < items.size && itemKey(items[i]) == itemKey(it) && com.kurmashev.moneta.knowledge.ReviewLogic.canAutoApply(itemKey(it), manual, resolved)) {
                     if (c != null && rr.categoryStatus == SmartClassifier.CategoryStatus.KNOWN)
                         items[i] = items[i].copy(category = c.name, productId = rr.product?.id ?: items[i].productId)
                     else if (rr.product != null) items[i] = items[i].copy(productId = rr.product.id)
@@ -1053,6 +1090,10 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
         if (kotlin.math.abs(diff) >= 0.01 && !acceptMismatch && !explained) {
             Toast.makeText(ctx, "Сумма позиций не сходится с итогом — исправьте или подтвердите разницу", Toast.LENGTH_LONG).show(); return
         }
+        // SC-003: каждая запись плана — в существующей категории; подмены «запасной» категорией при сохранении нет
+        lines.map { it.category }.distinct().firstOrNull { n -> expenseCats.none { it.name.equals(n, true) } }?.let { n ->
+            Toast.makeText(ctx, "Категория «$n» не найдена — выберите категорию позиции", Toast.LENGTH_LONG).show(); return
+        }
         saving = true
         prefs.receiptMode = mode.name; prefs.subMode = subMode.name
         val draft = ReceiptSaver.Draft(r.id, store, date, currency, total, items.toList(), mode, merchantSub, acc, linkTo?.id)
@@ -1111,7 +1152,8 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
             }
             if (showPhoto) item { Photo(r) }
             // 1.7.1: продавец не определён — возможные продавцы и выбор
-            merchantRes?.let { res -> if (!merchantPicked && merchantId == null && (res.status != MerchantName.Status.RECOGNIZED || res.candidates.isNotEmpty())) item {
+            val merchantCard = merchantRes?.takeIf { res -> !merchantPicked && merchantId == null && (res.status != MerchantName.Status.RECOGNIZED || res.candidates.isNotEmpty()) }
+            merchantCard?.let { res -> item {
                 MerchantCard(res, rm.raw, merchantSel?.id, onSelect = { merchantSel = it },
                     onConfirm = { merchantSel?.let { m -> pickMerchant(m.name, m.id) } }, onOther = { pickerOpen = true })
             } }
@@ -1130,13 +1172,17 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // UI-018: если сверху карточка «Продавец не определён» — статус здесь не повторяется
                     MerchantField(store, when {
                         merchantPicked -> "Выбрано вручную"
                         merchantId != null -> merchantRes?.why ?: MerchantName.Status.KNOWN.label
+                        merchantCard != null -> null
                         else -> merchantRes?.status?.label
-                    }, Modifier.fillMaxWidth()) { pickerOpen = true }
+                    }, Modifier.fillMaxWidth(), merchantType, if (merchantId != null) ({ profileOpen = true }) else null) { pickerOpen = true }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BasicField(totalText, { totalText = it }, "Итог чека", Modifier.weight(1f))
+                        // UI-016: разряды «1 200» — только при показе; в поле остаются цифры как введены
+                        BasicField(totalText, { totalText = it }, "Итог чека", Modifier.weight(1f), GroupDigits,
+                            androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
                         BasicField(currency, { currency = it.uppercase().take(4) }, "Валюта", Modifier.width(90.dp))
                     }
                     if (curNow.isNotEmpty() && !com.kurmashev.moneta.receipt.Currency.isIso(curNow)) Text("«$curNow» — не код валюты ISO 4217", color = ZC.Warn, fontSize = 12.sp)
@@ -1316,22 +1362,82 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Позиции (${items.size}) — нажмите, чтобы раскрыть", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    TextButton({
+                    Text(if (selecting) "Выберите позиции" else "Позиции (${items.size})", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    TextButton({ selecting = !selecting; if (!selecting) selKeys.clear() }) { Text(if (selecting) "Готово" else "Выбрать", color = C.Gold) }
+                    if (!selecting) TextButton({
                         items.add(ReceiptItem("", 1.0, 0.0, 0.0, items.lastOrNull()?.category ?: expenseCats.firstOrNull()?.name ?: "Другое"))
                         editIndex = items.size - 1
                     }) { Text("+ позиция", color = C.Gold) }
                 }
             }
+            // ---- SC-004: массовые действия — только для этого чека; правило — отдельно, по подтверждению ----
+            if (selecting) item(key = "bulk-bar") {
+                val selItems = items.filter { itemKey(it) in selKeys }
+                val oneRoot = selItems.map { it.category }.distinct().singleOrNull()?.let { rootNamed(it) }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.CardHi).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Выбрано ${selKeys.size} из ${items.size}", color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        TextButton({ if (selKeys.size == items.size) selKeys.clear() else { selKeys.clear(); selKeys.addAll(items.map { itemKey(it) }) } }) {
+                            Text(if (selKeys.size == items.size) "Снять все" else "Все", color = C.Mint)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            ZeniSecondaryButton("Категория", Modifier.fillMaxWidth(), enabled = selKeys.isNotEmpty()) { bulkCatMenu = true }
+                            DropdownMenu(bulkCatMenu, { bulkCatMenu = false }) {
+                                expenseCats.forEach { c -> DropdownMenuItem(text = { Text(c.name) }, onClick = {
+                                    bulkCatMenu = false
+                                    val keys = selKeys.toList()
+                                    items.indices.forEach { i -> val k = itemKey(items[i]); if (k in keys) {
+                                        if (items[i].category != c.name) subFor.remove(k)
+                                        items[i] = items[i].copy(category = c.name)
+                                    } }
+                                    keys.forEach { k -> if (k !in manual) manual += k; if (k !in resolved) resolved += k; decisions.remove(k) }
+                                    ruleOffer = keys to c
+                                }) }
+                            }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            ZeniSecondaryButton("Подкатегория", Modifier.fillMaxWidth(), enabled = selKeys.isNotEmpty() && oneRoot != null) { bulkSubMenu = true }
+                            DropdownMenu(bulkSubMenu, { bulkSubMenu = false }) {
+                                DropdownMenuItem(text = { Text("Без подкатегории") }, onClick = { bulkSubMenu = false; selKeys.forEach { subFor.remove(it) } })
+                                cats.filter { it.parentId == oneRoot?.id && !it.deleted }.forEach { c -> DropdownMenuItem(text = { Text(c.name) }, onClick = {
+                                    bulkSubMenu = false; selKeys.forEach { k -> subFor[k] = c.id; if (k !in manual) manual += k }
+                                }) }
+                                DropdownMenuItem(text = { Text("＋ Новая подкатегория…") }, onClick = { bulkSubMenu = false; newSubFor = oneRoot })
+                            }
+                        }
+                    }
+                    Text("Меняется только этот чек.", color = C.Dim, fontSize = 11.sp)
+                }
+            }
+            ruleOffer?.let { (keys, c) -> item(key = "rule-offer") {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("«${c.name}» — ${keys.size} ${plural(keys.size, "позиция", "позиции", "позиций")}, только в этом чеке", color = C.Text, fontSize = 13.sp)
+                        Text("Можно запомнить как правило для будущих покупок", color = C.Dim, fontSize = 11.sp)
+                    }
+                    TextButton({ ruleOffer = null }) { Text("Нет", color = C.Dim) }
+                    TextButton({ ruleAsk = true }) { Text("Правило…", color = C.Gold) }
+                }
+            } }
             items.withIndex().filter { (_, it) -> !smartOn || results.isEmpty() ||
                 com.kurmashev.moneta.knowledge.ReviewLogic.matches(filter, results[itemKey(it)], itemKey(it) in resolved)
             }.forEach { (i, it) -> item(key = "row-$i") {
                 val k = itemKey(it)
                 val res = if (smartOn) results[k] else null
                 val open = expanded == k
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card)
-                    .clickable { if (res == null && !smartOn) editIndex = i else expanded = if (open) null else k }.padding(10.dp)) {
+                val picked = k in selKeys
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (picked) C.Gold.copy(alpha = 0.12f) else C.Card)
+                    .clickable { when {
+                        selecting -> if (picked) selKeys.remove(k) else selKeys.add(k)
+                        res == null && !smartOn -> editIndex = i
+                        else -> expanded = if (open) null else k
+                    } }.padding(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (selecting) Checkbox(picked, { c -> if (c) selKeys.add(k) else selKeys.remove(k) },
+                            colors = CheckboxDefaults.colors(checkedColor = C.Gold, checkmarkColor = C.OnAccent))
                         Column(Modifier.weight(1f)) {
                             Text(it.name.ifBlank { "без названия" }, color = C.Text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(it.category + (subFor[k]?.let { sid -> cats.firstOrNull { c -> c.id == sid }?.let { c -> " › ${c.name}" } } ?: "") +
@@ -1418,6 +1524,52 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
         }
     }
     if (pickerOpen) MerchantPicker(store, merchantId, onPick = { p -> pickerOpen = false; pickMerchant(p.name, p.merchantId) }, onClose = { pickerOpen = false })
+    if (profileOpen) merchantId?.let { id -> MerchantProfileSheet(id, onClose = { profileOpen = false }) { upd ->
+        // MERCHANT-011, 012: основное название и тип — пересчёт предложений, ручной выбор не трогается
+        if (upd.id == merchantId) { merchantType = upd.businessType; if (upd.name != store) pickMerchant(upd.name, upd.id) else { applied = false; reclass++ } }
+    } }
+    newSubFor?.let { root ->
+        var nm by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { newSubFor = null }, containerColor = C.Card,
+            title = { Text("Новая подкатегория в «${root.name}»", color = C.Text) },
+            text = { BasicField(nm, { nm = it }, "Название", Modifier.fillMaxWidth()) },
+            confirmButton = { TextButton({
+                val name = nm.trim()
+                if (name.isNotEmpty()) {
+                    val ex = com.kurmashev.moneta.knowledge.CategoryMatch.similar(name, cats.filter { it.parentId == root.id && !it.deleted })
+                    val sub = ex ?: CategoryEntity(name = name, type = OpType.EXPENSE, icon = root.icon, color = root.color, parentId = root.id)
+                        .also { c -> ReceiptQueue.scope.launch { MonetaApp.dao.upsertCategory(c) } }
+                    selKeys.forEach { k -> subFor[k] = sub.id; if (k !in manual) manual += k }
+                    if (ex != null) Toast.makeText(ctx, "Такая подкатегория уже есть — «${ex.name}»", Toast.LENGTH_SHORT).show()
+                }
+                newSubFor = null
+            }) { Text("Создать", color = C.Gold) } },
+            dismissButton = { TextButton({ newSubFor = null }) { Text("Отмена", color = C.Dim) } })
+    }
+    if (ruleAsk) ruleOffer?.let { (keys, c) ->
+        var scope by remember { mutableStateOf(com.kurmashev.moneta.knowledge.RuleScope.PRODUCT) }
+        val canMerchant = store.isNotBlank() && !MerchantName.isGeneric(store)
+        AlertDialog(onDismissRequest = { ruleAsk = false }, containerColor = C.Card,
+            title = { Text("Запомнить «${c.name}»?", color = C.Text) },
+            text = { Column {
+                Row(Modifier.clickable { scope = com.kurmashev.moneta.knowledge.RuleScope.PRODUCT }, verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(scope == com.kurmashev.moneta.knowledge.RuleScope.PRODUCT, { scope = com.kurmashev.moneta.knowledge.RuleScope.PRODUCT })
+                    Text("Эти товары (${keys.size}) — всегда «${c.name}»", color = C.Text, fontSize = 13.sp)
+                }
+                if (canMerchant) Row(Modifier.clickable { scope = com.kurmashev.moneta.knowledge.RuleScope.MERCHANT_ALL }, verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(scope == com.kurmashev.moneta.knowledge.RuleScope.MERCHANT_ALL, { scope = com.kurmashev.moneta.knowledge.RuleScope.MERCHANT_ALL })
+                    Text("Все покупки у «$store» — «${c.name}»", color = C.Text, fontSize = 13.sp)
+                }
+                Text("Правило создастся при сохранении чека и будет действовать на будущие покупки. Прошлые операции не меняются.",
+                    color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            } },
+            confirmButton = { TextButton({
+                keys.forEach { k -> decisions[k] = com.kurmashev.moneta.knowledge.Learning.Decision(-1, scope, c.id, subFor[k]) }
+                ruleAsk = false; ruleOffer = null
+                Toast.makeText(ctx, "Правило создастся при сохранении", Toast.LENGTH_SHORT).show()
+            }) { Text("Запомнить", color = C.Gold) } },
+            dismissButton = { TextButton({ ruleAsk = false }) { Text("Отмена", color = C.Dim) } })
+    }
     ruleOpen?.let { rule ->
         val condition by produceState("…", rule.id) {
             value = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

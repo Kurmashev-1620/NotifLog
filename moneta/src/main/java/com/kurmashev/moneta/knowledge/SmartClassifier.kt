@@ -25,7 +25,7 @@ object SmartClassifier {
      */
     enum class Basis(val label: String) {
         RULE("По вашему правилу"), HISTORY("Ранее выбранная категория этого товара"), GROUP("Как другие товары этой группы"),
-        MERCHANT("По информации о продавце"), GEMINI("Предложение Gemini"), MANUAL("Выбрано вручную"), NONE("Нужно выбрать категорию")
+        MERCHANT("По информации о продавце"), TYPE("По типу продавца"), GEMINI("Предложение Gemini"), MANUAL("Выбрано вручную"), NONE("Нужно выбрать категорию")
     }
 
     fun basisLabel(b: Basis, rule: KnRule?): String =
@@ -139,20 +139,57 @@ object SmartClassifier {
     }
 
     /** Последняя выбранная корневая категория каждого товара — один проход по сохранённым чекам (новые первыми) */
-    suspend fun productCategories(db: AppDb, cats: Map<String, CategoryEntity>): Map<String, CategoryEntity> {
-        val dao = db.dao()
+    suspend fun productCategories(db: AppDb, cats: Map<String, CategoryEntity>): Map<String, CategoryEntity> =
+        productUses(db, cats).mapValues { it.value.first().category }
+
+    /**
+     * 1.7.1 (SC-002): покупка товара с контекстом — категория, продавец, тип продавца, дата. Новые первыми.
+     * Продавец чека — по написанию магазина в базе знаний; тип — из профиля, ответа Gemini или названия (только для контекста).
+     */
+    data class Use(val category: CategoryEntity, val merchantId: String?, val ctx: MerchantTypes.Ctx, val date: Long)
+
+    suspend fun productUses(db: AppDb, cats: Map<String, CategoryEntity>): Map<String, List<Use>> {
+        val dao = db.dao(); val kn = db.kn()
         val ops = dao.operationsOnce().associateBy { it.id }
-        val out = HashMap<String, CategoryEntity>()
+        val merchants = kn.merchantsAll().filter { !it.deleted }.associateBy { it.id }
+        val aliasM = kn.merchantAliasesAll().filter { !it.deleted && !it.norm.startsWith("raw:") }.groupBy { it.norm }
+            .mapValues { e -> e.value.map { it.merchantId }.filter { it in merchants }.distinct() }
+        val out = HashMap<String, MutableList<Use>>()
         dao.receiptsOnce().filter { it.status == ReceiptStatus.CONFIRMED && !it.deleted }.sortedByDescending { it.date }.forEach { r ->
+            val n = com.kurmashev.moneta.receipt.Merchants.norm(r.store)
+            val mid = aliasM[n]?.singleOrNull() ?: merchants.values.firstOrNull { it.norm == n && n.isNotEmpty() }?.id
+            val type = mid?.let { merchants[it]?.businessType } ?: typeFromResult(r.resultJson) ?: MerchantTypes.guessFromName(r.store)
+            val ctx = MerchantTypes.ctx(type)
             ReceiptAi.itemsFromJson(r.itemsJson).forEach { i ->
                 val pid = i.productId ?: return@forEach
-                if (pid in out) return@forEach
                 val c = i.opId?.let { ops[it] }?.takeIf { !it.deleted }?.let { cats[it.categoryId] } ?: return@forEach
-                out[pid] = c.parentId?.let { cats[it] } ?: c
+                out.getOrPut(pid) { ArrayList() } += Use(c.parentId?.let { cats[it] } ?: c, mid, ctx, r.date)
             }
         }
         return out
     }
+
+    private fun typeFromResult(json: String): String? = try {
+        val o = org.json.JSONObject(json.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim().ifEmpty { "{}" })
+        o.s("merchant_type") ?: o.optJSONObject("merchant")?.s("business_type")
+    } catch (_: Exception) { null }
+
+    /** Контексты совместимы: одинаковые или хотя бы один неизвестен (старые данные) */
+    fun compatible(a: MerchantTypes.Ctx, b: MerchantTypes.Ctx) = a == b || a == MerchantTypes.Ctx.UNKNOWN || b == MerchantTypes.Ctx.UNKNOWN
+
+    /**
+     * Категория, которую владелец обычно выбирает в контексте (столовые → «Кафе», магазины → «Продукты»):
+     * по истории (минимум 2 покупки и 60 %), иначе — корневая категория с привычным названием. Только предложение.
+     */
+    fun contextCategory(uses: Map<String, List<Use>>, ctx: MerchantTypes.Ctx, roots: List<CategoryEntity>, names: List<String>): CategoryEntity? {
+        val l = uses.values.mapNotNull { u -> u.firstOrNull { it.ctx == ctx }?.category }
+        val top = l.groupBy { it.id }.maxByOrNull { it.value.size }
+        if (top != null && top.value.size >= 2 && top.value.size * 5 >= l.size * 3) return top.value.first()
+        return names.firstNotNullOfOrNull { n -> roots.firstOrNull { it.name.trim().equals(n, true) } }
+    }
+
+    private val FOOD_NAMES = listOf("Кафе", "Кафе и рестораны", "Рестораны", "Общепит", "Еда вне дома", "Кафе/рестораны", "Cafe", "Restaurants")
+    private val GROCERY_NAMES = listOf("Продукты", "Продукты питания", "Супермаркет", "Groceries")
 
     /**
      * Требование E: категории других известных товаров той же товарной группы. Одно решение на всю группу не распространяется:
@@ -191,7 +228,8 @@ object SmartClassifier {
         val taxa = kn.taxaAll().filter { !it.deleted }.associateBy { it.id }
         val rules = kn.rulesApplicable()
         val products = kn.productsAll()
-        val pc = productCategories(db, byId)
+        val uses = productUses(db, byId)
+        val pc = uses.mapValues { it.value.first().category }
         fun rootOf(id: String?): CategoryEntity? = id?.let { byId[it] }?.let { c -> c.parentId?.let { byId[it] } ?: c }?.takeIf { it.type == OpType.EXPENSE }
 
         val m = merchant.id?.let { kn.merchant(it) }?.takeIf { !it.deleted } ?: when (val r = MerchantMatcher.find(kn, MerchantMatcher.Query(merchant.name.ifBlank { store }, merchant.country, merchant.city, merchant.address, merchant.legalName))) {
@@ -199,8 +237,18 @@ object SmartClassifier {
             else -> null
         }
         val mCat = rootOf(merchantCategory)
-        // 1.7.1: что владелец обычно покупает у этого продавца — товары с его написаниями и их прежние категории
-        val mHist = m?.let { mm -> merchantHistory(kn.productAliasesAll().filter { !it.deleted && it.merchantId == mm.id }.map { it.productId }.toSet(), pc) }
+        // 1.7.1 (SC-001, SC-002): контекст покупки — тип продавца (профиль → ответ Gemini → название)
+        val ctxType = m?.businessType ?: merchant.businessType ?: MerchantTypes.guessFromName(merchant.name.ifBlank { store })
+        val ctx = MerchantTypes.ctx(ctxType)
+        val ctxLabel = MerchantTypes.label(ctxType)?.lowercase() ?: ctx.label
+        // прежний выбор товара — только в совместимом контексте (яйцо из супермаркета ≠ яйцо в столовой)
+        val pcCtx = uses.mapNotNull { (p, l) -> l.firstOrNull { compatible(it.ctx, ctx) }?.let { p to it.category } }.toMap()
+        // товары, купленные у этого продавца, и их категории там
+        val atMerchant = m?.let { mm -> uses.mapNotNull { (p, l) -> l.firstOrNull { it.merchantId == mm.id }?.let { p to it.category } }.toMap() } ?: emptyMap()
+        val productsById = products.associateBy { it.id }
+        val mHist = merchantHistory(atMerchant.keys, atMerchant)
+        val foodCat = contextCategory(uses, MerchantTypes.Ctx.FOOD_SERVICE, roots, FOOD_NAMES)
+        val groceryCat = contextCategory(uses, MerchantTypes.Ctx.GROCERY, roots, GROCERY_NAMES)
         return items.map { item ->
             val h = hintFor(item, hints)
             val raw = item.raw ?: h?.raw
@@ -229,13 +277,31 @@ object SmartClassifier {
                     return@map Result(pStatus, CategoryStatus.CONFIRM, product, candidates, null, "conflict", d.why, conflict = d.why)
                 RuleEngine.Decision.None -> {}
             }
-            // 2. прежний выбор для этого товара
-            product?.let { p -> pc[p.id]?.let { c ->
+            // 2a. прежний выбор для этого товара у этого же продавца
+            product?.let { p -> atMerchant[p.id]?.let { c ->
+                return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, c, "history",
+                    "Раньше у «${m!!.name}» вы относили этот товар к «${c.name}»", basis = Basis.HISTORY)
+            } }
+            // 2b. прежний выбор для этого товара в похожем месте (тот же тип продавца)
+            product?.let { p -> pcCtx[p.id]?.let { c ->
                 return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, c, "history", "Раньше вы относили этот товар к «${c.name}»", basis = Basis.HISTORY)
             } }
+            // выбор был в другом контексте — не переносится сам, только упоминается
+            val otherCtx = product?.let { p -> uses[p.id]?.firstOrNull() }?.let { u -> " Раньше в другом месте (${u.ctx.label}) — «${u.category.name}», сюда не переносится." } ?: ""
             val g = rootOf(h?.categoryId) ?: roots.firstOrNull { it.name.equals(item.category, true) && h?.categoryId == null && h?.newCategory == null }
-            // 3. другие товары той же группы (минимум два согласных, без разногласий)
-            when (val v = groupVote(taxonId, product?.id, products, pc)) {
+            // 2c. товары этого типа или группы у этого продавца (минимум два, без разногласий)
+            if (m != null) {
+                val sameKind = atMerchant.filter { (pid, _) -> pid != product?.id && productsById[pid]?.let { pp ->
+                    (subject.productType != null && pp.productType == subject.productType) || (taxonId != null && pp.taxonId == taxonId) } == true }.values
+                val kinds = sameKind.groupBy { it.id }
+                if (sameKind.size >= 2 && kinds.size == 1) {
+                    val c = sameKind.first()
+                    return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, c, "merchant-kind",
+                        "Такие товары у «${m.name}» вы относили к «${c.name}» (${sameKind.size})$otherCtx", basis = Basis.MERCHANT)
+                }
+            }
+            // 3. другие товары той же группы (минимум два согласных, без разногласий) — в похожем месте
+            when (val v = groupVote(taxonId, product?.id, products, pcCtx)) {
                 is GroupVote.Agree -> return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, v.category, "group",
                     "${v.count} ${plural(v.count)} группы «${taxa[taxonId]?.nameRu ?: taxonId}» у вас в «${v.category.name}»", basis = Basis.GROUP,
                     group = listOf(v.category.name to v.count))
@@ -250,9 +316,18 @@ object SmartClassifier {
             if (mHist != null && (g == null || g.id != mHist.first.id)) return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, mHist.first,
                 "merchant", "У «${m!!.name}» вы относили к «${mHist.first.name}» ${mHist.second} из ${mHist.third} товаров" +
                     (g?.let { " (Gemini предлагал «${it.name}»)" } ?: ""), basis = Basis.MERCHANT)
+            // 3b. тип продавца (SC-001): готовая еда в столовой/кафе — категория общепита, в магазине — продукты.
+            // Не жёсткое правило: заменяется только «продуктовое» предложение Gemini (или пустое); другие категории не трогаются.
+            if (ctx == MerchantTypes.Ctx.FOOD_SERVICE && foodCat != null && g?.id != foodCat.id && (g == null || g.id == groceryCat?.id))
+                return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, foodCat, "type",
+                    "Продавец — $ctxLabel: готовые блюда и напитки обычно «${foodCat.name}»" + (g?.let { " (Gemini предлагал «${it.name}»)" } ?: "") + otherCtx,
+                    basis = Basis.TYPE)
+            if (ctx == MerchantTypes.Ctx.GROCERY && groceryCat != null && foodCat != null && g?.id == foodCat.id)
+                return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, groceryCat, "type",
+                    "Продавец — $ctxLabel: покупки для дома обычно «${groceryCat.name}» (Gemini предлагал «${g!!.name}»)$otherCtx", basis = Basis.TYPE)
             // 4. категория от Gemini — только существующая (выдуманный ID отбрасывается)
             if (g != null) return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, g, "gemini",
-                "Предположение нейросети" + (h?.explanation?.let { ": $it" } ?: ""), basis = Basis.GEMINI)
+                "Предположение нейросети" + (h?.explanation?.let { ": $it" } ?: "") + otherCtx, basis = Basis.GEMINI)
             // 5. сведения о продавце
             if (mCat != null) return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, mCat, "merchant",
                 "Покупки у «${merchant.name.ifBlank { store }}» вы раньше относили к «${mCat.name}»", basis = Basis.MERCHANT)
@@ -351,6 +426,9 @@ object ReviewLogic {
     enum class Filter(val title: String) { ALL("Все"), KNOWN("Известные"), NEW("Новые"), CHECK("Требуют проверки") }
 
     data class Counts(val known: Int, val new: Int, val ambiguous: Int, val decide: Int, val byRule: Int)
+
+    /** Предложение классификации ставится в позицию, только если владелец её не трогал (ручной выбор, подтверждение) */
+    fun canAutoApply(key: String, manual: Collection<String>, resolved: Collection<String>) = key !in manual && key !in resolved
 
     fun needsDecision(r: SmartClassifier.Result) =
         r.productStatus == SmartClassifier.ProductStatus.AMBIGUOUS || r.categoryStatus != SmartClassifier.CategoryStatus.KNOWN
