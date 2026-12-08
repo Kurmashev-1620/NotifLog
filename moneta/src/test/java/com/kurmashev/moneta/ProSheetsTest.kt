@@ -92,7 +92,8 @@ class ProSheetsTest {
         val c = Pro.Calc(i)
         // группы счетов не пересекаются и в сумме дают общий капитал (скрытый счёт — не в итого)
         assertEquals(i.total, Pro.Group.values().sumOf { c.groupSum(it) }, 0.01)
-        assertEquals(500.0, c.groupSum(Pro.Group.UNKNOWN), 0.01)                                        // без типа — отдельно
+        assertEquals(0.0, c.groupSum(Pro.Group.UNKNOWN), 0.01)
+        assertEquals(1500.0, c.groupSum(Pro.Group.AVAILABLE), 0.01)                                     // «Кошелёк» без типа — авто, как в приложении
         assertEquals(Pro.Group.UNKNOWN, Pro.group(""))
         // переводы — не доходы и не расходы
         assertEquals(1000.0, i.ops.filter { it.type == OpType.INCOME }.sumOf { it.amountBase }, 0.0)
@@ -142,7 +143,8 @@ class ProSheetsTest {
         val card = AccountEntity(id = "x4", name = "Kaspi Gold", currency = "KZT")
         val typed = AccountEntity(id = "x5", name = "Депозит", currency = "KZT", kind = "card")       // назначенный тип важнее названия
         assertEquals(Pro.Group.SAVINGS, Pro.groupOf(dep)); assertEquals(Pro.Group.SAVINGS, Pro.groupOf(bybit))
-        assertEquals(Pro.Group.INVEST, Pro.groupOf(inv)); assertEquals(Pro.Group.UNKNOWN, Pro.groupOf(card))
+        assertEquals(Pro.Group.INVEST, Pro.groupOf(inv)); assertEquals(Pro.Group.AVAILABLE, Pro.groupOf(card))
+        assertEquals(Pro.Group.CRYPTO, Pro.groupOf(AccountEntity(id = "x6", name = "Binance", currency = "USD")))
         assertEquals(Pro.Group.AVAILABLE, Pro.groupOf(typed))
         assertTrue(Pro.typeLabel(dep).endsWith("(авто)"))
     }

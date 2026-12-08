@@ -75,15 +75,19 @@ object Pro {
         else -> Group.UNKNOWN
     }
 
-    /** Тип счёта не назначен — то же правило, что в приложении («Накопления» на главном экране): значок накоплений/инвестиций/крипты
-     *  или слово «депозит»/«вклад»/«накоп» в названии. Остальные счета без типа — «Тип не указан», в группу «Доступные» не попадают. */
+    /** Тип счёта не назначен — группа определяется автоматически и помечается «(авто)»: значок или название накоплений/инвестиций,
+     *  криптовалюта или биржа — криптоактивы, остальные — доступные средства (как «На повседневных» в приложении).
+     *  Назначенный владельцем тип всегда важнее. Счёт попадает ровно в одну группу. */
     fun autoGroup(a: AccountEntity): Group? = when {
         a.kind.isNotEmpty() -> null
         a.icon == "invest" -> Group.INVEST
         a.icon == "crypto" -> Group.CRYPTO
         a.icon == "savings" || a.name.lowercase().let { n -> listOf("депозит", "вклад", "накоп", "сбереж", "deposit").any { n.contains(it) } } -> Group.SAVINGS
         a.name.lowercase().contains("invest") || a.name.lowercase().contains("инвест") -> Group.INVEST
-        else -> null
+        a.currency.uppercase() in setOf("USDT", "USDC", "BTC", "ETH", "TON", "BNB", "SOL") ||
+            a.name.lowercase().let { n -> listOf("binance", "bybit", "okx", "binx", "kucoin", "htx", "trust wallet", "metamask", "крипт", "crypto").any { n.contains(it) } } -> Group.CRYPTO
+        // остальные счета без типа — как «На повседневных» в приложении: карты, наличные, кошельки
+        else -> Group.AVAILABLE
     }
     fun groupOf(a: AccountEntity): Group = autoGroup(a) ?: group(a.kind)
     /** Подпись типа в таблице счетов: назначенный тип или группа, определённая автоматически */
@@ -190,8 +194,8 @@ object Pro {
         c.years.forEachIndexed { k, y ->
             val r = k + 1
             b.put(r, 19, y.toString())
-            b.formula(r, 20, sumOps("(YEAR($OB)=$y)*($OB<>\"\")*$REST", "Доход"))
-            b.formula(r, 21, sumOps("(YEAR($OB)=$y)*($OB<>\"\")*$REST", "Расход"))
+            b.formula(r, 20, round(sumOps("(YEAR($OB)=$y)*($OB<>\"\")*$REST", "Доход")))
+            b.formula(r, 21, round(sumOps("(YEAR($OB)=$y)*($OB<>\"\")*$REST", "Расход")))
             b.put(r, 22, i.r0(i.capitalAt(minOf(y * 12 + 11, i.nowKey))))
         }
         // месяцы: выбранного года или последние 12 — формулы
@@ -200,7 +204,7 @@ object Pro {
             val r = k; val row = r + 1
             b.formula(r, 24, "=IF($fYear=\"\",EDATE(DATE(YEAR(TODAY()),MONTH(TODAY()),1),${k - 12}),DATE($fYear,$k,1))")
             val m = "($OB>=\$Y$row)*($OB<EDATE(\$Y$row,1))*$REST"
-            b.formula(r, 25, sumOps(m, "Доход")); b.formula(r, 26, sumOps(m, "Расход"))
+            b.formula(r, 25, round(sumOps(m, "Доход"))); b.formula(r, 26, round(sumOps(m, "Расход")))
             b.formula(r, 27, "=MAX(0,Z$row-AA$row)"); b.formula(r, 28, "=MIN(0,Z$row-AA$row)")
             b.formula(r, 29, "=IF(Z$row>0,ROUND((Z$row-AA$row)/Z$row*100,1),\"\")")
         }
@@ -237,8 +241,12 @@ object Pro {
         // категории обзора: сумма за период (основная валюта, без других фильтров)
         b.put(0, 47, "Категория"); b.put(0, 48, "Расходы"); b.formula(1, 47, group("Расход", VPERIOD, OF, 12))
         b.put(0, 50, "Категория"); b.put(0, 51, "Доходы"); b.formula(1, 50, group("Доход", VPERIOD, OF, 12))
+        // денежные столбцы — целые с разделителями: так же выглядят оси и подписи значений графиков
+        listOf(1, 4, 7, 10, 13, 16, 17, 20, 21, 22, 32, 35, 48, 51).forEach { col -> b.fmt(1, 300, col, col + 1, NUM) }
         return b
     }
+
+    private fun round(f: String) = "=ROUND(${f.removePrefix("=")},0)"
 
     private fun group(type: String, cond: String, amt: String, limit: Int) =
         "=IFERROR(ARRAYFORMULA(QUERY({FILTER($OQ,(($cond)*($OC=\"$type\"))>0),FILTER($amt,(($cond)*($OC=\"$type\"))>0)}," +
@@ -267,11 +275,11 @@ object Pro {
         }
         val m = i.money
         card(8, 1, "Общий капитал", i.r0(i.total), "сейчас, по последнему курсу", m)
-        card(8, 3, Group.AVAILABLE.label, i.r0(c.groupSum(Group.AVAILABLE)), "наличные, карты, счета, кошельки", m)
+        card(8, 3, Group.AVAILABLE.label, i.r0(c.groupSum(Group.AVAILABLE)), "карты, наличные, кошельки", m)
         card(8, 5, Group.SAVINGS.label, i.r0(c.groupSum(Group.SAVINGS)), "депозиты и накопления", m)
         card(8, 7, Group.INVEST.label, i.r0(c.groupSum(Group.INVEST)), "инвестиционные счета", m)
         card(8, 9, Group.CRYPTO.label, i.r0(c.groupSum(Group.CRYPTO)), "криптовалютные счета", m)
-        card(8, 11, "Капитал на конец периода", null, "на конец месяца выбранного периода", m, "=${K}AQ10")
+        card(8, 11, "Капитал на конец периода", null, "по фильтру периода", m, "=${K}AQ10")
         // показатели выбранного периода (формулы)
         card(12, 1, "Доходы", null, "за выбранный период", m, "=${K}AQ4")
         card(12, 3, "Расходы", null, "за выбранный период", m, "=${K}AQ5")
@@ -279,9 +287,9 @@ object Pro {
         card(12, 7, "Норма сбережений", null, "сбережения / доходы", PCT, "=${K}AQ7")
         card(12, 9, "Средний расход в день", null, "за прошедшие дни периода", m, "=${K}AQ8")
         card(12, 11, "Операций", null, "доходов и расходов", "0", "=${K}AQ9")
-        val unknown = c.groupSum(Group.UNKNOWN)
-        card(16, 1, "Прогноз расходов", i.r0(c.forecast), "текущий месяц, по расходу в день", m)
-        card(16, 3, "Счета без типа", i.r0(unknown), if (unknown != 0.0) "назначьте тип в приложении" else "все счета с типом", m)
+        val auto = c.inTotal.count { autoGroup(it) != null }
+        card(16, 1, "Прогноз расходов", i.r0(c.forecast), "за текущий месяц", m)
+        card(16, 3, "Счета без типа", auto, if (auto > 0) "группа определена авто" else "у всех счетов есть тип", "0")
         b.style(13, 14, 1, 3, St.POS); b.style(13, 14, 3, 5, St.NEG)
 
         // графики — по два в ряд, источник — скрытый лист «Расчёты»
@@ -289,15 +297,15 @@ object Pro {
         val sym = i.sym
         var r = 20
         fun two(a: ChartSpec?, bb: ChartSpec?) { a?.let { b.charts += it.copy(row = r, col = 1) }; bb?.let { b.charts += it.copy(row = r, col = 7) }; r += 17 }
-        fun ch(kind: String, title: String, r0: Int, r1: Int, dom: Int, ser: List<Int>, colors: List<Long>, x: String = "", y: String = sym,
+        fun ch(kind: String, title: String, r0: Int, r1: Int, dom: Int, ser: List<Int>, colors: List<Long>, x: String = "", y: String = "",
                labels: Boolean = false, stacked: Boolean = false, percent: Boolean = false, legend: Boolean = true) =
             ChartSpec(kind, title, r0, r1, dom, ser, colors, 0, 0, 596, 320, legend, CALC_ID, x, y, labels, stacked, percent)
         two(ch("LINE", "Капитал за всё время, $sym (на конец месяца)", 0, n, 0, listOf(1), listOf(ACCENT), "Месяц", legend = false),
             ch("LINE", "Капитал за последние 12 месяцев, $sym", 0, minOf(14, n), 3, listOf(4), listOf(ACCENT), "Месяц", legend = false))
         two(ch("COLUMN", "Доходы и расходы по месяцам, $sym", 0, 13, 24, listOf(25, 26), listOf(INCOME, EXPENSE), "Месяц"),
-            ch("COLUMN", "Доходы и расходы по годам, $sym", 0, c.years.size + 1, 19, listOf(20, 21), listOf(INCOME, EXPENSE), "Год", labels = true))
+            ch("COLUMN", "Доходы и расходы по годам, $sym", 0, c.years.size + 1, 19, listOf(20, 21), listOf(INCOME, EXPENSE), "Год"))
         two(ch("COLUMN", "Сбережения по месяцам, $sym (+ сбережено, − перерасход)", 0, 13, 24, listOf(27, 28), listOf(INCOME, EXPENSE), "Месяц", stacked = true),
-            ch("LINE", "Норма сбережений по месяцам, %", 0, 13, 24, listOf(29), listOf(ACCENT), "Месяц", "%", percent = true, legend = false))
+            ch("LINE", "Норма сбережений по месяцам, %", 0, 13, 24, listOf(29), listOf(ACCENT), "Месяц", percent = true, legend = false))
         val accN = c.inTotal.count { a -> (c.inBase(a)?.let { abs(it) >= 0.5 }) == true }
         two(ch("BAR", "Капитал по счетам, $sym", 0, accN + 1, 6, listOf(7), listOf(ACCENT), y = "", labels = true, legend = false),
             ch("PIE", "Капитал по валютам (в $sym)", 0, 1 + i.accounts.filter { !it.hidden && !it.deleted }.map { it.currency }.distinct().size, 9, listOf(10), CHART))
@@ -319,7 +327,7 @@ object Pro {
         val b = Board(Boards.OVERVIEW_ID, OVERVIEW)
         val c = Calc(i)
         val m = i.money
-        b.widths[0] = 16; b.widths[1] = 200; (2..10).forEach { b.widths[it] = 112 }; b.widths[11] = 16
+        b.widths[0] = 16; b.widths[1] = 240; b.widths[2] = 170; (3..10).forEach { b.widths[it] = 124 }; b.widths[11] = 16
         b.heights[0] = 8
         b.put(1, 1, "Финансовый обзор"); b.style(1, 2, 1, 2, St.TITLE); b.heights[1] = 44
         b.put(2, 1, stamp(i)); b.style(2, 3, 1, 2, St.SUBTITLE)

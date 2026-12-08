@@ -279,7 +279,7 @@ object ProFormat {
                     .put("color", rgb(c.colors.getOrElse(k) { ACCENT }))
                     .apply {
                         if (c.kind == "LINE") put("lineStyle", JSONObject().put("width", 2))
-                        if (c.dataLabels) put("dataLabel", JSONObject().put("type", "DATA")
+                        if (c.dataLabels) put("dataLabel", JSONObject().put("type", "DATA").put("placement", "OUTSIDE_END")
                             .put("textFormat", JSONObject().put("fontSize", 9).put("foregroundColor", rgb(TEXT))))
                     }
             }
