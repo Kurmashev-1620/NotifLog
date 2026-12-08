@@ -122,6 +122,8 @@ class ProSheetsTest {
             var q = false; var depth = 0
             ru.forEach { ch -> if (ch == '"') q = !q else if (!q) { if (ch == ',') error("запятая вне кавычек: $ru"); if (ch == '(') depth++; if (ch == ')') depth-- } }
             assertEquals("скобки: $f", 0, depth); assertFalse("кавычки: $f", q)
+            // дробных чисел в формулах нет: «30.4375» в таблице с русским языком — ошибка разбора (#ERROR!)
+            assertFalse("дробное число: $f", Regex("\\d\\.\\d").containsMatchIn(f.replace(Regex("\"[^\"]*\""), "")))
             Regex("'([^']+)'!").findAll(f).forEach { m -> assertTrue("лист ${m.groupValues[1]}", m.groupValues[1] in sheets) }
             // деление защищено: норма — через IF(доходы>0), доли — только для непустых строк
             if (f.contains("/") && f.contains("Z")) assertTrue(f, f.contains("IF(") || f.contains("IFERROR") || f.contains("MAX("))
@@ -131,6 +133,18 @@ class ProSheetsTest {
         val noBudgets = Pro.dashboard(input())
         assertEquals(11, noBudgets.charts.size)
         assertTrue(noBudgets.values().flatten().any { it.toString().contains("бюджеты не настроены") })
+    }
+
+    @Test fun accountsWithoutType_autoGroupLikeApp_restUnknown() {
+        val dep = AccountEntity(id = "x1", name = "СберДепозит", currency = "RUB")
+        val bybit = AccountEntity(id = "x2", name = "Bybit", currency = "USD", icon = "savings")
+        val inv = AccountEntity(id = "x3", name = "BCC Инвестиции", currency = "KZT")
+        val card = AccountEntity(id = "x4", name = "Kaspi Gold", currency = "KZT")
+        val typed = AccountEntity(id = "x5", name = "Депозит", currency = "KZT", kind = "card")       // назначенный тип важнее названия
+        assertEquals(Pro.Group.SAVINGS, Pro.groupOf(dep)); assertEquals(Pro.Group.SAVINGS, Pro.groupOf(bybit))
+        assertEquals(Pro.Group.INVEST, Pro.groupOf(inv)); assertEquals(Pro.Group.UNKNOWN, Pro.groupOf(card))
+        assertEquals(Pro.Group.AVAILABLE, Pro.groupOf(typed))
+        assertTrue(Pro.typeLabel(dep).endsWith("(авто)"))
     }
 
     @Test fun filterRows_notClearedNorWritten() {

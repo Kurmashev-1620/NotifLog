@@ -75,6 +75,20 @@ object Pro {
         else -> Group.UNKNOWN
     }
 
+    /** Тип счёта не назначен — то же правило, что в приложении («Накопления» на главном экране): значок накоплений/инвестиций/крипты
+     *  или слово «депозит»/«вклад»/«накоп» в названии. Остальные счета без типа — «Тип не указан», в группу «Доступные» не попадают. */
+    fun autoGroup(a: AccountEntity): Group? = when {
+        a.kind.isNotEmpty() -> null
+        a.icon == "invest" -> Group.INVEST
+        a.icon == "crypto" -> Group.CRYPTO
+        a.icon == "savings" || a.name.lowercase().let { n -> listOf("депозит", "вклад", "накоп", "сбереж", "deposit").any { n.contains(it) } } -> Group.SAVINGS
+        a.name.lowercase().contains("invest") || a.name.lowercase().contains("инвест") -> Group.INVEST
+        else -> null
+    }
+    fun groupOf(a: AccountEntity): Group = autoGroup(a) ?: group(a.kind)
+    /** Подпись типа в таблице счетов: назначенный тип или группа, определённая автоматически */
+    fun typeLabel(a: AccountEntity): String = autoGroup(a)?.let { "${it.label} (авто)" } ?: AccountKind.label(a.kind)
+
     // ---------------- адреса ----------------
     private const val O = "'${SheetRows.OPS}'!"
     private val OB = "${O}\$B\$2:\$B"; private val OC = "${O}\$C\$2:\$C"; private val OD = "${O}\$D\$2:\$D"; private val OE = "${O}\$E\$2:\$E"
@@ -111,7 +125,7 @@ object Pro {
         fun inBase(a: AccountEntity) = i.inBase(a)
         val active = i.accounts.filter { !it.deleted }
         val inTotal = active.filter { !it.hidden }
-        fun groupSum(g: Group) = inTotal.filter { group(it.kind) == g }.sumOf { inBase(it) ?: 0.0 }
+        fun groupSum(g: Group) = inTotal.filter { groupOf(it) == g }.sumOf { inBase(it) ?: 0.0 }
         fun opsInYear(y: Int) = i.ops.filter { i.mkey(it.date) / 12 == y }
         fun opsInMonth(k: Int) = i.ops.filter { i.mkey(it.date) == k }
         /** Норма сбережений: (доходы − расходы) / доходы за весь период; доходов нет — неприменимо (не среднее месячных норм) */
@@ -325,8 +339,8 @@ object Pro {
             Triple("Доходы", null, vInc), Triple("Расходы", null, vExp),
             Triple("Сбережения", null, "=C12-C13"),
             Triple("Норма сбережений", null, "=IF(C12>0,C14/C12,\"н/п\")"),
-            Triple("Средний доход в месяц", null, "=C12/MAX(1,$days/30.4375)"),
-            Triple("Средний расход в месяц", null, "=C13/MAX(1,$days/30.4375)"),
+            Triple("Средний доход в месяц", null, "=C12/MAX(1,$days*16/487)"),
+            Triple("Средний расход в месяц", null, "=C13/MAX(1,$days*16/487)"),
             Triple("Средний расход в день", null, "=C13/$days"),
             Triple("Прогноз расходов текущего месяца", i.r0(c.forecast), null))
         rows.forEachIndexed { k, (label, v, f) ->
@@ -348,14 +362,14 @@ object Pro {
         r = b.table(r + 1, 1, listOf("Счёт", "Тип", "Валюта", "Остаток", "Остаток, ${i.sym}", "Доля капитала", "В общем балансе"),
             withRate.map { a ->
                 val v = c.inBase(a) ?: 0.0
-                listOf<Any?>(a.name, AccountKind.label(a.kind), a.currency, i.balances[a.id] ?: 0.0, i.r0(v),
+                listOf<Any?>(a.name, typeLabel(a), a.currency, i.balances[a.id] ?: 0.0, i.r0(v),
                     if (!a.hidden && i.total > 0) v / i.total else "", if (a.hidden) "нет" else "да")
             }, mapOf(3 to NUM2, 4 to NUM, 5 to PCT),
             listOf("Итого в общем балансе", "", "", "", i.r0(i.total), if (i.total > 0) 1.0 else "", ""))
         if (noRate.isNotEmpty()) {
             b.put(r, 1, "⚠ Без курса к ${i.base} — не входят в общий капитал:"); b.style(r, r + 1, 1, 2, St.WARN); r++
             r = b.table(r, 1, listOf("Счёт", "Тип", "Валюта", "Остаток"),
-                noRate.map { a -> listOf<Any?>(a.name, AccountKind.label(a.kind), a.currency, i.balances[a.id] ?: 0.0) }, mapOf(3 to NUM2))
+                noRate.map { a -> listOf<Any?>(a.name, typeLabel(a), a.currency, i.balances[a.id] ?: 0.0) }, mapOf(3 to NUM2))
         }
         b.put(r, 1, "Закрытые счета — на листе «${SheetRows.ACCOUNTS}» (столбец «Закрыт»)."); b.style(r, r + 1, 1, 2, St.NOTE)
         r += 2

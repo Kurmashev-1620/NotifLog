@@ -652,7 +652,8 @@ object GoogleSync {
             ReceiptTables.merchants(receipts, ops.filter { it.receiptId != null }.groupBy { it.receiptId!! }, catMap, base, tz)) }
         // пользовательские листы — блоками строк без строк фильтров
         (boards + calc).forEach { b ->
-            val grid = b.values()
+            // «Расчёты»: пустые ячейки не записываются (null — пропуск), иначе пустая строка мешает формулам QUERY раскрыться (#REF!)
+            val grid = if (b === calc) b.values().map { row -> row.map { v -> if (v == "") JSONObject.NULL else v } } else b.values()
             b.writableRowBlocks(b.rows).forEach { rr -> put("'${t(b.sheetId, b.title)}'!A${rr.first + 1}", grid.subList(rr.first, rr.last + 1)) }
         }
         Http.json("POST", "$SHEETS/$id/values:batchUpdate", token, JSONObject().put("valueInputOption", "RAW").put("data", data))
