@@ -237,7 +237,7 @@ private fun MigrationBlock() {
         r.snapshotCheck == "ok" -> " · копия базы v9 сохранена на телефоне и проверена"
         else -> " · копия базы v9 сохранена, проверка: ${r.snapshotCheck}"
     }
-    if (r.diff.isEmpty()) Line(Lvl.OK, "Обновление базы до v10", "все записи и показатели совпали: операций ${r.after["operations"]}, счетов ${r.after["accounts"]}, чеков ${r.after["receipts"]}$snap")
+    if (r.diff.isEmpty()) Line(Lvl.OK, "Обновление базы до v10", "все записи и показатели совпали. Проверено всего в базе, включая удалённые и закрытые: операций ${r.after["operations"]}, счетов ${r.after["accounts"]}, чеков ${r.after["receipts"]}$snap")
     else {
         Line(Lvl.BAD, "Обновление базы до v10", "расходятся показатели: ${r.diff.size}$snap", "Подробнее") { details = true }
         if (blocked != null) Line(Lvl.BAD, "Синхронизация и облачная копия", "остановлены, чтобы не перезаписать облако", "Разрешить") { ask = true }

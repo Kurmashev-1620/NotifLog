@@ -49,11 +49,12 @@ fun GoogleScreen(onBack: () -> Unit) {
     var backups by remember { mutableStateOf<List<GoogleSync.BackupFile>?>(null) }
     var restoreAsk by remember { mutableStateOf<GoogleSync.BackupFile?>(null) }
 
-    fun sync(token: String?) {
-        busy = "Синхронизация с Google Таблицей…"
+    fun sync(token: String?, backupNow: Boolean = false) {
+        busy = if (backupNow) "Синхронизация и резервная копия…" else "Синхронизация с Google Таблицей…"
         message = null
         scope.launch {
-            val r = GoogleSync.run(ctx, token)
+            val r = GoogleSync.run(ctx, token, forceBackup = backupNow)
+            if (backupNow && r.ok) backups = try { GoogleAuth.silentToken(ctx)?.let { GoogleSync.listBackups(it) } } catch (_: Exception) { backups }
             busy = null
             message = r.message
             email = prefs.googleEmail
@@ -174,6 +175,14 @@ fun GoogleScreen(onBack: () -> Unit) {
                         Text("Резервные копии", color = C.Text)
                     }
                 }
+                item {
+                    OutlinedButton({
+                        scope.launch { val t = GoogleAuth.silentToken(ctx); if (t == null) signIn() else sync(t, backupNow = true) }
+                    }, Modifier.fillMaxWidth(), enabled = busy == null, shape = RoundedCornerShape(14.dp)) {
+                        Icon(Icons.Filled.Backup, null, tint = C.Mint); Spacer(Modifier.width(6.dp))
+                        Text("Сделать копию сейчас", color = C.Text)
+                    }
+                }
                 backups?.let { list ->
                     if (list.isEmpty()) item { Text("Копий пока нет — появится после синхронизации", color = C.Dim) }
                     items(list) { b ->
@@ -181,7 +190,11 @@ fun GoogleScreen(onBack: () -> Unit) {
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(b.name.removePrefix("moneta-backup-").removeSuffix(".json"), color = C.Text, modifier = Modifier.weight(1f))
+                            Column(Modifier.weight(1f)) {
+                                Text(b.name.removePrefix("moneta-backup-").removePrefix(GoogleSync.V9_FINAL_PREFIX).removeSuffix(".json"), color = C.Text)
+                                if (b.name.startsWith(GoogleSync.V9_FINAL_PREFIX))
+                                    Text("последняя копия версии с базой v9 — хранится отдельно", color = C.Dim, fontSize = 12.sp)
+                            }
                             TextButton({ restoreAsk = b }) { Text("Восстановить", color = C.Gold) }
                         }
                     }

@@ -39,7 +39,8 @@ object GoogleSync {
     @Volatile var quietUntil = 0L
         private set
 
-    suspend fun run(ctx: Context, token0: String? = null): Result = mutex.withLock {
+    /** forceBackup — копия сразу, не дожидаясь часа с прошлой (кнопка «Сделать копию сейчас») */
+    suspend fun run(ctx: Context, token0: String? = null, forceBackup: Boolean = false): Result = mutex.withLock {
         val prefs = MonetaApp.instance.prefs
         // 1.7: показатели миграции v10 разошлись — ни таблица, ни облачная копия не перезаписываются, пока владелец не проверит
         com.kurmashev.moneta.data.MigrationGuard.syncBlockReason(ctx)?.let { return@withLock Result(false, it) }
@@ -68,7 +69,7 @@ object GoogleSync {
             // Запоминаем версию таблицы после нашей записи — так поймём, что её потом поменяли на компьютере
             prefs.sheetVersion = version(token, id)
             // Резервная копия — не чаще раза в час (синхронизация бывает часто)
-            if (System.currentTimeMillis() - prefs.lastBackup > 3_600_000L) {
+            if (forceBackup || System.currentTimeMillis() - prefs.lastBackup > 3_600_000L) {
                 backup(dao, token, base)
                 prefs.lastBackup = System.currentTimeMillis()
             }
@@ -90,6 +91,11 @@ object GoogleSync {
             }
         } catch (e: java.io.IOException) {
             Result(false, "Нет интернета — синхронизирую позже")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // синхронизацию заменила новая (данные изменились во время синхронизации) — это не ошибка:
+            // изменения не теряются, следующая синхронизация уже запланирована
+            prefs.dirty = true
+            throw e
         } catch (e: Exception) {
             Result(false, "Ошибка: ${e.message?.take(160)}")
         } finally {
