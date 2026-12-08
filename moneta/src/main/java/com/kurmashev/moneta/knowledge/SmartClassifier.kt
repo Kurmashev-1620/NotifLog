@@ -199,6 +199,8 @@ object SmartClassifier {
             else -> null
         }
         val mCat = rootOf(merchantCategory)
+        // 1.7.1: что владелец обычно покупает у этого продавца — товары с его написаниями и их прежние категории
+        val mHist = m?.let { mm -> merchantHistory(kn.productAliasesAll().filter { !it.deleted && it.merchantId == mm.id }.map { it.productId }.toSet(), pc) }
         return items.map { item ->
             val h = hintFor(item, hints)
             val raw = item.raw ?: h?.raw
@@ -244,6 +246,10 @@ object SmartClassifier {
                     group = v.counts.map { it.first.name to it.second })
                 GroupVote.None -> {}
             }
+            // 3a. продавец: почти всё, что вы у него покупали, — в одной категории (столовая → «Кафе»), Gemini предлагает другое
+            if (mHist != null && (g == null || g.id != mHist.first.id)) return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, mHist.first,
+                "merchant", "У «${m!!.name}» вы относили к «${mHist.first.name}» ${mHist.second} из ${mHist.third} товаров" +
+                    (g?.let { " (Gemini предлагал «${it.name}»)" } ?: ""), basis = Basis.MERCHANT)
             // 4. категория от Gemini — только существующая (выдуманный ID отбрасывается)
             if (g != null) return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, g, "gemini",
                 "Предположение нейросети" + (h?.explanation?.let { ": $it" } ?: ""), basis = Basis.GEMINI)
@@ -263,6 +269,17 @@ object SmartClassifier {
             Result(pStatus, CategoryStatus.CONFIRM, product, candidates,
                 roots.firstOrNull { it.name.equals(item.category, true) && !it.name.equals("Другое", true) }, "none", "Категорию нужно выбрать")
         }
+    }
+
+    /**
+     * Преобладающая категория покупок у продавца: минимум 3 товара и не меньше 75 % в одной корневой категории.
+     * Возвращает (категория, сколько в ней, всего) или null — у продавца разные категории (супермаркет) или мало истории.
+     */
+    fun merchantHistory(productIds: Set<String>, pc: Map<String, CategoryEntity>): Triple<CategoryEntity, Int, Int>? {
+        val cats = productIds.mapNotNull { pc[it] }
+        if (cats.size < 3) return null
+        val top = cats.groupBy { it.id }.maxByOrNull { it.value.size } ?: return null
+        return if (top.value.size * 4 >= cats.size * 3) Triple(top.value.first(), top.value.size, cats.size) else null
     }
 
     private fun plural(n: Int) = if (n % 10 == 1 && n % 100 != 11) "товар" else if (n % 10 in 2..4 && n % 100 !in 12..14) "товара" else "товаров"

@@ -49,6 +49,21 @@ object MerchantName {
         return mixed >= 2
     }
 
+    /** Название без общих слов: «Столовая Роин Ворлд» → «роин ворлд» */
+    fun core(name: String): String = name.lowercase().replace('ё', 'е').split(Regex("[^\\p{L}\\p{N}]+"))
+        .filter { it.isNotEmpty() && it !in GENERIC }.joinToString(" ")
+
+    /**
+     * Насколько похожи два читаемых названия с учётом ошибок распознавания («Роум Ворид» ≈ «Роин Ворлд»):
+     * 1 − расстояние Левенштейна / длина, по названию без общих слов и по русско-английскому «скелету».
+     */
+    fun closeness(a: String, b: String): Double {
+        val x = core(a).replace(" ", ""); val y = core(b).replace(" ", "")
+        if (x.length < 5 || y.length < 5) return 0.0
+        fun r(p: String, q: String) = if (p.isEmpty() || q.isEmpty()) 0.0 else 1.0 - KnText.levenshtein(p, q).toDouble() / maxOf(p.length, q.length)
+        return maxOf(r(x, y), r(MerchantDirectory.skeleton(x), MerchantDirectory.skeleton(y)))
+    }
+
     /** Ключ повреждённого написания: как напечатано, без пробелов, без учёта регистра */
     fun rawKey(raw: String): String = "raw:" + raw.lowercase().filter { !it.isWhitespace() }.take(80)
 
@@ -227,6 +242,8 @@ object MerchantIdentity {
                 is MerchantMatcher.Match.Ambiguous -> f.candidates.forEach { add(it, "то же название", false) }
                 is MerchantMatcher.Match.New -> f.sameName.forEach { add(it, "то же название в другом месте", false) }
             }
+            // похожее название — частая ошибка распознавания («Роум Ворид» вместо «Роин Ворлд»): только предложение
+            live.forEach { m -> if (MerchantName.closeness(rm.name, m.name) >= 0.6) add(m, "похожее название", false) }
         }
         // 2. написание, которое владелец уже относил к продавцу
         rm.raw?.takeIf { it.isNotBlank() }?.let { raw ->
@@ -254,10 +271,13 @@ object MerchantIdentity {
         }
         // адрес — если напечатан и совпал целиком
         rm.address?.let { addr -> live.filter { it.address != null && KnText.norm(it.address) == KnText.norm(addr) }.forEach { add(it, "совпал адрес", true) } }
-        // 4. позиции, которые уже покупались у продавца (только подсказка)
+        // 4. позиции, которые уже покупались у продавца (только подсказка): написание → товар → продавцы этого товара
+        val merchantsOfProduct = HashMap<String, MutableSet<String>>()
+        kn.productAliasesAll().filter { !it.deleted && it.merchantId.isNotEmpty() }.forEach { merchantsOfProduct.getOrPut(it.productId) { HashSet() } += it.merchantId }
         val counts = HashMap<String, Int>()
         itemRaws.map { KnText.norm(it) }.filter { it.isNotEmpty() }.distinct().forEach { n ->
-            kn.productAliases(n).mapNotNull { it.merchantId.takeIf { id -> id.isNotEmpty() } }.distinct().forEach { counts[it] = (counts[it] ?: 0) + 1 }
+            kn.productAliases(n).flatMap { a -> (merchantsOfProduct[a.productId] ?: emptySet<String>()) + listOfNotNull(a.merchantId.takeIf { it.isNotEmpty() }) }
+                .distinct().forEach { counts[it] = (counts[it] ?: 0) + 1 }
         }
         counts.filter { it.value >= 2 }.forEach { (id, c) -> byId[id]?.let { add(it, "$c ${if (c in 2..4) "позиции" else "позиций"} уже покупались здесь", false) } }
 

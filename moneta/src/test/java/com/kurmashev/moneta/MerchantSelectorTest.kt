@@ -193,6 +193,36 @@ class MerchantSelectorTest {
         assertEquals(MerchantName.Status.KNOWN, MerchantIdentity.resolve(db, ReceiptMerchant.of(json("", BROKEN, "damaged", phone = "01711000111"), ""), emptyList()).status)
     }
 
+    @Test fun misreadName_suggestsKnownMerchant_notMerged() = runBlocking {
+        learned(json(GOOD, GOOD, "recognized"), SmartClassifier.MerchantHint(GOOD))
+        assertTrue(MerchantName.closeness("Столовая Роум Ворид", GOOD) >= 0.6)        // ошибка распознавания
+        assertTrue(MerchantName.closeness("Столовая Роин Ворлд", GOOD) >= 0.6)
+        assertTrue(MerchantName.closeness("KC BAZAR", GOOD) < 0.6)
+        assertTrue(MerchantName.closeness("Столовая", GOOD) == 0.0)                  // одно общее слово — не сходство
+        val misread = "Столовая Роум Ворид"
+        val res = MerchantIdentity.resolve(db, ReceiptMerchant.of(json(misread, misread, "recognized", items = listOf("ЖАРЕНОЕ ЯЙЦО")), misread), listOf("ЖАРЕНОЕ ЯЙЦО"))
+        assertEquals(MerchantName.Status.AMBIGUOUS, res.status)
+        assertNull(res.merchant)                                                      // сам не выбирается
+        assertEquals(GOOD, res.candidates.single().merchant.name)
+        // владелец подтвердил и запомнил — в следующий раз определяется сам
+        val m = kn.merchantsAll().single()
+        learned(json(misread, misread, "recognized"), SmartClassifier.MerchantHint(GOOD, id = m.id, raw = misread, remember = true))
+        assertEquals(m.id, MerchantIdentity.resolve(db, ReceiptMerchant.of(json(misread, misread, "recognized"), misread), emptyList()).merchant?.id)
+        assertEquals(1, kn.merchantsAll().size)
+    }
+
+    @Test fun merchantHistory_canteenFoodGoesToCafe_mixedShopDoesNot() {
+        val cafe = CategoryEntity(name = "Кафе", type = OpType.EXPENSE, icon = "restaurant", color = 0)
+        val food = CategoryEntity(name = "Продукты", type = OpType.EXPENSE, icon = "cart", color = 0)
+        val canteen = (1..7).associate { "p$it" to cafe }
+        val h = SmartClassifier.merchantHistory(canteen.keys, canteen)!!
+        assertEquals("Кафе", h.first.name); assertEquals(7, h.second)
+        val mixed = mapOf("a" to food, "b" to food, "c" to cafe, "d" to cafe)
+        assertNull(SmartClassifier.merchantHistory(mixed.keys, mixed))                 // супермаркет — по товарам
+        assertNull(SmartClassifier.merchantHistory(setOf("p1", "p2"), canteen))       // мало истории
+        assertTrue(ReceiptAi.prompt(listOf("c-1 | Кафе")).contains("а не «Продукты»"))
+    }
+
     @Test fun s15_promptAndSchema_haveMerchantFields_noRegression() {
         val p = ReceiptAi.prompt(listOf("c-1 | Кафе"))
         listOf("merchant_raw", "merchant_status", "merchant_type", "tax_id", "terminal_id", "НЕ придумывай название").forEach { assertTrue(it, p.contains(it)) }
