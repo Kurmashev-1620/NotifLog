@@ -1060,7 +1060,7 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                         BasicField(totalText, { totalText = it }, "Итог чека", Modifier.weight(1f))
                         BasicField(currency, { currency = it.uppercase().take(4) }, "Валюта", Modifier.width(90.dp))
                     }
-                    if (curNow.isNotEmpty() && !Currency.isIso(curNow)) Text("«$curNow» — не код валюты ISO 4217", color = ZC.Warn, fontSize = 12.sp)
+                    if (curNow.isNotEmpty() && !com.kurmashev.moneta.receipt.Currency.isIso(curNow)) Text("«$curNow» — не код валюты ISO 4217", color = ZC.Warn, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val cal = Calendar.getInstance().apply { timeInMillis = date }
                         OutlinedButton({
