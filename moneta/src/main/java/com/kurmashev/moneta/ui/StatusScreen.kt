@@ -191,9 +191,10 @@ private fun KnowledgeBlock() {
     if (log.isNotEmpty()) {
         val req = log.sumOf { it.second.requests }; val rt = log.sumOf { it.second.retries }
         val tin = log.mapNotNull { it.second.tokensIn }; val tout = log.mapNotNull { it.second.tokensOut }
-        Line(Lvl.OK, "Распознавание: последние ${log.size} чеков", "запросов к Gemini $req, повторных $rt" +
-            (if (tin.isEmpty() && tout.isEmpty()) " · токены Gemini не вернул" else " · токены ${tin.sum()} / ${tout.sum()} (у ${maxOf(tin.size, tout.size)} чеков)") +
-            log.first().second.let { d -> " · последний: ${d.requests} запр." + (d.known?.let { k -> ", известных $k, новых ${d.new}, по правилам ${d.byRule}, неоднозначных ${d.ambiguous}" } ?: "") })
+        Line(Lvl.OK, if (log.size == 1) "Распознавание: последний чек" else "Распознавание: последние ${log.size} ${plural(log.size, "чек", "чека", "чеков")}", "запросов к Gemini $req, повторных $rt" +
+            (if (tin.isEmpty() && tout.isEmpty()) " · токены Gemini не вернул" else " · токены ${tin.sum()} / ${tout.sum()} (у ${maxOf(tin.size, tout.size)} из ${log.size})") +
+            log.first().second.let { d -> " · последний: ${d.requests} запр." + (d.known?.let { k -> ", известных $k, новых ${d.new}, по правилам ${d.byRule}, неоднозначных ${d.ambiguous}" } ?: "") +
+                (if (d.trail.isNotEmpty()) " · ход: ${d.trail}" else "") })
     }
 }
 

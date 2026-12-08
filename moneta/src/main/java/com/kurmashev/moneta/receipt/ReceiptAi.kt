@@ -66,6 +66,8 @@ object ReceiptAi {
         var retries = 0
         var tokensIn: Int? = null
         var tokensOut: Int? = null
+        /** ход попыток: «модель: ok / 503 / 429 / таймаут …» — чтобы было видно, откуда повторы */
+        val trail = ArrayList<String>()
         fun addTokens(response: String) {
             try {
                 val u = JSONObject(response).optJSONObject("usageMetadata") ?: return
@@ -228,10 +230,12 @@ ${compactTree(taxa, focus, parents)}
                         stats.requests++
                         val resp = post(m, apiKey.trim(), body(b64, categories, m !in noThinking, tree))
                         stats.addTokens(resp)
-                        val raw = extractText(resp)
+                        val raw = try { extractText(resp) } catch (e: org.json.JSONException) { stats.trail += "$m: неполный ответ"; throw e }
+                        stats.trail += "$m: ok"
                         return@withContext Result(parse(raw), raw, m, System.currentTimeMillis() - started, stats)
                     } catch (e: GoogleApiException) {
                         val msg = e.message ?: ""
+                        stats.trail += "$m: ${e.code}" + if (e.code == 400 && msg.contains("thinking", true)) " (без размышлений)" else ""
                         when {
                             e.code == 401 || e.code == 403 || msg.contains("API key", true) ->
                                 throw AiException("Ключ Gemini не подошёл. Проверьте, что скопировали его целиком.\n\n$msg", badKey = true)
@@ -244,6 +248,7 @@ ${compactTree(taxa, focus, parents)}
                         }
                     } catch (e: java.io.IOException) {
                         // таймаут или пропала связь
+                        stats.trail += "$m: " + if (e is java.net.SocketTimeoutException) "таймаут" else "нет связи"
                         lastProblem = if (e is java.net.SocketTimeoutException) "сервер долго не отвечает" else "нет связи (${e.message})"
                         if (e is java.net.SocketTimeoutException) overloaded++ else network++
                         // без связи нет смысла перебирать модели — ждём сеть

@@ -16,9 +16,10 @@ object RecognitionLog {
     data class Entry(
         val requests: Int = 0, val retries: Int = 0, val tokensIn: Int? = null, val tokensOut: Int? = null,
         val runs: Int = 0, val model: String = "", val at: Long = 0,
-        val known: Int? = null, val new: Int? = null, val byRule: Int? = null, val ambiguous: Int? = null
+        val known: Int? = null, val new: Int? = null, val byRule: Int? = null, val ambiguous: Int? = null,
+        val trail: String = ""
     ) {
-        fun toJson(): JSONObject = JSONObject().put("requests", requests).put("retries", retries).put("runs", runs).put("model", model).put("at", at).apply {
+        fun toJson(): JSONObject = JSONObject().put("requests", requests).put("retries", retries).put("runs", runs).put("model", model).put("at", at).put("trail", trail).apply {
             tokensIn?.let { put("tokensIn", it) }; tokensOut?.let { put("tokensOut", it) }
             known?.let { put("known", it) }; new?.let { put("new", it) }; byRule?.let { put("byRule", it) }; ambiguous?.let { put("ambiguous", it) }
         }
@@ -27,7 +28,8 @@ object RecognitionLog {
                 if (o.has("tokensIn")) o.optInt("tokensIn") else null, if (o.has("tokensOut")) o.optInt("tokensOut") else null,
                 o.optInt("runs"), o.optString("model"), o.optLong("at"),
                 if (o.has("known")) o.optInt("known") else null, if (o.has("new")) o.optInt("new") else null,
-                if (o.has("byRule")) o.optInt("byRule") else null, if (o.has("ambiguous")) o.optInt("ambiguous") else null)
+                if (o.has("byRule")) o.optInt("byRule") else null, if (o.has("ambiguous")) o.optInt("ambiguous") else null,
+                o.optString("trail"))
         }
     }
 
@@ -37,7 +39,8 @@ object RecognitionLog {
         retries = old.retries + s.retries + (if (old.requests > 0 && s.requests > 0) 1 else 0),
         tokensIn = if (s.tokensIn == null) old.tokensIn else (old.tokensIn ?: 0) + s.tokensIn!!,
         tokensOut = if (s.tokensOut == null) old.tokensOut else (old.tokensOut ?: 0) + s.tokensOut!!,
-        runs = old.runs + 1, model = model.ifEmpty { old.model }, at = at)
+        runs = old.runs + 1, model = model.ifEmpty { old.model }, at = at,
+        trail = listOf(old.trail, s.trail.joinToString(" → ")).filter { it.isNotEmpty() }.joinToString(" | ").takeLast(400))
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 

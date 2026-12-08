@@ -276,7 +276,9 @@ private fun KeySetup(onSaved: (String) -> Unit) {
 @Composable
 private fun KeyDialog(onClose: () -> Unit) {
     val prefs = MonetaApp.instance.prefs
-    var k by remember { mutableStateOf(prefs.geminiKey) }
+    // 1.7.1: сохранённый ключ на экране не показывается (только последние 4 символа); пустое поле — ключ не меняется
+    var k by remember { mutableStateOf("") }
+    val saved = prefs.geminiKey
     var m by remember { mutableStateOf(prefs.geminiModel) }
     var kn by remember { mutableStateOf(prefs.knowledgeOn) }
     var sub by remember { mutableStateOf(SmartClassifier.SubMode.of(prefs.subMode) ?: SmartClassifier.SubMode.MERCHANT) }
@@ -286,7 +288,8 @@ private fun KeyDialog(onClose: () -> Unit) {
         title = { Text("Нейросеть для чеков", color = C.Text) },
         text = {
             Column {
-                BasicField(k, { k = it }, "Ключ Gemini API", Modifier.fillMaxWidth())
+                BasicField(k, { k = it }, if (saved.isBlank()) "Ключ Gemini API" else "Ключ сохранён ••••${saved.takeLast(4)} — вставьте новый, чтобы заменить",
+                    Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
                 BasicField(m, { m = it }, "Модель (пусто = ${ReceiptAi.DEFAULT_MODELS.first()})", Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
@@ -315,7 +318,7 @@ private fun KeyDialog(onClose: () -> Unit) {
                 }, color = C.Dim, fontSize = 12.sp)
             }
         },
-        confirmButton = { TextButton({ prefs.geminiKey = k.trim(); prefs.geminiModel = m.trim(); prefs.knowledgeOn = kn; prefs.subMode = sub.name; onClose() }) { Text("Сохранить", color = C.Gold) } },
+        confirmButton = { TextButton({ if (k.isNotBlank()) prefs.geminiKey = k.trim(); prefs.geminiModel = m.trim(); prefs.knowledgeOn = kn; prefs.subMode = sub.name; onClose() }) { Text("Сохранить", color = C.Gold) } },
         dismissButton = { TextButton(onClose) { Text("Отмена", color = C.Dim) } }
     )
 }
@@ -1163,6 +1166,7 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                     "Gemini: ${d.requests} ${plural(d.requests, "запрос", "запроса", "запросов")}, повторных ${d.retries}" +
                         (if (d.tokensIn != null || d.tokensOut != null) " · токены ${d.tokensIn ?: "—"} / ${d.tokensOut ?: "—"}" else " · токены Gemini не вернул") +
                         (if (d.model.isNotEmpty()) " · ${d.model}" else "") +
+                        (if (d.trail.isNotEmpty() && d.retries > 0) " · ход: ${d.trail}" else "") +
                         " · известных ${counts.known}, новых ${counts.new}, по правилам ${counts.byRule}, неоднозначных ${counts.ambiguous}"
                 } ?: (if (r.model.isNotEmpty()) "Распознано до 1.7.1 — число запросов не записывалось" else null)
                 item { SmartSummary(counts, items.size, filter, { filter = it }, merchantLine, diagLine) { checkOpen = true } }

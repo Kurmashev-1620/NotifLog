@@ -193,6 +193,8 @@ class SmartClassification171Test {
         s.requests = 2; s.retries = 1
         val e1 = RecognitionLog.addRun(RecognitionLog.Entry(), s, "m", 1)
         assertEquals(2, e1.requests); assertEquals(1, e1.retries)
+        s.trail += "m: 503"; s.trail += "m: ok"
+        assertEquals("m: 503 → m: ok", RecognitionLog.addRun(RecognitionLog.Entry(), s, "m", 1).trail)
         val s2 = ReceiptAi.Stats().apply { requests = 1 }
         val e2 = RecognitionLog.addRun(e1, s2, "m", 2)
         assertEquals(3, e2.requests); assertEquals(2, e2.retries); assertEquals(1200, e2.tokensIn)   // повторный запуск — тоже повтор
