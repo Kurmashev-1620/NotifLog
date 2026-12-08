@@ -126,6 +126,8 @@ object KnowledgeBackup {
                 out = KnowledgeRepo.pSet(out, field, ov); of.optJSONObject(field)?.let { f.put(field, it) }
             }
         }
+        // 1.7.1: признаки торговой точки и подтверждённые написания — объединяются, а не теряются
+        MerchantIdentity.unionIdFacts(f, of)
         val status = if (older.status == KnStatus.USER && newer.status != KnStatus.USER) KnStatus.USER else newer.status
         return out.copy(factsJson = f.toString(), status = status)
     }
@@ -142,6 +144,8 @@ object KnowledgeBackup {
                 out = KnowledgeRepo.mSet(out, field, ov); of.optJSONObject(field)?.let { f.put(field, it) }
             }
         }
+        // 1.7.1: признаки торговой точки и подтверждённые написания — объединяются, а не теряются
+        MerchantIdentity.unionIdFacts(f, of)
         val status = if (older.status == KnStatus.USER && newer.status != KnStatus.USER) KnStatus.USER else newer.status
         return out.copy(factsJson = f.toString(), status = status, firstSeen = minOf(local.firstSeen.takeIf { it > 0 } ?: Long.MAX_VALUE, remote.firstSeen.takeIf { it > 0 } ?: Long.MAX_VALUE).let { if (it == Long.MAX_VALUE) 0 else it })
     }

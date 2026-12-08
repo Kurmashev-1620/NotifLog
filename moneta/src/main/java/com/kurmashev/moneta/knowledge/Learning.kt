@@ -45,8 +45,9 @@ object Learning {
         val name = merchant.name.ifBlank { r.store }
 
         // ---- продавец ----
-        var m: KnMerchant? = null
-        if (Merchants.norm(name).isNotEmpty()) {
+        var m: KnMerchant? = merchant.id?.let { kn.merchant(it) }?.takeIf { !it.deleted }   // 1.7.1: выбран владельцем
+        // общее слово («Кафе», «Чек») или повреждённое написание — не продавец: профиль не создаётся
+        if (m == null && Merchants.norm(name).isNotEmpty() && !MerchantName.isGeneric(name) && !MerchantName.damaged(name)) {
             when (val found = MerchantMatcher.find(kn, MerchantMatcher.Query(name, merchant.country, merchant.city, merchant.address, merchant.legalName))) {
                 is MerchantMatcher.Match.Known -> m = found.merchant
                 is MerchantMatcher.Match.Ambiguous -> rep.skipped += "продавец «$name»: несколько профилей — не выбран"
@@ -60,12 +61,15 @@ object Learning {
                     repo.saveMerchant(null, nm, "system"); m = nm; rep.merchantCreated = true
                 }
             }
-            m?.let { mm ->
-                val norm = Merchants.norm(name)
-                if (kn.merchantAliases(norm).none { it.merchantId == mm.id }) {
-                    repo.addMerchantAlias(KnMerchantAlias(norm, mm.id, name, KnStatus.PRINTED, now, now), "system"); rep.aliasesAdded++
-                }
+        }
+        m?.let { mm ->
+            val norm = Merchants.norm(name)
+            if (norm.isNotEmpty() && !MerchantName.isGeneric(name) && kn.merchantAliases(norm).none { it.merchantId == mm.id }) {
+                repo.addMerchantAlias(KnMerchantAlias(norm, mm.id, name, if (merchant.id != null) KnStatus.USER else KnStatus.PRINTED, now, now), "system"); rep.aliasesAdded++
             }
+            // 1.7.1 (MERCHANT-005): исправленное написание и признаки точки
+            val res = MerchantIdentity.rememberSpelling(db, mm, merchant.raw?.takeIf { merchant.remember }, merchant.ids, receiptId)
+            rep.aliasesAdded += res.second; m = res.first
         }
 
         // ---- товары позиций ----

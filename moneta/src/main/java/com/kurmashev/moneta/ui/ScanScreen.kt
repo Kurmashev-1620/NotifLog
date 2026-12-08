@@ -44,6 +44,10 @@ import com.kurmashev.moneta.data.*
 import com.kurmashev.moneta.push.PushProcessor
 import com.kurmashev.moneta.receipt.*
 import com.kurmashev.moneta.knowledge.SmartClassifier
+import com.kurmashev.moneta.knowledge.MerchantName
+import com.kurmashev.moneta.knowledge.MerchantIdentity
+import com.kurmashev.moneta.knowledge.ReceiptMerchant
+import com.kurmashev.moneta.knowledge.KnMerchant
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -497,7 +501,39 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
     var decided by remember { mutableStateOf(DupDecisions.all()) }
     val dups = remember(all, r, decided) { ReceiptDup.check(r, all).filter { !DupDecisions.isDifferent(r, it.other, decided) } }
 
+    // 1.7.1 (MERCHANT-007): продавец сохранённого чека — тот же выбор; записи в учёте не меняются
+    var merchantOpen by remember { mutableStateOf(false) }
+    var pendingPick by remember { mutableStateOf<MerchantPick?>(null) }
+    val savedRm = remember(r.id) { ReceiptMerchant.of(r.resultJson, r.store) }
+    fun applyPick(p: MerchantPick, rememberRaw: Boolean) {
+        scope.launch {
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val db = MonetaApp.instance.db
+                    MonetaApp.dao.upsertReceipt(r.copy(store = p.name, updatedAt = System.currentTimeMillis()))
+                    val m = p.merchantId?.let { db.kn().merchant(it) }?.takeIf { !it.deleted } ?: MerchantIdentity.ensure(db, p.name, p.type)
+                    if (m != null) MerchantIdentity.rememberSpelling(db, m, savedRm.raw?.takeIf { rememberRaw }, savedRm.ids, r.id)
+                }
+                Toast.makeText(ctx, "Продавец чека изменён. Записи в учёте не менялись", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) { Toast.makeText(ctx, "Не удалось изменить продавца", Toast.LENGTH_SHORT).show() }
+        }
+    }
+    if (merchantOpen) MerchantPicker(r.store, null, onPick = { p ->
+        merchantOpen = false
+        if (!savedRm.raw.isNullOrBlank() && !Merchants.same(savedRm.raw!!, p.name) && !MerchantName.isGeneric(savedRm.raw!!)) pendingPick = p
+        else applyPick(p, false)
+    }, onClose = { merchantOpen = false })
+    pendingPick?.let { p ->
+        var keep by remember { mutableStateOf(true) }
+        AlertDialog(onDismissRequest = { pendingPick = null }, containerColor = C.Card,
+            title = { Text("Продавец: ${p.name}", color = C.Text) },
+            text = { RememberSpellingCard(savedRm.raw!!, p.name, savedRm.ids, keep) { keep = it } },
+            confirmButton = { TextButton({ pendingPick = null; applyPick(p, keep) }) { Text("Сохранить", color = C.Gold) } },
+            dismissButton = { TextButton({ pendingPick = null }) { Text("Отмена", color = C.Dim) } })
+    }
+
     LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { MerchantField(r.store.takeIf { !MerchantName.isGeneric(it) } ?: "", null, Modifier.fillMaxWidth()) { merchantOpen = true } }
         item {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Z.rCard)).background(C.Card).padding(14.dp)) {
                 Text("Итог чека", color = C.Dim, fontSize = 12.sp)
@@ -815,7 +851,15 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
     val cats by Store.categories.collectAsState()
     val expenseCats = cats.filter { it.type == OpType.EXPENSE && it.parentId == null }
 
-    var store by remember(r.id) { mutableStateOf(r.store) }
+    // 1.7.1 (MERCHANT-003): общее слово («Кафе», «Чек») или повреждённое написание — не название продавца
+    var store by remember(r.id) { mutableStateOf(r.store.takeIf { !MerchantName.isGeneric(it) && !MerchantName.damaged(it) } ?: "") }
+    val rm = remember(r.id) { ReceiptMerchant.of(r.resultJson, store) }
+    var merchantId by remember(r.id) { mutableStateOf<String?>(null) }
+    var merchantRes by remember(r.id) { mutableStateOf<MerchantIdentity.Resolution?>(null) }
+    var merchantSel by remember(r.id) { mutableStateOf<KnMerchant?>(null) }     // кандидат, отмеченный в карточке
+    var merchantPicked by remember(r.id) { mutableStateOf(false) }               // выбор владельца
+    var pickerOpen by remember { mutableStateOf(false) }
+    var rememberRaw by remember(r.id) { mutableStateOf(true) }
     var currency by remember(r.id) { mutableStateOf(r.currency.ifEmpty { base }) }
     var totalText by remember(r.id) { mutableStateOf(if (r.total > 0) money(r.total).replace(" ", "") else "") }
     var date by remember(r.id) { mutableLongStateOf(r.date) }
@@ -881,10 +925,27 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
         value = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             MonetaApp.instance.db.kn().taxaAll().filter { !it.deleted }.associateBy { it.id } } } catch (_: Exception) { emptyMap() }
     }
+    // 1.7.1 (MERCHANT-003, 004): кто продавец — локально, без запросов к Gemini
+    LaunchedEffect(r.id) {
+        if (r.status == ReceiptStatus.CONFIRMED) return@LaunchedEffect
+        val res = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            MerchantIdentity.resolve(MonetaApp.instance.db, rm.copy(name = store), items.mapNotNull { it.raw ?: it.name.takeIf { n -> n.isNotBlank() } })
+        } } catch (_: Exception) { null } ?: return@LaunchedEffect
+        merchantRes = res
+        if (!merchantPicked) {
+            res.merchant?.let { m -> merchantId = m.id; if (store.isBlank() || res.status != MerchantName.Status.RECOGNIZED) store = m.name; reclass++ }
+            if (res.merchant == null) merchantSel = res.candidates.firstOrNull()?.takeIf { it.strong || res.candidates.size == 1 }?.merchant
+        }
+    }
+    fun pickMerchant(name: String, id: String?) {
+        store = name; merchantId = id; merchantPicked = true
+        // предложения категорий пересчитываются; ручной выбор владельца не трогается
+        applied = false; reclass++
+    }
     LaunchedEffect(r.id, cats.size, smartOn, reclass) {
         if (!smartOn || cats.isEmpty() || r.status == ReceiptStatus.CONFIRMED) return@LaunchedEffect
         val list = items.toList()
-        val mh = SmartClassifier.merchantHint(r.resultJson, store)
+        val mh = SmartClassifier.merchantHint(r.resultJson, store).copy(name = store, id = merchantId)
         val res = try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val db = MonetaApp.instance.db
@@ -913,7 +974,7 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
             list.forEachIndexed { i, it ->
                 val rr = res[i]
                 val c = rr.category
-                if (i < items.size && itemKey(items[i]) == itemKey(it)) {
+                if (i < items.size && itemKey(items[i]) == itemKey(it) && itemKey(it) !in manual && itemKey(it) !in resolved) {
                     if (c != null && rr.categoryStatus == SmartClassifier.CategoryStatus.KNOWN)
                         items[i] = items[i].copy(category = c.name, productId = rr.product?.id ?: items[i].productId)
                     else if (rr.product != null) items[i] = items[i].copy(productId = rr.product.id)
@@ -1007,7 +1068,10 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                                 val k = draft.items.firstOrNull { d -> SmartClassifier.hintFor(d, listOf(it0 to h)) != null }?.let { itemKey(it) }
                                 it0 to (k?.let { taxonFor[it] }?.let { t -> h.copy(taxonId = t) } ?: h)
                             }
-                            learnAfterSave(r, draft.items, store, hs, decisions.toMap(), choices.toMap(), subFor.toMap())
+                            val showRemember = merchantPicked && !rm.raw.isNullOrBlank() && store.isNotBlank() && !Merchants.same(rm.raw!!, store)
+                            learnAfterSave(r, draft.items, store, hs, decisions.toMap(), choices.toMap(), subFor.toMap(),
+                                SmartClassifier.merchantHint(r.resultJson, store).copy(name = store, id = merchantId, raw = rm.raw,
+                                    ids = rm.ids, remember = showRemember && rememberRaw))
                         }
                         Toast.makeText(ctx, if (out.linked) "Чек привязан к трате из уведомления — без второго списания"
                             else "Чек сохранён: ${out.ops} ${if (out.ops == 1) "запись" else "записи"}, одно списание", Toast.LENGTH_SHORT).show()
@@ -1046,6 +1110,14 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                 }
             }
             if (showPhoto) item { Photo(r) }
+            // 1.7.1: продавец не определён — возможные продавцы и выбор
+            merchantRes?.let { res -> if (!merchantPicked && merchantId == null && (res.status != MerchantName.Status.RECOGNIZED || res.candidates.isNotEmpty())) item {
+                MerchantCard(res, rm.raw, merchantSel?.id, onSelect = { merchantSel = it },
+                    onConfirm = { merchantSel?.let { m -> pickMerchant(m.name, m.id) } }, onOther = { pickerOpen = true })
+            } }
+            if (merchantPicked && !rm.raw.isNullOrBlank() && store.isNotBlank() && !Merchants.same(rm.raw!!, store)) item {
+                RememberSpellingCard(rm.raw!!, store, rm.ids, rememberRaw) { rememberRaw = it }
+            }
             // 1.7.1: проверка ответа нейросети — только предупреждения, ничего не исправляется само
             if (warnings.isNotEmpty()) item {
                 var open by remember { mutableStateOf(false) }
@@ -1058,7 +1130,11 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BasicField(store, { store = it }, "Магазин", Modifier.fillMaxWidth())
+                    MerchantField(store, when {
+                        merchantPicked -> "Выбрано вручную"
+                        merchantId != null -> merchantRes?.why ?: MerchantName.Status.KNOWN.label
+                        else -> merchantRes?.status?.label
+                    }, Modifier.fillMaxWidth()) { pickerOpen = true }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         BasicField(totalText, { totalText = it }, "Итог чека", Modifier.weight(1f))
                         BasicField(currency, { currency = it.uppercase().take(4) }, "Валюта", Modifier.width(90.dp))
@@ -1341,6 +1417,7 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
             }, onClose = { resolved += key; scopeFor = null })
         }
     }
+    if (pickerOpen) MerchantPicker(store, merchantId, onPick = { p -> pickerOpen = false; pickMerchant(p.name, p.merchantId) }, onClose = { pickerOpen = false })
     ruleOpen?.let { rule ->
         val condition by produceState("…", rule.id) {
             value = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -1445,13 +1522,14 @@ private fun ItemDialog(item: ReceiptItem, categories: List<String>, onDelete: ()
  */
 private fun learnAfterSave(r: ReceiptEntity, draftItems: List<ReceiptItem>, store: String,
                            hints: List<Pair<ReceiptItem, com.kurmashev.moneta.knowledge.SmartClassifier.Hint>>,
-                           decisions: Map<String, com.kurmashev.moneta.knowledge.Learning.Decision>, choices: Map<String, String>, subFor: Map<String, String>) {
+                           decisions: Map<String, com.kurmashev.moneta.knowledge.Learning.Decision>, choices: Map<String, String>, subFor: Map<String, String>,
+                           mh: com.kurmashev.moneta.knowledge.SmartClassifier.MerchantHint? = null) {
     ReceiptQueue.scope.launch {
         try {
             val db = MonetaApp.instance.db
             val idx = draftItems.mapIndexed { i, it -> itemKey(it) to i }.toMap()
             com.kurmashev.moneta.knowledge.Learning.afterSave(db, r.id,
-                com.kurmashev.moneta.knowledge.SmartClassifier.merchantHint(r.resultJson, store).copy(name = store), hints,
+                mh ?: com.kurmashev.moneta.knowledge.SmartClassifier.merchantHint(r.resultJson, store).copy(name = store), hints,
                 decisions.mapNotNull { (k, d) -> idx[k]?.let { d.copy(index = it) } },
                 choices.mapNotNull { (k, p) -> idx[k]?.let { com.kurmashev.moneta.knowledge.Learning.ProductChoice(it, p.ifEmpty { null }) } })
             // выбранные подкатегории: запись чека переносится, только если все её позиции — в одной и той же подкатегории

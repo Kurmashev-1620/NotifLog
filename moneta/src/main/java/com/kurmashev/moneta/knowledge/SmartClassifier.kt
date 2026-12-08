@@ -50,7 +50,13 @@ object SmartClassifier {
     data class Proposal(val name: String, val parentId: String? = null, val icon: String? = null, val reason: String? = null)
 
     data class MerchantHint(val name: String, val country: String? = null, val city: String? = null, val address: String? = null,
-                            val legalName: String? = null, val businessType: String? = null)
+                            val legalName: String? = null, val businessType: String? = null,
+                            /** 1.7.1: продавец, выбранный или подтверждённый владельцем (MerchantPicker) */
+                            val id: String? = null,
+                            /** исходное написание с чека и признаки точки (телефон, налоговый номер, касса…) */
+                            val raw: String? = null, val ids: Map<String, String> = emptyMap(),
+                            /** владелец согласился запомнить написание raw для этого продавца */
+                            val remember: Boolean = false)
 
     data class Result(
         val productStatus: ProductStatus,
@@ -104,7 +110,9 @@ object SmartClassifier {
     fun merchantHint(resultJson: String, store: String): MerchantHint = try {
         val o = org.json.JSONObject(resultJson.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
         val m = o.optJSONObject("merchant")
-        if (m == null) MerchantHint(store) else MerchantHint(store, m.s("country"), m.s("city"), m.s("address"), m.s("legal_name"), m.s("business_type"))
+        // 1.7.1: тип организации — из merchant_type (предположение), если в merchant{} его нет
+        if (m == null) MerchantHint(store, businessType = o.s("merchant_type"))
+        else MerchantHint(store, m.s("country"), m.s("city"), m.s("address"), m.s("legal_name"), m.s("business_type") ?: o.s("merchant_type"))
     } catch (_: Exception) { MerchantHint(store) }
 
     /** Подсказка для позиции экрана: по исходной строке, затем по названию и сумме */
@@ -186,7 +194,7 @@ object SmartClassifier {
         val pc = productCategories(db, byId)
         fun rootOf(id: String?): CategoryEntity? = id?.let { byId[it] }?.let { c -> c.parentId?.let { byId[it] } ?: c }?.takeIf { it.type == OpType.EXPENSE }
 
-        val m = when (val r = MerchantMatcher.find(kn, MerchantMatcher.Query(merchant.name.ifBlank { store }, merchant.country, merchant.city, merchant.address, merchant.legalName))) {
+        val m = merchant.id?.let { kn.merchant(it) }?.takeIf { !it.deleted } ?: when (val r = MerchantMatcher.find(kn, MerchantMatcher.Query(merchant.name.ifBlank { store }, merchant.country, merchant.city, merchant.address, merchant.legalName))) {
             is MerchantMatcher.Match.Known -> r.merchant
             else -> null
         }
