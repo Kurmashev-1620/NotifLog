@@ -80,6 +80,26 @@ class Prefs(ctx: Context) {
     var sheetLayout: String
         get() = p.getString("sheetLayout", "") ?: ""
         set(v) = p.edit().putString("sheetLayout", v).apply()
+    /** Professional Light (ТЗ «Google Sheets Professional Redesign»): светлое оформление основной таблицы — по решению владельца */
+    var sheetsLight: Boolean
+        get() = p.getBoolean("sheetsLight", false)
+        set(v) = p.edit().putBoolean("sheetsLight", v).apply()
+    /** «P<версия>:id» — для какой таблицы уже применена раскладка Professional Light */
+    var sheetLayoutPro: String
+        get() = p.getString("sheetLayoutPro", "") ?: ""
+        set(v) = p.edit().putString("sheetLayoutPro", v).apply()
+    /** Отдельная тестовая таблица с новым оформлением (только запись из приложения) */
+    var testSheetId: String
+        get() = p.getString("testSheetId", "") ?: ""
+        set(v) = p.edit().putString("testSheetId", v).apply()
+    var testSheetUrl: String
+        get() = p.getString("testSheetUrl", "") ?: ""
+        set(v) = p.edit().putString("testSheetUrl", v).apply()
+    /** id таблиц, для которых перед светлым оформлением уже сделана копия на Диске */
+    var lightBackupDone: String
+        get() = p.getString("lightBackupDone", "") ?: ""
+        set(v) = p.edit().putString("lightBackupDone", v).apply()
+
     /** Для экрана «Состояние»: последнее финансовое уведомление и последний результат синхронизации */
     var lastPushAt: Long
         get() = p.getLong("lastPushAt", 0)

@@ -57,14 +57,15 @@ object GoogleSync {
             val tz = TimeZone.getDefault()
 
             val (id, created) = ensureSpreadsheet(token, tz)
-            val layoutError = try { ensureLayout(token, id); null } catch (e: GoogleApiException) {
+            val light = prefs.sheetsLight
+            val layoutError = try { if (light) ensureLayoutPro(token, id, SheetFormat.TITLE, main = true) else ensureLayout(token, id); null } catch (e: GoogleApiException) {
                 if (e.code == 401) throw e
                 Http.short(e)
             }
             val hashes = if (created) HashMap() else loadHashes(ctx, id)
             val pulled = if (created) 0 else pull(dao, token, id, base, tz, hashes)
             val uploaded = uploadReceipts(dao, token)
-            val styleError = push(dao, token, id, base, tz, hashes) ?: layoutError
+            val styleError = (if (light) pushPro(dao, token, id, base, tz, hashes) else push(dao, token, id, base, tz, hashes)) ?: layoutError
             saveHashes(ctx, id, hashes)
             // Запоминаем версию таблицы после нашей записи — так поймём, что её потом поменяли на компьютере
             prefs.sheetVersion = version(token, id)
@@ -419,7 +420,7 @@ object GoogleSync {
 
         Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(listOf(
             "'${SheetRows.RECEIPTS}'!A1:I", "'${SheetRows.TRIPS}'!A1:J2000",
-            "'${SheetRows.OPS}'!A1:P", "'${SheetRows.TRANSFERS}'!A1:K", "'${SheetRows.ACCOUNTS}'!A1:L",
+            "'${SheetRows.OPS}'!A1:Q", "'${SheetRows.TRANSFERS}'!A1:K", "'${SheetRows.ACCOUNTS}'!A1:L",
             "'${SheetRows.CATEGORIES}'!A1:J"
         ) + listOfNotNull(
             sheets[ReceiptTables.ITEMS_ID]?.let { "'${it.title}'!A1:N" }, sheets[ReceiptTables.MERCHANTS_ID]?.let { "'${it.title}'!A1:J" }
@@ -495,7 +496,7 @@ object GoogleSync {
     }
 
     /** Лист «Анализ»: выбранные владельцем фильтры сохраняются, остальное пишется заново (формулы — USER_ENTERED) */
-    private suspend fun writeAnalysis(token: String, id: String) {
+    private suspend fun writeAnalysis(token: String, id: String, p: SheetFormat.Pal = SheetFormat.DARK) {
         val t = "'${Analysis.TITLE}'"
         val keep = try { read(token, id, "$t!${Analysis.RANGE_INPUTS}").map { it.getOrNull(0) } } catch (_: Exception) { emptyList() }
         Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(listOf("$t!A1:AB600"))))
@@ -509,7 +510,176 @@ object GoogleSync {
         })
         Http.json("POST", "$SHEETS/$id/values:batchUpdate", token,
             JSONObject().put("valueInputOption", "USER_ENTERED").put("data", data))
-        Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", SheetFormat.analysis(emptyList())))
+        Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", SheetFormat.analysis(emptyList(), p)))
+    }
+
+    // ======================= Professional Light =======================
+
+    const val PRO_LAYOUT = 1
+    const val TEST_TITLE = "ZENI — тест светлого оформления"
+
+    /**
+     * Тестовая таблица с оформлением Professional Light (ТЗ, раздел 11): отдельный файл на Диске, только запись из приложения —
+     * из неё ничего не читается, основная таблица и её синхронизация не меняются. Повторный запуск обновляет тот же файл.
+     */
+    suspend fun runTest(ctx: Context): Result = mutex.withLock {
+        val prefs = MonetaApp.instance.prefs
+        try {
+            val token = GoogleAuth.silentToken(ctx) ?: return@withLock Result(false, "Нужно заново войти в Google", true)
+            val tz = TimeZone.getDefault()
+            var id = prefs.testSheetId
+            if (id.isNotEmpty()) {
+                val f = try { Http.json("GET", "$DRIVE/files/$id?fields=id,trashed", token) } catch (e: GoogleApiException) { if (e.code == 404) null else throw e }
+                if (f == null || f.optBoolean("trashed")) id = ""
+            }
+            if (id.isEmpty()) {
+                val body = JSONObject().put("properties", JSONObject().put("title", TEST_TITLE).put("locale", "ru_RU").put("timeZone", tz.id))
+                    .put("sheets", JSONArray(listOf(sheet(0, SheetRows.DASH, 26, 0))))
+                val r = Http.json("POST", SHEETS, token, body)!!
+                id = r.getString("spreadsheetId")
+                Http.json("PATCH", "$DRIVE/files/$id", token, JSONObject().put("appProperties", JSONObject().put("moneta", "test")))
+                prefs.testSheetId = id
+                prefs.testSheetUrl = r.optString("spreadsheetUrl", "https://docs.google.com/spreadsheets/d/$id")
+            }
+            ensureLayoutPro(token, id, TEST_TITLE, main = false)
+            val err = pushPro(MonetaApp.dao, token, id, prefs.baseCurrency, tz, HashMap())
+            Result(true, "Тестовая таблица обновлена" + (err?.let { " (оформление не применилось: $it)" } ?: ""))
+        } catch (e: GoogleApiException) {
+            if (e.code == 401) Result(false, "Нужно заново войти в Google", true) else Result(false, "Ошибка Google: ${e.message?.take(160)}")
+        } catch (e: java.io.IOException) { Result(false, "Нет интернета") }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { Result(false, "Ошибка: ${e.message?.take(160)}") }
+    }
+
+    /**
+     * Раскладка Professional Light: один раз на версию для каждой таблицы (и если пропал лист).
+     * Для основной таблицы перед первым применением делается копия файла на Диске (ТЗ, раздел 11).
+     * Фильтры владельца сохраняются; при первом применении год по умолчанию — текущий.
+     */
+    private suspend fun ensureLayoutPro(token: String, id: String, title: String, main: Boolean) {
+        val prefs = MonetaApp.instance.prefs
+        val sheets = info(token, id)
+        val missing = Pro.SHEETS.any { d -> sheets.none { it.id == d.id } }
+        val mark = "P$PRO_LAYOUT:$id"
+        if (!missing && prefs.sheetLayoutPro.split(';').contains(mark)) return
+        if (main && !prefs.lightBackupDone.split(';').contains(id)) {
+            val day = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US).format(java.util.Date())
+            val copy = Http.json("POST", "$DRIVE/files/$id/copy?fields=id", token,
+                JSONObject().put("name", "${SheetFormat.TITLE} (копия до светлого оформления $day)")
+                    .put("appProperties", JSONObject().put("moneta", "backup")))
+            if (copy?.optString("id").isNullOrEmpty()) throw java.io.IOException("не удалось сделать копию таблицы перед новым оформлением")
+            prefs.lightBackupDone = (prefs.lightBackupDone.split(';').filter { it.isNotEmpty() } + id).joinToString(";")
+        }
+        Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", ProFormat.layout(sheets, title)))
+        try { Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", ProFormat.theme())) }
+        catch (e: GoogleApiException) { if (e.code == 401) throw e }
+        // фильтры: значения владельца остаются; пустые при первом применении — текущий год
+        val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val first = !prefs.sheetLayoutPro.split(';').any { it.endsWith(":$id") }
+        if (first) {
+            val dash = try { read(token, id, "'${SheetRows.DASH}'!B6:H6") } catch (_: Exception) { emptyList() }
+            val over = try { read(token, id, "'${Pro.OVERVIEW}'!B6:C6") } catch (_: Exception) { emptyList() }
+            val data = JSONArray()
+            if (dash.flatten().all { it == null || it.toString().isBlank() })
+                data.put(JSONObject().put("range", "'${SheetRows.DASH}'!B6").put("values", JSONArray(listOf(JSONArray(listOf(year))))))
+            if (over.flatten().all { it == null || it.toString().isBlank() })
+                data.put(JSONObject().put("range", "'${Pro.OVERVIEW}'!B6").put("values", JSONArray(listOf(JSONArray(listOf(year))))))
+            if (data.length() > 0) Http.json("POST", "$SHEETS/$id/values:batchUpdate", token, JSONObject().put("valueInputOption", "RAW").put("data", data))
+        }
+        try { writeAnalysis(token, id, SheetFormat.LIGHT) } catch (e: GoogleApiException) { if (e.code == 401) throw e }
+        try { Http.json("PATCH", "$DRIVE/files/$id", token, JSONObject().put("name", title)) } catch (_: Exception) {}
+        prefs.sheetLayoutPro = (prefs.sheetLayoutPro.split(';').filter { it.isNotEmpty() && !it.endsWith(":$id") } + mark).joinToString(";")
+    }
+
+    /**
+     * Запись в оформлении Professional Light: технические листы (те же столбцы, что и раньше, + в «Операциях» столбец Q —
+     * категория верхнего уровня), «Бюджеты» и «Регулярные» — строгими таблицами, «Дашборд» и «Финансовый обзор»,
+     * скрытый «Расчёты». Строки фильтров не очищаются. Формулы — USER_ENTERED, с разделителями по языку таблицы.
+     */
+    private suspend fun pushPro(
+        dao: MonetaDao, token: String, id: String, base: String, tz: TimeZone, hashes: MutableMap<String, String>
+    ): String? {
+        val accs = dao.accountsOnce()
+        val cats = dao.categoriesOnce()
+        val ops = dao.operationsOnce().sortedByDescending { it.date }
+        val trs = dao.transfersOnce().sortedByDescending { it.date }
+        val rates = dao.latestRates().first()
+        val bal = balances(accs, ops, trs)
+        val catMap = cats.associateBy { it.id }
+        val accMap = accs.associateBy { it.id }
+        val trips = dao.tripsOnce()
+        val tripMap = trips.associateBy { it.id }
+        val closedAcc = dao.allAccountsOnce().filter { it.deleted }
+        val allAccMap = accMap + closedAcc.associateBy { it.id }
+        val receipts = dao.receiptsOnce().filter { it.status == ReceiptStatus.CONFIRMED }
+        val input = Boards.Input(ops, trs, cats, accs, bal, rates, dao.budgetsOnce(), dao.recurringOnce(), trips, receipts.size, base, tz = tz)
+        val opRows = ops.map { SheetRows.opRow(it, catMap, allAccMap, tz, tripMap) + Pro.rootOf(it, input) }
+        hashes.clear()
+        ops.forEachIndexed { i, o -> hashes[o.id] = SheetRows.hash(opRows[i], OPS_W) }
+        val accRows = accs.map { a -> SheetRows.accountRow(a, bal[a.id] ?: 0.0, Rates.convertLatest(rates, bal[a.id] ?: 0.0, a.currency, base)) }
+        val closedBal = balances(closedAcc, ops, trs)
+        val closedRows = closedAcc.map { a -> SheetRows.accountRow(a, closedBal[a.id] ?: 0.0, null) }
+        val tripSheet = TripTables.build(trips, ops, cats, rates, base, tz)
+        val sheets = info(token, id).associateBy { it.id }
+        fun t(sid: Int, def: String) = (sheets[sid]?.title ?: def).replace("'", "''")
+        val stats = SheetRows.catStats(ops, range(PeriodType.MONTH, -11).from)
+        val dash = Pro.dashboard(input); val over = Pro.overview(input); val calc = Pro.calc(input)
+        val boards = listOf(dash, over).filter { sheets.containsKey(it.sheetId) }
+
+        val clear = arrayListOf("'${SheetRows.RECEIPTS}'!A1:I", "'${SheetRows.TRIPS}'!A1:J2000", "'${SheetRows.OPS}'!A1:Q",
+            "'${SheetRows.TRANSFERS}'!A1:K", "'${SheetRows.ACCOUNTS}'!A1:L", "'${SheetRows.CATEGORIES}'!A1:J",
+            "'${t(Boards.BUDGETS_ID, Boards.BUDGETS)}'!A1:Z3000", "'${t(Boards.RECURRING_ID, Boards.RECURRING)}'!A1:Z3000",
+            "'${t(Pro.CALC_ID, Pro.CALC)}'!A1:AZ3000")
+        sheets[ReceiptTables.ITEMS_ID]?.let { clear += "'${it.title}'!A1:N" }
+        sheets[ReceiptTables.MERCHANTS_ID]?.let { clear += "'${it.title}'!A1:J" }
+        boards.forEach { b -> b.writableRowBlocks(3000).forEach { rr -> clear += "'${t(b.sheetId, b.title)}'!A${rr.first + 1}:Z${rr.last + 1}" } }
+        Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(clear)))
+
+        val data = JSONArray()
+        fun put(range: String, rows: List<List<Any>>) { data.put(JSONObject().put("range", range).put("values", JSONArray(rows.map { JSONArray(it) }))) }
+        put("'${SheetRows.OPS}'!A1", listOf(SheetRows.opsHeader(base) + Pro.OPS_ROOT_HEADER) + opRows)
+        put("'${SheetRows.TRANSFERS}'!A1", listOf(SheetRows.TRANSFERS_HEADER) + trs.map { SheetRows.transferRow(it, allAccMap, tz) })
+        put("'${SheetRows.ACCOUNTS}'!A1", listOf(SheetRows.ACCOUNTS_HEADER) + accRows + closedRows)
+        put("'${SheetRows.CATEGORIES}'!A1", listOf(SheetRows.categoriesHeader(base)) + cats.map { c ->
+            SheetRows.categoryRow(c, c.parentId?.let { p -> cats.firstOrNull { it.id == p }?.name } ?: "", stats[c.id], tz) })
+        put("'${SheetRows.RECEIPTS}'!A1", listOf(SheetRows.RECEIPTS_HEADER) + receipts.map { SheetRows.receiptRow(it, accMap, tz) })
+        put("'${SheetRows.TRIPS}'!A1", tripSheet.rows)
+        put("'${t(Boards.BUDGETS_ID, Boards.BUDGETS)}'!A1", listOf(Pro.BUDGETS_HEADER) + Pro.budgetRows(input))
+        put("'${t(Boards.RECURRING_ID, Boards.RECURRING)}'!A1", listOf(Pro.RECURRING_HEADER) + Pro.recurringRows(input))
+        val opById = ops.associateBy { it.id }
+        sheets[ReceiptTables.ITEMS_ID]?.let { sh -> put("'${sh.title}'!A1", listOf(ReceiptTables.ITEMS_HEADER) + ReceiptTables.items(receipts, opById, catMap, allAccMap, tz)) }
+        sheets[ReceiptTables.MERCHANTS_ID]?.let { sh -> put("'${sh.title}'!A1", listOf(ReceiptTables.MERCHANTS_HEADER) +
+            ReceiptTables.merchants(receipts, ops.filter { it.receiptId != null }.groupBy { it.receiptId!! }, catMap, base, tz)) }
+        // пользовательские листы — блоками строк без строк фильтров
+        (boards + calc).forEach { b ->
+            val grid = b.values()
+            b.writableRowBlocks(b.rows).forEach { rr -> put("'${t(b.sheetId, b.title)}'!A${rr.first + 1}", grid.subList(rr.first, rr.last + 1)) }
+        }
+        Http.json("POST", "$SHEETS/$id/values:batchUpdate", token, JSONObject().put("valueInputOption", "RAW").put("data", data))
+
+        // формулы — после значений, с разделителями по языку таблицы
+        val locale = try { Http.json("GET", "$SHEETS/$id?fields=properties.locale", token)?.optJSONObject("properties")?.optString("locale") ?: "" }
+            catch (_: Exception) { "" }.ifEmpty { "ru_RU" }
+        val comma = Analysis.commaDecimal(locale)
+        val fdata = JSONArray()
+        (boards + calc).forEach { b -> b.formulaCells().forEach { (r, c, f) ->
+            fdata.put(JSONObject().put("range", "'${t(b.sheetId, b.title)}'!${Pro.colA1(c)}${r + 1}")
+                .put("values", JSONArray(listOf(JSONArray(listOf(Analysis.localize(f, comma)))))))
+        } }
+        if (fdata.length() > 0) Http.json("POST", "$SHEETS/$id/values:batchUpdate", token, JSONObject().put("valueInputOption", "USER_ENTERED").put("data", fdata))
+
+        val req = JSONArray()
+        fun add(a: JSONArray) { for (k in 0 until a.length()) req.put(a.get(k)) }
+        add(SheetFormat.tripsFormat(tripSheet))
+        add(ProFormat.calc(calc))
+        boards.forEach { b -> add(ProFormat.board(b, sheets[b.sheetId]?.charts ?: emptyList())) }
+        return try {
+            Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", req)); null
+        } catch (e: GoogleApiException) {
+            if (e.code == 401) throw e
+            android.util.Log.w("ZENI", "Оформление Professional Light: ${e.message}")
+            Http.short(e)
+        }
     }
 
     // ======================= Чеки: фото на Диск и лист «Чеки» =======================
