@@ -118,8 +118,15 @@ class Prefs(ctx: Context) {
         set(v) = p.edit().putString("receiptMode", v).apply()
     /** Магазин из чека — подкатегорией в категории покупки */
     var merchantSub: Boolean
-        get() = p.getBoolean("merchantSub", true)
-        set(v) = p.edit().putBoolean("merchantSub", v).apply()
+        get() = subMode == "MERCHANT"
+        set(v) { subMode = if (v) "MERCHANT" else "NONE" }
+    /**
+     * 1.7.1 (требование C): режим подкатегорий — MERCHANT (продавец, по умолчанию и как было), TYPE (тип товара),
+     * RULES (только правила), ASK (всегда спрашивать), NONE (не предлагать). Прежний выключатель merchantSub=false → NONE.
+     */
+    var subMode: String
+        get() = p.getString("subMode", null) ?: if (p.getBoolean("merchantSub", true)) "MERCHANT" else "NONE"
+        set(v) = p.edit().putString("subMode", v).putBoolean("merchantSub", v == "MERCHANT").apply()
     /** 1.7.x: подсказки базы знаний на экране проверки чека (правила, известные товары, предложения категорий) */
     var knowledgeOn: Boolean
         get() = p.getBoolean("knowledgeOn", true)

@@ -95,16 +95,20 @@ object Learning {
                 val attrStatus = if (printed) KnStatus.PRINTED else KnStatus.GUESS
                 val attrs = listOfNotNull(h?.brand?.let { "brand" }, h?.model?.let { "model" }, h?.variant?.let { "variant" },
                     (ms.massG ?: h?.massG)?.let { "massG" }, (ms.volumeMl ?: h?.volumeMl)?.let { "volumeMl" }, (ms.packCount ?: h?.packCount)?.let { "packCount" },
-                    h?.barcode?.let { "barcode" }, h?.article?.let { "article" })
+                    h?.barcode?.let { "barcode" }, h?.article?.let { "article" }, h?.packSize?.let { "packSize" }, h?.unit?.let { "unit" })
                 val facts = JSONObject(factsFor(attrs, attrStatus, "receipt", now))
-                listOfNotNull(h?.productType?.let { "productType" }, h?.taxonId?.let { "taxonId" }).forEach {
+                // назначение, тип и группа — всегда предположение Gemini, не подтверждённый факт
+                listOfNotNull(h?.productType?.let { "productType" }, h?.taxonId?.let { "taxonId" }, h?.purpose?.let { "purpose" }).forEach {
                     facts.put(it, JSONObject().put("status", KnStatus.GUESS).put("src", "gemini").put("at", now))
                 }
+                // 1.7.1 (требование B): производитель — без отдельного столбца (без миграции Room), значением в фактах
+                h?.manufacturer?.let { facts.put("manufacturer", JSONObject().put("value", it).put("status", attrStatus).put("src", "receipt").put("at", now)) }
                 val taxon = h?.taxonId?.takeIf { kn.taxon(it)?.deleted == false }
                 p = KnProduct(KnowledgeRepo.newId("p-"), spelling, KnText.norm(spelling), nameUser = item.name.takeIf { it != spelling },
                     brand = h?.brand, model = h?.model, article = h?.article, articleScope = if (h?.article != null) (h.brand ?: m?.id) else null,
-                    barcode = h?.barcode, productType = h?.productType, taxonId = taxon, variant = h?.variant,
+                    barcode = h?.barcode, productType = h?.productType, purpose = h?.purpose, taxonId = taxon, variant = h?.variant,
                     massG = ms.massG ?: h?.massG, volumeMl = ms.volumeMl ?: h?.volumeMl, packCount = ms.packCount ?: h?.packCount,
+                    packSize = h?.packSize, unit = h?.unit,
                     status = if (raw == null) KnStatus.USER else attrStatus,
                     sourcesJson = KnowledgeRepo.addSource("[]", if (raw == null) "user" else "receipt", receiptId, now),
                     factsJson = facts.toString(), createdAt = now, updatedAt = now)

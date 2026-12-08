@@ -43,6 +43,7 @@ import com.kurmashev.moneta.MonetaApp
 import com.kurmashev.moneta.data.*
 import com.kurmashev.moneta.push.PushProcessor
 import com.kurmashev.moneta.receipt.*
+import com.kurmashev.moneta.knowledge.SmartClassifier
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -278,7 +279,8 @@ private fun KeyDialog(onClose: () -> Unit) {
     var k by remember { mutableStateOf(prefs.geminiKey) }
     var m by remember { mutableStateOf(prefs.geminiModel) }
     var kn by remember { mutableStateOf(prefs.knowledgeOn) }
-    var sub by remember { mutableStateOf(prefs.merchantSub) }
+    var sub by remember { mutableStateOf(SmartClassifier.SubMode.of(prefs.subMode) ?: SmartClassifier.SubMode.MERCHANT) }
+    var subMenu by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onClose, containerColor = C.Card,
         title = { Text("Нейросеть для чеков", color = C.Text) },
@@ -294,14 +296,26 @@ private fun KeyDialog(onClose: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     Text("Использовать базу знаний: правила, известные товары, предложения категорий", color = C.Text, fontSize = 13.sp)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                    Switch(sub, { sub = it }, colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Магазин — подкатегорией в категории покупки (как в ZENI-008)", color = C.Text, fontSize = 13.sp)
+                // 1.7.1 (требование C): режим подкатегорий
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+                    Text("Подкатегория по умолчанию: ", color = C.Text, fontSize = 13.sp)
+                    Box {
+                        Text(sub.title + " ›", color = C.Gold, fontSize = 13.sp, modifier = Modifier.clickable { subMenu = true })
+                        DropdownMenu(subMenu, { subMenu = false }) {
+                            SmartClassifier.SubMode.values().forEach { m -> DropdownMenuItem(text = { Text(m.title) }, onClick = { sub = m; subMenu = false }) }
+                        }
+                    }
                 }
+                Text(when (sub) {
+                    SmartClassifier.SubMode.MERCHANT -> "Магазин — подкатегорией в категории покупки (как раньше)"
+                    SmartClassifier.SubMode.TYPE -> "По типу товара: «Косметика › Тканевые маски». Новая подкатегория — только после подтверждения"
+                    SmartClassifier.SubMode.RULES -> "Только из ваших правил; без предложений"
+                    SmartClassifier.SubMode.ASK -> "Предлагать, но не применять без вашего выбора"
+                    SmartClassifier.SubMode.NONE -> "Без подкатегорий (кроме заданных в ваших правилах)"
+                }, color = C.Dim, fontSize = 12.sp)
             }
         },
-        confirmButton = { TextButton({ prefs.geminiKey = k.trim(); prefs.geminiModel = m.trim(); prefs.knowledgeOn = kn; prefs.merchantSub = sub; onClose() }) { Text("Сохранить", color = C.Gold) } },
+        confirmButton = { TextButton({ prefs.geminiKey = k.trim(); prefs.geminiModel = m.trim(); prefs.knowledgeOn = kn; prefs.subMode = sub.name; onClose() }) { Text("Сохранить", color = C.Gold) } },
         dismissButton = { TextButton(onClose) { Text("Отмена", color = C.Dim) } }
     )
 }
@@ -697,7 +711,11 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
                     if (!java.io.File(r.imagePath).exists() && r.driveFileId != null) com.kurmashev.moneta.google.GoogleSync.fetchReceiptPhoto(ctx.applicationContext, r)
                     val bytes = java.io.File(r.imagePath).readBytes()
                     val names = cats.filter { it.type == OpType.EXPENSE && it.parentId == null }.map { "${it.id} | ${it.name}" }
-                    rerun = ReceiptAi.recognizeFull(prefs.geminiKey, prefs.geminiModel, bytes, names, rounds = 1).data
+                    val stats = ReceiptAi.Stats()
+                    rerun = try {
+                        ReceiptAi.recognizeFull(prefs.geminiKey, prefs.geminiModel, bytes, names, rounds = 1, stats = stats, tree = ReceiptQueue.promptTaxa())
+                            .also { RecognitionLog.recordRun(ctx.applicationContext, r.id, stats, it.model) }.data
+                    } catch (e: Exception) { RecognitionLog.recordRun(ctx.applicationContext, r.id, stats, ""); throw e }
                 } catch (e: Exception) {
                     Toast.makeText(ctx, "Не удалось распознать: ${e.message}", Toast.LENGTH_LONG).show()
                 } finally { rerunBusy = false }
@@ -798,11 +816,25 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
     var currency by remember(r.id) { mutableStateOf(r.currency.ifEmpty { base }) }
     var totalText by remember(r.id) { mutableStateOf(if (r.total > 0) money(r.total).replace(" ", "") else "") }
     var date by remember(r.id) { mutableLongStateOf(r.date) }
-    val items = remember(r.id, cats.size) {
+
+    // ---- 1.7.1 (требование A): скидки, налоги, сбор, округление — сверка ДО сохранения; проверка ответа Gemini ----
+    val doc = remember(r.id) { if (r.status == ReceiptStatus.CONFIRMED) null else ReceiptMath.doc(r.resultJson)?.takeIf { it.hasExtras } }
+    val check = remember(doc) { doc?.let { ReceiptMath.reconcile(it) } }
+    var mathOpt by remember(r.id) { mutableStateOf(check?.takeIf { it.status == ReceiptMath.Status.OK }?.chosen) }
+    val warnings = remember(r.id) { if (r.status == ReceiptStatus.CONFIRMED) emptyList() else ReceiptMath.validate(r.resultJson) }
+
+    // список позиций создаётся один раз (когда категории загрузились) — правки владельца не сбрасываются при создании категории
+    val items = remember(r.id, cats.isEmpty()) {
         val parsed = ReceiptAi.itemsFromJson(r.itemsJson).map { i ->
             // категории, предложенные нейросетью, приводим к реальным категориям пользователя
             val c = expenseCats.firstOrNull { it.name.equals(i.category, true) } ?: PushProcessor.pickCategory(cats, OpType.EXPENSE, null)
             i.copy(category = c?.name ?: i.category)
+        }.let { list ->
+            // однозначная раскладка: скидки позиций ещё не вычтены — суммы позиций уменьшаются (веса распределения), итог не меняется
+            val o = mathOpt
+            if (o != null && doc != null && list.size == o.nets.size && check?.changesItems(list.map { it.sum }) == true)
+                list.mapIndexed { k, it -> it.copy(sum = o.nets[k], price = if (it.qty > 0) ReceiptPlan.round2(o.nets[k] / it.qty) else o.nets[k]) }
+            else list
         }
         mutableStateListOf(*parsed.ifEmpty {
             listOf(ReceiptItem("Покупка", 1.0, 0.0, 0.0, PushProcessor.pickCategory(cats, OpType.EXPENSE, null)?.name ?: "Другое"))
@@ -817,30 +849,61 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
         )
     }
     var mode by remember { mutableStateOf(ReceiptPlan.Mode.of(prefs.receiptMode)) }
-    var merchantSub by remember { mutableStateOf(prefs.merchantSub) }
+    // 1.7.1 (требование C): режим подкатегорий; «Продавец» — прежнее поведение и по умолчанию
+    var subMode by remember { mutableStateOf(SmartClassifier.SubMode.of(prefs.subMode) ?: SmartClassifier.SubMode.MERCHANT) }
+    val merchantSub = subMode == SmartClassifier.SubMode.MERCHANT
+    var subMenu by remember { mutableStateOf(false) }
 
     // ---- 1.7.x Smart Classification: подсказки базы знаний (локально, без запросов к нейросети) ----
     val smartOn = prefs.knowledgeOn
-    val hints = remember(r.id) { com.kurmashev.moneta.knowledge.SmartClassifier.hints(r.resultJson) }
-    var results by remember(r.id) { mutableStateOf<Map<String, com.kurmashev.moneta.knowledge.SmartClassifier.Result>>(emptyMap()) }
+    val hints = remember(r.id) { SmartClassifier.hints(r.resultJson) }
+    var results by remember(r.id) { mutableStateOf<Map<String, SmartClassifier.Result>>(emptyMap()) }
     val decisions = remember(r.id) { mutableStateMapOf<String, com.kurmashev.moneta.knowledge.Learning.Decision>() }
     val choices = remember(r.id) { mutableStateMapOf<String, String>() }      // ключ позиции → id товара ("" — новый)
     val subFor = remember(r.id) { mutableStateMapOf<String, String>() }       // ключ позиции → подкатегория
+    val taxonFor = remember(r.id) { mutableStateMapOf<String, String>() }     // ключ позиции → созданная владельцем товарная группа
     val resolved = remember(r.id) { mutableStateListOf<String>() }
+    val manual = remember(r.id) { mutableStateListOf<String>() }               // категория выбрана вручную
     val hiddenProposals = remember(r.id) { mutableStateListOf<String>() }
+    val hiddenSubs = remember(r.id) { mutableStateListOf<String>() }
     var scopeFor by remember { mutableStateOf<Pair<String, String>?>(null) }  // ключ позиции → новая категория
     var checkOpen by remember { mutableStateOf(false) }
     var applied by remember(r.id) { mutableStateOf(false) }
-    LaunchedEffect(r.id, cats.size, smartOn) {
+    var reclass by remember(r.id) { mutableIntStateOf(0) }
+    var filter by remember(r.id) { mutableStateOf(com.kurmashev.moneta.knowledge.ReviewLogic.Filter.ALL) }
+    var expanded by remember(r.id) { mutableStateOf<String?>(null) }
+    var ruleOpen by remember { mutableStateOf<com.kurmashev.moneta.knowledge.KnRule?>(null) }
+    var merchantLine by remember(r.id) { mutableStateOf<String?>(null) }
+    val taxaMap by produceState<Map<String, com.kurmashev.moneta.knowledge.KnTaxon>>(emptyMap(), reclass) {
+        value = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            MonetaApp.instance.db.kn().taxaAll().filter { !it.deleted }.associateBy { it.id } } } catch (_: Exception) { emptyMap() }
+    }
+    LaunchedEffect(r.id, cats.size, smartOn, reclass) {
         if (!smartOn || cats.isEmpty() || r.status == ReceiptStatus.CONFIRMED) return@LaunchedEffect
         val list = items.toList()
+        val mh = SmartClassifier.merchantHint(r.resultJson, store)
         val res = try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.kurmashev.moneta.knowledge.SmartClassifier.classify(MonetaApp.instance.db, store, list, hints,
-                    com.kurmashev.moneta.knowledge.SmartClassifier.merchantHint(r.resultJson, store), cats)
+                val db = MonetaApp.instance.db
+                // «по информации о продавце» — прежнее правило «продавец → категория» из уведомлений банка
+                val mCat = if (store.isBlank()) null else MonetaApp.dao.merchantRule(PushProcessor.merchantKey(store), OpType.EXPENSE)?.categoryId
+                // предварительный профиль продавца: известный или будет создан после сохранения
+                merchantLine = when (val f = com.kurmashev.moneta.knowledge.MerchantMatcher.find(db.kn(),
+                    com.kurmashev.moneta.knowledge.MerchantMatcher.Query(mh.name.ifBlank { store }, mh.country, mh.city, mh.address, mh.legalName))) {
+                    is com.kurmashev.moneta.knowledge.MerchantMatcher.Match.Known -> "Продавец «${f.merchant.name}» — известный" +
+                        listOfNotNull(f.merchant.city, f.merchant.country).joinToString(", ").let { if (it.isEmpty()) "" else " · $it" }
+                    is com.kurmashev.moneta.knowledge.MerchantMatcher.Match.Ambiguous -> "Продавец «${mh.name}» — похож на несколько профилей; при сохранении не будет выбран"
+                    else -> if (store.isBlank()) null else "Продавец «${Merchants.display(store)}» — новый, профиль создастся после сохранения" +
+                        listOfNotNull(mh.legalName, mh.address, mh.city, mh.country).joinToString(", ").let { if (it.isEmpty()) "" else ": $it" } +
+                        (mh.businessType?.let { " · тип: $it (предположение)" } ?: "")
+                }
+                SmartClassifier.classify(db, store, list, hints, mh, cats, mCat)
             }
         } catch (_: Exception) { return@LaunchedEffect }
         results = list.zip(res).associate { itemKey(it.first) to it.second }
+        com.kurmashev.moneta.knowledge.ReviewLogic.counts(res.map { it to false }).let { c ->
+            RecognitionLog.recordClassification(ctx.applicationContext, r.id, c.known, c.new, c.byRule, c.ambiguous)
+        }
         if (!applied) {
             applied = true
             // правила и прежние решения владельца важнее предположения нейросети; «Другое» само не ставится
@@ -848,15 +911,48 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                 val rr = res[i]
                 val c = rr.category
                 if (i < items.size && itemKey(items[i]) == itemKey(it)) {
-                    if (c != null && rr.categoryStatus == com.kurmashev.moneta.knowledge.SmartClassifier.CategoryStatus.KNOWN)
+                    if (c != null && rr.categoryStatus == SmartClassifier.CategoryStatus.KNOWN)
                         items[i] = items[i].copy(category = c.name, productId = rr.product?.id ?: items[i].productId)
                     else if (rr.product != null) items[i] = items[i].copy(productId = rr.product.id)
                 }
-                rr.sub?.let { s -> subFor[itemKey(it)] = s.id }
+                // подкатегория из подтверждённого правила — в любом режиме; «Тип товара» — существующая подходящая
+                if (rr.sub != null) subFor[itemKey(it)] = rr.sub.id
+                else if (subMode == SmartClassifier.SubMode.TYPE) {
+                    val h = SmartClassifier.hintFor(it, hints)
+                    val tName = (rr.product?.taxonId ?: h?.taxonId)?.let { t -> taxaMap[t]?.nameRu }
+                    SmartClassifier.subSuggestion(subMode, rr.category, h, tName, cats)?.existing?.let { e -> subFor[itemKey(it)] = e.id }
+                }
             }
         }
     }
     fun rootNamed(n: String) = expenseCats.firstOrNull { it.name.equals(n, true) }
+    /** ключ позиции поменялся (новая сумма) — переносим решения владельца */
+    fun rekey(old: String, new: String) {
+        if (old == new) return
+        results[old]?.let { v -> results = results - old + (new to v) }
+        decisions.remove(old)?.let { decisions[new] = it }
+        choices.remove(old)?.let { choices[new] = it }
+        subFor.remove(old)?.let { subFor[new] = it }
+        taxonFor.remove(old)?.let { taxonFor[new] = it }
+        if (resolved.remove(old)) resolved += new
+        if (manual.remove(old)) manual += new
+        if (expanded == old) expanded = new
+    }
+    fun chooseMath(o: ReceiptMath.Option) {
+        val prev = mathOpt
+        mathOpt = o
+        // суммы позиций = раскладка выбранного варианта (если список позиций не менялся)
+        val from = prev?.nets ?: doc?.items?.map { it.sum } ?: return
+        if (items.size != o.nets.size || items.size != from.size) return
+        items.indices.forEach { k ->
+            if (kotlin.math.abs(items[k].sum - from[k]) < 0.005 && kotlin.math.abs(items[k].sum - o.nets[k]) >= 0.005) {
+                val old = itemKey(items[k])
+                val q = items[k].qty
+                items[k] = items[k].copy(sum = o.nets[k], price = if (q > 0) ReceiptPlan.round2(o.nets[k] / q) else o.nets[k])
+                rekey(old, itemKey(items[k]))
+            }
+        }
+    }
     var accMenu by remember { mutableStateOf(false) }
     var editIndex by remember { mutableStateOf<Int?>(null) }
     var showPhoto by remember { mutableStateOf(false) }
@@ -866,6 +962,9 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
     val total = evalExpr(totalText) ?: 0.0
     val itemsSum = ReceiptPlan.round2(items.sumOf { it.sum })
     val diff = ReceiptPlan.round2(total - itemsSum)
+    // разница объяснена скидкой на чек, налогом сверху, сбором или округлением — подтверждать её отдельно не нужно
+    val mathRest = mathOpt?.let { ReceiptMath.rest(total, items.map { it.sum }, it.adjust) }
+    val explained = mathRest != null && kotlin.math.abs(mathRest) < 0.01
     val lines = ReceiptPlan.build(items, total, mode, store)
 
     // Трата из уведомления банка на ту же сумму (±2 дня) — чек дополнит её, а не создаст дубль.
@@ -884,11 +983,14 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
     fun save() {
         val acc = account ?: run { Toast.makeText(ctx, "Выберите счёт", Toast.LENGTH_SHORT).show(); return }
         if (total <= 0) { Toast.makeText(ctx, "Проверьте итог", Toast.LENGTH_SHORT).show(); return }
-        if (kotlin.math.abs(diff) >= 0.01 && !acceptMismatch) {
+        if (check?.status == ReceiptMath.Status.AMBIGUOUS && mathOpt == null) {
+            Toast.makeText(ctx, "Выберите, как учесть скидки и налоги", Toast.LENGTH_LONG).show(); return
+        }
+        if (kotlin.math.abs(diff) >= 0.01 && !acceptMismatch && !explained) {
             Toast.makeText(ctx, "Сумма позиций не сходится с итогом — исправьте или подтвердите разницу", Toast.LENGTH_LONG).show(); return
         }
         saving = true
-        prefs.receiptMode = mode.name; prefs.merchantSub = merchantSub
+        prefs.receiptMode = mode.name; prefs.subMode = subMode.name
         val draft = ReceiptSaver.Draft(r.id, store, date, currency, total, items.toList(), mode, merchantSub, acc, linkTo?.id)
         ReceiptQueue.scope.launch {
             val out = ReceiptSaver.confirm(draft)
@@ -896,7 +998,14 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                 saving = false
                 when (out) {
                     is ReceiptSaver.Outcome.Saved -> {
-                        if (smartOn) learnAfterSave(r, draft.items, store, hints, decisions.toMap(), choices.toMap(), subFor.toMap())
+                        if (smartOn) {
+                            // созданные владельцем товарные группы — в подсказки позиций (для нового товара)
+                            val hs = if (taxonFor.isEmpty()) hints else hints.map { (it0, h) ->
+                                val k = draft.items.firstOrNull { d -> SmartClassifier.hintFor(d, listOf(it0 to h)) != null }?.let { itemKey(it) }
+                                it0 to (k?.let { taxonFor[it] }?.let { t -> h.copy(taxonId = t) } ?: h)
+                            }
+                            learnAfterSave(r, draft.items, store, hs, decisions.toMap(), choices.toMap(), subFor.toMap())
+                        }
                         Toast.makeText(ctx, if (out.linked) "Чек привязан к трате из уведомления — без второго списания"
                             else "Чек сохранён: ${out.ops} ${if (out.ops == 1) "запись" else "записи"}, одно списание", Toast.LENGTH_SHORT).show()
                         onDone()
@@ -934,6 +1043,15 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                 }
             }
             if (showPhoto) item { Photo(r) }
+            // 1.7.1: проверка ответа нейросети — только предупреждения, ничего не исправляется само
+            if (warnings.isNotEmpty()) item {
+                var open by remember { mutableStateOf(false) }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).clickable { open = !open }.padding(12.dp)) {
+                    Text("⚠ Проверьте распознанное: ${warnings.size} ${plural(warnings.size, "замечание", "замечания", "замечаний")}" + if (open) "" else " ›",
+                        color = ZC.Warn, fontSize = 13.sp)
+                    if (open) warnings.forEach { Text("• $it", color = C.Text, fontSize = 12.sp) }
+                }
+            }
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -942,6 +1060,7 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                         BasicField(totalText, { totalText = it }, "Итог чека", Modifier.weight(1f))
                         BasicField(currency, { currency = it.uppercase().take(4) }, "Валюта", Modifier.width(90.dp))
                     }
+                    if (curNow.isNotEmpty() && !Currency.isIso(curNow)) Text("«$curNow» — не код валюты ISO 4217", color = ZC.Warn, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val cal = Calendar.getInstance().apply { timeInMillis = date }
                         OutlinedButton({
@@ -964,12 +1083,20 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                         Text("Чек в ${currency.uppercase()}, счёт в ${account!!.currency} — суммы пересчитаются по курсу на дату чека", color = C.Gold, fontSize = 12.sp)
                 }
             }
+            // ---- 1.7.1: скидки, налоги, сбор, округление ----
+            if (check != null) item {
+                MathCard(check, mathOpt, mathRest ?: ReceiptMath.rest(total, items.map { it.sum }, check.chosen.adjust), curNow,
+                    { money(it).replace(" ", "") }) { chooseMath(it) }
+            }
             // ---- Сверка сумм ----
             item {
-                val ok = kotlin.math.abs(diff) < 0.01
+                val ok = kotlin.math.abs(diff) < 0.01 || explained
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (ok) C.Card else C.Expense.copy(alpha = 0.12f)).padding(12.dp)) {
-                    Text("Позиции ${money(itemsSum, curNow)} · итог ${money(total, curNow)}" + if (!ok) " · разница ${money(diff, curNow)}" else " ✓",
-                        color = if (ok) C.Dim else C.Text, fontSize = 13.sp)
+                    Text("Позиции ${money(itemsSum, curNow)} · итог ${money(total, curNow)}" + when {
+                        kotlin.math.abs(diff) < 0.01 -> " ✓"
+                        explained -> " · разница ${money(diff, curNow)} объяснена ✓"
+                        else -> " · разница ${money(diff, curNow)}"
+                    }, color = if (ok) C.Dim else C.Text, fontSize = 13.sp)
                     if (!ok) {
                         Text("Скидка, налог, сервисный сбор или неточное распознавание. Исправьте позиции или итог — " +
                             "или подтвердите: разница распределится по позициям пропорционально.", color = C.Dim, fontSize = 12.sp)
@@ -987,20 +1114,40 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ReceiptPlan.Mode.values().forEach { m -> Chip(m.title, mode == m) { mode = m } }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                        Switch(merchantSub, { merchantSub = it }, colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (store.isBlank()) "Магазин подкатегорией (укажите магазин)" else "«${Merchants.display(store)}» — подкатегорией", color = C.Text, fontSize = 13.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                        Text("Подкатегория: ", color = C.Dim, fontSize = 13.sp)
+                        Box {
+                            Text(subMode.title + " ›", color = C.Gold, fontSize = 13.sp, modifier = Modifier.clickable { subMenu = true })
+                            DropdownMenu(subMenu, { subMenu = false }) {
+                                SmartClassifier.SubMode.values().forEach { sm -> DropdownMenuItem(text = { Text(sm.title) }, onClick = {
+                                    subMenu = false
+                                    if (sm != subMode) {
+                                        subMode = sm
+                                        // подкатегории, предложенные прежним режимом, снимаются; выбор из правил и ручной — остаются
+                                        val keep = items.mapNotNull { i -> results[itemKey(i)]?.sub?.let { itemKey(i) to it.id } }.toMap()
+                                        subFor.keys.toList().forEach { k -> if (k !in keep && k !in manual) subFor.remove(k) }
+                                        hiddenSubs.clear()
+                                    }
+                                }) }
+                            }
+                        }
                     }
+                    if (subMode == SmartClassifier.SubMode.MERCHANT && store.isBlank()) Text("Укажите магазин — он станет подкатегорией", color = C.Dim, fontSize = 12.sp)
                     Spacer(Modifier.height(6.dp))
                     Text("Запишется так (${lines.size} ${if (lines.size == 1) "запись" else "записи"}, одно списание ${money(total, curNow)}):", color = C.Dim, fontSize = 12.sp)
                     lines.forEach { l ->
                         val c = expenseCats.firstOrNull { it.name == l.category }
+                        val sub = l.items.map { k -> items.getOrNull(k)?.let { subFor[itemKey(it)] } }.distinct().singleOrNull()
+                            ?.let { id -> cats.firstOrNull { it.id == id }?.name }
                         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             CatIcon(c?.icon ?: "other", c?.color ?: 0xFF9AA5A0, 28)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(l.category + if (merchantSub && store.isNotBlank()) " › ${Merchants.display(store)}" else "", color = C.Text, fontSize = 13.sp)
+                                Text(l.category + when {
+                                    sub != null -> " › $sub"
+                                    merchantSub && store.isNotBlank() -> " › ${Merchants.display(store)}"
+                                    else -> ""
+                                }, color = C.Text, fontSize = 13.sp)
                                 if (l.comment.isNotBlank()) Text(l.comment, color = C.Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Text(money(l.amount, curNow), color = C.Text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -1008,20 +1155,59 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                     }
                 }
             }
+            val entries = items.mapNotNull { i -> results[itemKey(i)]?.let { itemKey(i) to it } }
             if (smartOn && results.isNotEmpty()) {
-                val att = items.filter { itemKey(it) !in resolved }.mapNotNull { results[itemKey(it)] }.count {
-                    it.productStatus == com.kurmashev.moneta.knowledge.SmartClassifier.ProductStatus.AMBIGUOUS ||
-                        it.categoryStatus != com.kurmashev.moneta.knowledge.SmartClassifier.CategoryStatus.KNOWN }
-                val auto = items.count { results[itemKey(it)]?.auto == true }
-                item { SmartSummary(items.size, auto, att) { checkOpen = true } }
-                val groups = com.kurmashev.moneta.knowledge.SmartClassifier.groupProposals(items.map { results[itemKey(it)] ?: com.kurmashev.moneta.knowledge.SmartClassifier.Result(
-                    com.kurmashev.moneta.knowledge.SmartClassifier.ProductStatus.NEW, com.kurmashev.moneta.knowledge.SmartClassifier.CategoryStatus.KNOWN) })
+                val counts = com.kurmashev.moneta.knowledge.ReviewLogic.counts(entries.map { (k, v) -> v to (k in resolved) })
+                val diag = RecognitionLog.get(ctx, r.id)
+                val diagLine = diag?.let { d ->
+                    "Gemini: ${d.requests} ${plural(d.requests, "запрос", "запроса", "запросов")}, повторных ${d.retries}" +
+                        (if (d.tokensIn != null || d.tokensOut != null) " · токены ${d.tokensIn ?: "—"} / ${d.tokensOut ?: "—"}" else " · токены Gemini не вернул") +
+                        (if (d.model.isNotEmpty()) " · ${d.model}" else "") +
+                        " · известных ${counts.known}, новых ${counts.new}, по правилам ${counts.byRule}, неоднозначных ${counts.ambiguous}"
+                } ?: (if (r.model.isNotEmpty()) "Распознано до 1.7.1 — число запросов не записывалось" else null)
+                item { SmartSummary(counts, items.size, filter, { filter = it }, merchantLine, diagLine) { checkOpen = true } }
+                // групповое подтверждение одинаковых предложений
+                com.kurmashev.moneta.knowledge.ReviewLogic.bulk(entries, (resolved + manual).toSet()).forEach { b ->
+                    item(key = "bulk-" + b.categoryId) {
+                        BulkCard(b) {
+                            b.keys.forEach { k -> resolved += k }
+                            Toast.makeText(ctx, "Подтверждено: «${b.categoryName}» — ${b.keys.size}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                // подкатегории по типу товара (режимы «Тип товара» и «Всегда спрашивать») — одной карточкой на одинаковые
+                if (subMode == SmartClassifier.SubMode.TYPE || subMode == SmartClassifier.SubMode.ASK) {
+                    val subs = items.mapNotNull { i ->
+                        val k = itemKey(i)
+                        if (k in subFor) return@mapNotNull null
+                        val res = results[k]
+                        val root = rootNamed(i.category)
+                        val h = SmartClassifier.hintFor(i, hints)
+                        val tName = (res?.product?.taxonId ?: taxonFor[k] ?: h?.taxonId)?.let { t -> taxaMap[t]?.nameRu }
+                        SmartClassifier.subSuggestion(subMode, root, h, tName, cats)?.let { s -> Triple(k, root!!, s) }
+                    }.groupBy { (_, root, s) -> root.id + "|" + com.kurmashev.moneta.knowledge.KnText.norm(s.name) }
+                        .filter { it.key !in hiddenSubs }
+                    subs.forEach { (gk, l) ->
+                        val (_, root, s) = l.first()
+                        item(key = "sub-$gk") {
+                            SubProposalCard(root.name, s.name, s.existing != null, l.size, onApply = {
+                                val target = s.existing ?: cats.firstOrNull { it.parentId == root.id && !it.deleted &&
+                                    com.kurmashev.moneta.knowledge.KnText.norm(it.name) == com.kurmashev.moneta.knowledge.KnText.norm(s.name) }
+                                    ?: CategoryEntity(name = s.name, type = OpType.EXPENSE, icon = root.icon, color = root.color, parentId = root.id)
+                                        .also { c -> ReceiptQueue.scope.launch { MonetaApp.dao.upsertCategory(c) } }
+                                l.forEach { (k, _, _) -> subFor[k] = target.id }
+                            }, onSkip = { hiddenSubs += gk })
+                        }
+                    }
+                }
+                val groups = SmartClassifier.groupProposals(items.map { results[itemKey(it)] ?: SmartClassifier.Result(
+                    SmartClassifier.ProductStatus.NEW, SmartClassifier.CategoryStatus.KNOWN) })
                     .filter { g -> g.name !in hiddenProposals && g.indexes.any { itemKey(items[it]) !in resolved } }
                 groups.forEach { g -> item(key = "prop-" + g.name) {
                     val keys = g.indexes.map { itemKey(items[it]) }
                     fun setAll(catName: String, sub: String? = null) {
                         g.indexes.forEach { i -> items[i] = items[i].copy(category = catName) }
-                        keys.forEach { k -> resolved += k; if (sub != null) subFor[k] = sub else subFor.remove(k) }
+                        keys.forEach { k -> resolved += k; manual += k; if (sub != null) subFor[k] = sub else subFor.remove(k) }
                         hiddenProposals += g.name
                     }
                     ProposalCard(g, g.indexes.size, money(g.indexes.sumOf { items[it].sum }, curNow), expenseCats,
@@ -1050,27 +1236,63 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Позиции (${items.size}) — нажмите, чтобы изменить", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text("Позиции (${items.size}) — нажмите, чтобы раскрыть", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
                     TextButton({
                         items.add(ReceiptItem("", 1.0, 0.0, 0.0, items.lastOrNull()?.category ?: expenseCats.firstOrNull()?.name ?: "Другое"))
                         editIndex = items.size - 1
                     }) { Text("+ позиция", color = C.Gold) }
                 }
             }
-            itemsIndexed(items) { i, it ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card).clickable { editIndex = i }.padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(it.name.ifBlank { "без названия" }, color = C.Text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(it.category + (subFor[itemKey(it)]?.let { sid -> cats.firstOrNull { c -> c.id == sid }?.let { c -> " › ${c.name}" } } ?: "") +
-                            if (it.qty != 1.0 && it.qty > 0) " · ${ReceiptPlan.itemComment(it).substringAfter("×", "").let { q -> "×$q" }} по ${money(it.price)}" else "",
-                            color = C.Mint, fontSize = 12.sp)
-                        if (smartOn) results[itemKey(it)]?.let { res -> if (itemKey(it) !in resolved) SmartChips(res) }
+            items.withIndex().filter { (_, it) -> !smartOn || results.isEmpty() ||
+                com.kurmashev.moneta.knowledge.ReviewLogic.matches(filter, results[itemKey(it)], itemKey(it) in resolved)
+            }.forEach { (i, it) -> item(key = "row-$i") {
+                val k = itemKey(it)
+                val res = if (smartOn) results[k] else null
+                val open = expanded == k
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card)
+                    .clickable { if (res == null && !smartOn) editIndex = i else expanded = if (open) null else k }.padding(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(it.name.ifBlank { "без названия" }, color = C.Text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(it.category + (subFor[k]?.let { sid -> cats.firstOrNull { c -> c.id == sid }?.let { c -> " › ${c.name}" } } ?: "") +
+                                if (it.qty != 1.0 && it.qty > 0) " · ${ReceiptPlan.itemComment(it).substringAfter("×", "").let { q -> "×$q" }} по ${money(it.price)}" else "",
+                                color = C.Mint, fontSize = 12.sp)
+                            res?.let { rr -> if (k !in resolved || k in manual) SmartChips(rr, if (k in manual) SmartClassifier.Basis.MANUAL.label else null) }
+                        }
+                        Text(money(it.sum), color = C.Text)
+                        IconButton({ items.removeAt(i); if (expanded == k) expanded = null }) { Icon(Icons.Filled.Close, "Убрать", tint = C.Dim, modifier = Modifier.size(18.dp)) }
                     }
-                    Text(money(it.sum), color = C.Text)
-                    IconButton({ items.removeAt(i) }) { Icon(Icons.Filled.Close, "Убрать", tint = C.Dim, modifier = Modifier.size(18.dp)) }
+                    if (open) {
+                        val h = SmartClassifier.hintFor(it, hints)
+                        val tId = taxonFor[k] ?: res?.product?.taxonId ?: h?.taxonId
+                        val tPath = tId?.takeIf { t -> t in taxaMap }?.let { t -> com.kurmashev.moneta.knowledge.Taxonomy.path(t, taxaMap) }
+                        val root = rootNamed(it.category)
+                        val sub = if (k in subFor) null else SmartClassifier.subSuggestion(subMode, root, h, tId?.let { t -> taxaMap[t]?.nameRu }, cats)
+                        val nt = h?.newTaxon?.takeIf { tPath == null && k !in taxonFor }
+                        ItemDetails(it, res, h, if (k in manual) SmartClassifier.Basis.MANUAL.label else null, tPath,
+                            sub, k in subFor, nt, nt?.parentId?.let { p -> taxaMap[p]?.nameRu },
+                            onEdit = { editIndex = i },
+                            onRule = res?.rule?.let { rule -> { ruleOpen = rule } },
+                            onSub = if (sub != null && root != null) ({
+                                val target = sub.existing ?: CategoryEntity(name = sub.name, type = OpType.EXPENSE, icon = root.icon, color = root.color, parentId = root.id)
+                                    .also { c -> ReceiptQueue.scope.launch { MonetaApp.dao.upsertCategory(c) } }
+                                subFor[k] = target.id
+                            }) else null,
+                            onTaxon = if (nt != null) ({
+                                // товарная группа, предложенная Gemini, создаётся только по нажатию владельца
+                                val parent = nt.parentId?.takeIf { p -> p in taxaMap }
+                                ReceiptQueue.scope.launch {
+                                    val id = when (val a = com.kurmashev.moneta.knowledge.Taxonomy.add(com.kurmashev.moneta.knowledge.Knowledge.repo(MonetaApp.instance.db), parent, nt.name)) {
+                                        is com.kurmashev.moneta.knowledge.Taxonomy.AddResult.Added -> a.node.id
+                                        is com.kurmashev.moneta.knowledge.Taxonomy.AddResult.Duplicate -> a.existing.id
+                                        is com.kurmashev.moneta.knowledge.Taxonomy.AddResult.Invalid -> null
+                                    }
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { if (id != null) taxonFor[k] = id; reclass++ }
+                                }
+                            }) else null)
+                    }
                 }
-            }
+            } }
         }
         // ---- Та же покупка уже записана из уведомления ----
         if (candidates.isNotEmpty()) Column(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -1101,27 +1323,47 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
         }
     }
 
-    // ---- 1.7.x: область применения решения, «Проверить новые» ----
+    // ---- 1.7.x: область применения решения, «Проверить новые», правило ----
     scopeFor?.let { (key, catName) ->
         val it0 = items.firstOrNull { itemKey(it) == key }
         if (it0 == null) scopeFor = null
         else {
             val res = results[key]
-            val taxa by produceState<Map<String, com.kurmashev.moneta.knowledge.KnTaxon>>(emptyMap()) {
-                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MonetaApp.instance.db.kn().taxaAll().associateBy { it.id } }
-            }
-            val taxon = (res?.product?.taxonId ?: com.kurmashev.moneta.knowledge.SmartClassifier.hintFor(it0, hints)?.taxonId)?.takeIf { it in taxa }
-            ScopeSheet(it0, res, store, catName, taxon?.let { com.kurmashev.moneta.knowledge.Taxonomy.path(it, taxa) }, onPick = { scope ->
+            val taxon = (taxonFor[key] ?: res?.product?.taxonId ?: SmartClassifier.hintFor(it0, hints)?.taxonId)?.takeIf { it in taxaMap }
+            ScopeSheet(it0, res, store, catName, taxon?.let { com.kurmashev.moneta.knowledge.Taxonomy.path(it, taxaMap) }, onPick = { scope ->
                 val c = rootNamed(catName)
                 if (c != null) decisions[key] = com.kurmashev.moneta.knowledge.Learning.Decision(-1, scope, c.id, subFor[key])
                 resolved += key; scopeFor = null
             }, onClose = { resolved += key; scopeFor = null })
         }
     }
+    ruleOpen?.let { rule ->
+        val condition by produceState("…", rule.id) {
+            value = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val kn = MonetaApp.instance.db.kn()
+                val mName = rule.merchantId?.let { kn.merchant(it)?.name } ?: "продавец"
+                when (rule.scope) {
+                    com.kurmashev.moneta.knowledge.RuleScope.PRODUCT -> "товар «${rule.productId?.let { kn.product(it) }?.let { it.nameUser ?: it.rawName } ?: "?"}»"
+                    com.kurmashev.moneta.knowledge.RuleScope.PRODUCT_TYPE -> "тип товара ${rule.productType}"
+                    com.kurmashev.moneta.knowledge.RuleScope.TAXON -> "товарная группа «${com.kurmashev.moneta.knowledge.Taxonomy.path(rule.taxonId, taxaMap).ifEmpty { rule.taxonId ?: "?" }}»"
+                    com.kurmashev.moneta.knowledge.RuleScope.MERCHANT_TYPE -> "${rule.productType} у «$mName»"
+                    com.kurmashev.moneta.knowledge.RuleScope.MERCHANT_ALL -> "любая покупка у «$mName»"
+                    else -> rule.scope
+                }
+            } } catch (_: Exception) { rule.scope }
+        }
+        val target = (cats.firstOrNull { it.id == rule.categoryId }?.name ?: "?") +
+            (rule.subcategoryId?.let { s -> cats.firstOrNull { it.id == s }?.name?.let { " › $it" } } ?: "")
+        RuleSheet(rule, condition, target, onActive = { on ->
+            ReceiptQueue.scope.launch {
+                com.kurmashev.moneta.knowledge.Knowledge.repo(MonetaApp.instance.db).saveRule(rule, rule.copy(active = on, updatedAt = System.currentTimeMillis()), "user")
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { reclass++ }
+            }
+        }, onClose = { ruleOpen = null })
+    }
     if (checkOpen) {
         val entries = items.filter { itemKey(it) !in resolved }.mapNotNull { it0 -> results[itemKey(it0)]?.takeIf { r0 ->
-            r0.productStatus == com.kurmashev.moneta.knowledge.SmartClassifier.ProductStatus.AMBIGUOUS ||
-                r0.categoryStatus != com.kurmashev.moneta.knowledge.SmartClassifier.CategoryStatus.KNOWN }?.let { it0 to it } }
+            com.kurmashev.moneta.knowledge.ReviewLogic.needsDecision(r0) }?.let { it0 to it } }
         CheckNewSheet(entries, expenseCats,
             onProduct = { it0, p ->
                 val k = itemKey(it0); choices[k] = p?.id ?: ""
@@ -1132,7 +1374,8 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                 val k = itemKey(it0)
                 val idx = items.indexOfFirst { x -> itemKey(x) == k }
                 if (idx >= 0) items[idx] = items[idx].copy(category = c.name)
-                subFor.remove(k); resolved += k
+                if (results[k]?.rule == null) subFor.remove(k)
+                resolved += k; manual += k
             },
             onClose = { checkOpen = false })
     }
@@ -1142,7 +1385,8 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
             onClose = { editIndex = null }) { n ->
             val old = items[i]
             items[i] = n; editIndex = null
-            if (smartOn && n.category != old.category) { subFor.remove(itemKey(n)); scopeFor = itemKey(n) to n.category }
+            rekey(itemKey(old), itemKey(n))
+            if (smartOn && n.category != old.category) { subFor.remove(itemKey(n)); manual += itemKey(n); scopeFor = itemKey(n) to n.category }
         }
         else editIndex = null
     }

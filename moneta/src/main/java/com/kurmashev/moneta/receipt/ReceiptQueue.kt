@@ -47,6 +47,19 @@ object ReceiptQueue {
     /** Работа, которая должна пережить закрытие экрана (сохранение фото, подтверждение чека) */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /**
+     * 1.7.1 (требование D): товарные группы для запроса — живое дерево с телефона (с группами, добавленными владельцем)
+     * и «фокус» — корни групп, к которым уже относятся известные товары: их ветки идут в запрос на всю глубину.
+     */
+    suspend fun promptTaxa(): ReceiptAi.Tree = try {
+        val kn = MonetaApp.instance.db.kn()
+        val live = kn.taxaAll().filter { !it.deleted }.sortedWith(compareBy({ it.sort }, { it.id }))
+        val byId = live.associateBy { it.id }
+        val focus = kn.productsAll().filter { !it.deleted }
+            .mapNotNull { p -> com.kurmashev.moneta.knowledge.Taxonomy.ancestors(p.taxonId, byId).lastOrNull()?.id }.toSet()
+        if (live.isEmpty()) ReceiptAi.Tree() else ReceiptAi.Tree(live.map { it.id to it.nameRu }, focus, live.associate { it.id to it.parentId })
+    } catch (_: Exception) { ReceiptAi.Tree() }
+
     private const val MAX_ATTEMPTS = 6
 
     fun dir(ctx: Context) = File(ctx.filesDir, "receipts").apply { mkdirs() }
@@ -235,8 +248,13 @@ class ReceiptWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         // Пока нейросеть думала, пользователь мог остановить распознавание, заполнить чек вручную или удалить его —
         // тогда результат не записываем поверх его решения
         suspend fun stillMine() = dao.receipt(id)?.let { !it.deleted && it.status == ReceiptStatus.PROCESSING } == true
+        val stats = ReceiptAi.Stats()
         return try {
-            val res = ReceiptAi.recognizeFull(prefs.geminiKey, prefs.geminiModel, file.readBytes(), cats, rounds = 1)
+            val tree = ReceiptQueue.promptTaxa()
+            val res = try {
+                ReceiptAi.recognizeFull(prefs.geminiKey, prefs.geminiModel, file.readBytes(), cats, rounds = 1, stats = stats, tree = tree)
+            } catch (e: Exception) { RecognitionLog.recordRun(applicationContext, id, stats, ""); throw e }
+            RecognitionLog.recordRun(applicationContext, id, stats, res.model)
             if (!stillMine()) return Result.success()
             val d = res.data
             if (d.items.isEmpty() && d.total <= 0) {

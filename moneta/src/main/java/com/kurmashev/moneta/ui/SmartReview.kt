@@ -3,6 +3,7 @@ package com.kurmashev.moneta.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +25,7 @@ import com.kurmashev.moneta.knowledge.SmartClassifier
 import com.kurmashev.moneta.knowledge.SmartClassifier.CategoryStatus
 import com.kurmashev.moneta.knowledge.SmartClassifier.ProductStatus
 import com.kurmashev.moneta.receipt.ReceiptItem
+import com.kurmashev.moneta.receipt.ReceiptMath
 
 /*
  * ZENI 1.7.x — элементы экрана проверки чека для Smart Classification. Дизайн-система ZENI без новых цветов:
@@ -35,7 +37,7 @@ import com.kurmashev.moneta.receipt.ReceiptItem
 fun itemKey(i: ReceiptItem) = (i.raw ?: i.name) + "|" + Math.round(i.sum * 100)
 
 @Composable
-fun SmartChips(res: SmartClassifier.Result) {
+fun SmartChips(res: SmartClassifier.Result, basisOverride: String? = null) {
     @Composable fun chip(text: String, color: Color) {
         Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 2.dp))
@@ -44,16 +46,177 @@ fun SmartChips(res: SmartClassifier.Result) {
         chip(res.productStatus.label, when (res.productStatus) { ProductStatus.KNOWN -> C.Income; ProductStatus.NEW -> C.Gold; ProductStatus.AMBIGUOUS -> ZC.Warn })
         chip(res.categoryStatus.label, when (res.categoryStatus) { CategoryStatus.KNOWN -> C.Income; CategoryStatus.PROPOSED -> C.Gold; CategoryStatus.CONFIRM -> ZC.Warn })
     }
-    if (res.why.isNotBlank()) Text(res.why, color = C.Dim, fontSize = 11.sp, maxLines = 2)
+    // 1.7.1 (требование F): основание выбора — коротко; подробности — в раскрытой позиции
+    Text(basisOverride ?: res.basisText, color = C.Dim, fontSize = 11.sp, maxLines = 1)
 }
 
+/**
+ * 1.7.1 (требования G, H): сводка проверки — известные / новые / неоднозначные / требуют решения, фильтры,
+ * продавец (предварительный профиль) и фактическая диагностика распознавания. Компактно; подробности — по нажатию.
+ */
 @Composable
-fun SmartSummary(total: Int, auto: Int, attention: Int, onCheck: () -> Unit) {
+fun SmartSummary(counts: com.kurmashev.moneta.knowledge.ReviewLogic.Counts, total: Int, filter: com.kurmashev.moneta.knowledge.ReviewLogic.Filter,
+                 onFilter: (com.kurmashev.moneta.knowledge.ReviewLogic.Filter) -> Unit, merchantLine: String?, diagLine: String?, onCheck: () -> Unit) {
+    var more by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Z.rCard)).background(C.Card).padding(12.dp)) {
-        Row { Text("Классифицировано автоматически", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text("$auto из $total", color = C.Income, fontSize = 14.sp, style = Tnum) }
-        Row { Text("Требуют подтверждения", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text("$attention из $total", color = if (attention > 0) C.Gold else C.Dim, fontSize = 14.sp, style = Tnum) }
-        if (attention > 0) ZeniButton("Проверить новые ($attention)", Modifier.fillMaxWidth().padding(top = 8.dp), onClick = onCheck)
-        Text("Автоматически — по вашим правилам и прежним решениям. Предположения нейросети показаны с пояснением.", color = C.Dim, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+        Row(Modifier.fillMaxWidth()) {
+            @Composable fun cell(n: Int, label: String, color: Color, m: Modifier) {
+                Column(m) { Text("$n", color = color, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, style = Tnum); Text(label, color = C.Dim, fontSize = 11.sp, maxLines = 1) }
+            }
+            cell(counts.known, "известные", C.Income, Modifier.weight(1f))
+            cell(counts.new, "новые", C.Gold, Modifier.weight(1f))
+            cell(counts.ambiguous, "неоднозначные", if (counts.ambiguous > 0) ZC.Warn else C.Dim, Modifier.weight(1.3f))
+            cell(counts.decide, "нужно решить", if (counts.decide > 0) ZC.Warn else C.Dim, Modifier.weight(1.2f))
+        }
+        Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            com.kurmashev.moneta.knowledge.ReviewLogic.Filter.values().forEach { f -> Chip(f.title, filter == f) { onFilter(f) } }
+        }
+        if (counts.decide > 0) ZeniButton("Проверить по одной (${counts.decide})", Modifier.fillMaxWidth().padding(top = 8.dp), onClick = onCheck)
+        if (merchantLine != null || diagLine != null) {
+            Text(if (more) "Скрыть подробности" else "Продавец и диагностика ›", color = C.Mint, fontSize = 12.sp,
+                modifier = Modifier.padding(top = 6.dp).clickable { more = !more })
+            if (more) {
+                merchantLine?.let { Text(it, color = C.Text, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
+                diagLine?.let { Text(it, color = C.Dim, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp), style = Tnum) }
+            }
+        }
+        Text("Из $total: автоматически — только по вашим правилам и прежним решениям; остальное — предложения с основанием.",
+            color = C.Dim, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** Групповое подтверждение одинаковых предложений: «Косметика» для 4 позиций */
+@Composable
+fun BulkCard(b: com.kurmashev.moneta.knowledge.ReviewLogic.Bulk, onConfirm: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Z.rCard)).background(C.Card).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("«${b.categoryName}» — ${b.keys.size} ${plural(b.keys.size, "позиция", "позиции", "позиций")}", color = C.Text, fontSize = 13.sp)
+            Text(b.basis, color = C.Dim, fontSize = 11.sp, maxLines = 1)
+        }
+        TextButton(onConfirm) { Text("Подтвердить все", color = C.Gold) }
+    }
+}
+
+/** Предложение подкатегории (режимы «Тип товара» и «Всегда спрашивать») для нескольких позиций сразу */
+@Composable
+fun SubProposalCard(root: String, name: String, exists: Boolean, count: Int, onApply: () -> Unit, onSkip: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Z.rCard)).background(C.Card).border(1.dp, C.Gold.copy(alpha = 0.35f), RoundedCornerShape(Z.rCard))
+        .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("$root › $name", color = C.Text, fontSize = 13.sp)
+            Text((if (exists) "Подкатегория есть" else "Новая подкатегория — создастся после подтверждения") +
+                " · $count ${plural(count, "позиция", "позиции", "позиций")}", color = C.Dim, fontSize = 11.sp)
+        }
+        TextButton(onSkip) { Text("Нет", color = C.Dim) }
+        TextButton(onApply) { Text(if (exists) "Применить" else "Создать", color = C.Gold) }
+    }
+}
+
+/**
+ * Раскрытая позиция: исходная строка, характеристики (с основанием), источники и основание категории,
+ * предложения подкатегории и товарной группы. Правило открывается отдельно.
+ */
+@Composable
+fun ItemDetails(item: ReceiptItem, res: SmartClassifier.Result?, hint: SmartClassifier.Hint?, basisText: String?, taxonPath: String?,
+                sub: SmartClassifier.SubSuggestion?, subApplied: Boolean, newTaxon: SmartClassifier.Proposal?, newTaxonParent: String?,
+                onEdit: () -> Unit, onRule: (() -> Unit)?, onSub: (() -> Unit)?, onTaxon: (() -> Unit)?) {
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(10.dp)).background(C.CardHi).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        @Composable fun row(k: String, v: String?) { if (!v.isNullOrBlank()) Row { Text("$k: ", color = C.Dim, fontSize = 12.sp); Text(v, color = C.Text, fontSize = 12.sp) } }
+        row("В чеке", item.raw ?: hint?.raw ?: "строка не сохранена (старый чек)")
+        if (hint != null) {
+            fun n(d: Double?) = d?.let { if (it == Math.floor(it)) it.toLong().toString() else it.toString() }
+            row("Бренд", hint.brand); row("Производитель", hint.manufacturer); row("Модель", hint.model); row("Вариант", hint.variant)
+            row("Назначение", hint.purpose); row("Масса", n(hint.massG)?.let { "$it г" }); row("Объём", n(hint.volumeMl)?.let { "$it мл" })
+            row("Штук в упаковке", hint.packCount?.toString()); row("Упаковка", hint.packSize); row("Единица", hint.unit)
+            row("Штрихкод", hint.barcode); row("Артикул", hint.article)
+            if (hint.priceOriginal != null || hint.discount != null) row("Цена до скидки / скидка", "${n(hint.priceOriginal) ?: "—"} / ${n(hint.discount) ?: "—"}")
+            val any = listOf(hint.brand, hint.manufacturer, hint.model, hint.variant, hint.purpose, hint.packSize, hint.unit, hint.barcode, hint.article).any { it != null } ||
+                hint.massG != null || hint.volumeMl != null || hint.packCount != null
+            if (any) Text(if (hint.basis == "printed") "Характеристики напечатаны в чеке" else "Характеристики — предположение Gemini, не подтверждённый факт",
+                color = C.Dim, fontSize = 11.sp)
+            if (hint.notInRaw.isNotEmpty()) Text("Не найдено в строке чека: ${hint.notInRaw.joinToString(", ")}", color = ZC.Warn, fontSize = 11.sp)
+        }
+        row("Товарная группа", taxonPath ?: hint?.productType)
+        res?.let { r ->
+            row("Товар", r.productStatus.label + (r.product?.let { " — «${it.nameUser ?: it.rawName}»" } ?: ""))
+            row("Основание", basisText ?: r.basisText)
+            if (r.why.isNotBlank()) Text(r.why, color = C.Dim, fontSize = 11.sp)
+            if (r.group.size > 1) Text("Группа в категориях: " + r.group.joinToString(", ") { "${it.first} — ${it.second}" }, color = ZC.Warn, fontSize = 11.sp)
+        }
+        sub?.let { s ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Подкатегория: ${s.name}" + if (s.existing == null) " (новая)" else "", color = C.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                if (!subApplied && onSub != null) Text(if (s.existing != null) "Применить" else "Создать", color = C.Gold, fontSize = 12.sp, modifier = Modifier.clickable { onSub() })
+                else if (subApplied) Text("✓", color = C.Income, fontSize = 12.sp)
+            }
+            Text(s.why, color = C.Dim, fontSize = 11.sp)
+        }
+        newTaxon?.let { t ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Предложена товарная группа «${t.name}»" + (newTaxonParent?.let { " в «$it»" } ?: ""), color = C.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                if (onTaxon != null) Text("Создать", color = C.Gold, fontSize = 12.sp, modifier = Modifier.clickable { onTaxon() })
+            }
+            t.reason?.let { Text(it, color = C.Dim, fontSize = 11.sp) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 4.dp)) {
+            Text("Изменить позицию", color = C.Gold, fontSize = 13.sp, modifier = Modifier.clickable { onEdit() })
+            if (onRule != null) Text("Открыть правило", color = C.Mint, fontSize = 13.sp, modifier = Modifier.clickable { onRule() })
+        }
+    }
+}
+
+/** Правило владельца: условие, куда ведёт, когда создано; можно отключить (на прошлые операции не влияет) */
+@Composable
+fun RuleSheet(rule: com.kurmashev.moneta.knowledge.KnRule, condition: String, target: String, onActive: (Boolean) -> Unit, onClose: () -> Unit) {
+    val df = remember { java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.US) }
+    var active by remember(rule.id) { mutableStateOf(rule.active) }
+    ZeniSheet(onClose) {
+        Text("Правило", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text("Если: $condition", color = C.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        Text("То: $target", color = C.Text, fontSize = 14.sp)
+        Text("Область: ${RuleScope.label(rule.scope)}", color = C.Dim, fontSize = 12.sp)
+        Text("Создано ${df.format(java.util.Date(rule.createdAt))}" + if (rule.updatedAt != rule.createdAt) " · изменено ${df.format(java.util.Date(rule.updatedAt))}" else "",
+            color = C.Dim, fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+            Switch(active, { active = it; onActive(it) }, colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold))
+            Spacer(Modifier.width(8.dp))
+            Text(if (active) "Правило действует" else "Правило отключено", color = C.Text, fontSize = 13.sp)
+        }
+        Text("Действует только на будущие покупки. Прошлые операции не меняются.", color = C.Dim, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+        ZeniButton("Готово", Modifier.fillMaxWidth().padding(top = 8.dp), onClick = onClose)
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/**
+ * 1.7.1 (требование A): скидки, налоги, сбор и округление. Только объяснение и выбор раскладки — списание банка не меняется.
+ */
+@Composable
+fun MathCard(check: ReceiptMath.Check, chosen: ReceiptMath.Option?, rest: Double,
+             cur: String, fmt: (Double) -> String, onChoose: (ReceiptMath.Option) -> Unit) {
+    val ok = chosen != null && kotlin.math.abs(rest) < 0.01
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card)
+        .border(1.dp, (if (ok) C.Income else ZC.Warn).copy(alpha = 0.35f), RoundedCornerShape(14.dp)).padding(12.dp)) {
+        Text(when {
+            check.status == ReceiptMath.Status.AMBIGUOUS && chosen == null -> "Скидки и налоги: нужен ваш выбор"
+            ok -> "Скидки и налоги учтены ✓"
+            else -> "Скидки и налоги: не сходится на ${fmt(rest)} $cur"
+        }, color = if (ok) C.Income else ZC.Warn, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        (chosen ?: check.chosen).lines.forEach { Text("• $it", color = C.Text, fontSize = 12.sp) }
+        if (check.status == ReceiptMath.Status.AMBIGUOUS) {
+            Text("Чек можно прочитать по-разному — от этого зависит, как сумма разложится по позициям:", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            check.options.forEach { o ->
+                Row(Modifier.fillMaxWidth().clickable { onChoose(o) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(chosen == o, { onChoose(o) }, colors = RadioButtonDefaults.colors(selectedColor = C.Gold))
+                    Text(o.title, color = C.Text, fontSize = 13.sp)
+                }
+            }
+        }
+        if (check.status == ReceiptMath.Status.MISMATCH) Text("Проверьте позиции и итог или подтвердите разницу ниже.", color = C.Dim, fontSize = 12.sp)
+        Text("Скидка на чек, налог сверху, сбор и округление распределяются по позициям пропорционально, до копейки. Списание банка не меняется.",
+            color = C.Dim, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }
 

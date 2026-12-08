@@ -19,12 +19,32 @@ object SmartClassifier {
     enum class ProductStatus(val label: String) { KNOWN("Известный товар"), NEW("Новый товар"), AMBIGUOUS("Неоднозначное совпадение") }
     enum class CategoryStatus(val label: String) { KNOWN("Известная категория"), PROPOSED("Предложена новая категория"), CONFIRM("Требуется подтверждение") }
 
-    /** Подсказка Gemini по позиции (из исходного ответа распознавания) */
+    /**
+     * Основание категории (требование F 1.7.1) — что видит владелец под позицией.
+     * Порядок приоритета: правило → прежний выбор для товара → товары той же группы → Gemini → продавец → выбор вручную.
+     */
+    enum class Basis(val label: String) {
+        RULE("По вашему правилу"), HISTORY("Ранее выбранная категория этого товара"), GROUP("Как другие товары этой группы"),
+        MERCHANT("По информации о продавце"), GEMINI("Предложение Gemini"), MANUAL("Выбрано вручную"), NONE("Нужно выбрать категорию")
+    }
+
+    fun basisLabel(b: Basis, rule: KnRule?): String =
+        if (b == Basis.RULE && rule != null) "По вашему правилу от ${java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US).format(java.util.Date(rule.createdAt))}"
+        else b.label
+
+    /** Подсказка Gemini по позиции (из исходного ответа распознавания). Всё это — предположения, не подтверждённые факты. */
     data class Hint(
         val raw: String? = null, val brand: String? = null, val model: String? = null, val variant: String? = null,
         val massG: Double? = null, val volumeMl: Double? = null, val packCount: Int? = null, val barcode: String? = null, val article: String? = null,
         val basis: String? = null, val productType: String? = null, val taxonId: String? = null, val categoryId: String? = null,
-        val newCategory: Proposal? = null, val explanation: String? = null
+        val newCategory: Proposal? = null, val explanation: String? = null,
+        // 1.7.1 (требование B): производитель, назначение, размер упаковки, единица, подкатегория по типу товара
+        val manufacturer: String? = null, val purpose: String? = null, val packSize: String? = null, val unit: String? = null,
+        val subcategory: String? = null, val newTaxon: Proposal? = null,
+        // 1.7.1 (требование A): цена до скидки и скидка на позицию
+        val priceOriginal: Double? = null, val discount: Double? = null,
+        /** характеристики «напечатаны», но цифр нет в строке — считаются предположением */
+        val notInRaw: List<String> = emptyList()
     )
 
     data class Proposal(val name: String, val parentId: String? = null, val icon: String? = null, val reason: String? = null)
@@ -46,8 +66,12 @@ object SmartClassifier {
         val rule: KnRule? = null,
         val conflict: String? = null,
         /** Подкатегория из правила (если правило её задаёт) */
-        val sub: CategoryEntity? = null
+        val sub: CategoryEntity? = null,
+        val basis: Basis = Basis.NONE,
+        /** Категории других товаров той же группы: название → сколько товаров (для пояснения и неоднозначности) */
+        val group: List<Pair<String, Int>> = emptyList()
     ) {
+        val basisText get() = basisLabel(basis, rule)
         val auto get() = categoryStatus == CategoryStatus.KNOWN && (source == "rule" || source == "history")
     }
 
@@ -61,17 +85,19 @@ object SmartClassifier {
         val clean = resultJson.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
         val o = org.json.JSONObject(clean)
         val items = ReceiptAi.parse(clean).items
-        val arr = o.optJSONArray("items") ?: org.json.JSONArray()
-        val raws = (0 until arr.length()).map { arr.getJSONObject(it) }.filter { i ->
-            val sum = i.optDouble("sum", Double.NaN).let { if (it.isNaN()) i.optDouble("price", 0.0) * i.optDouble("qty", 1.0) else it }
-            i.optString("name").trim().isNotEmpty() && sum > 0
-        }
+        val raws = com.kurmashev.moneta.receipt.ReceiptMath.liveItems(o)
         items.zip(raws).map { (item, i) ->
             val a = i.optJSONObject("attrs") ?: org.json.JSONObject()
             val nc = i.optJSONObject("new_category")?.let { n -> n.s("name")?.let { Proposal(it, n.s("parent_id"), n.s("icon"), n.s("reason")) } }
+            val nt = i.optJSONObject("new_taxon")?.let { n -> n.s("name")?.let { Proposal(it, n.s("parent_id"), null, n.s("reason")) } }
+            val notInRaw = com.kurmashev.moneta.receipt.ReceiptMath.attrsNotInRaw(i)
+            // «штук в упаковке» не путать с количеством покупки: целое ≥ 2, иначе null
+            val units = (a.d("units_per_pack") ?: a.d("pack_count"))?.takeIf { it >= 2 && it == Math.floor(it) }?.toInt()
             item to Hint(i.s("raw"), a.s("brand"), a.s("model"), a.s("variant"), a.d("mass_g"), a.d("volume_ml"),
-                a.d("pack_count")?.toInt(), a.s("barcode"), a.s("article"), a.s("basis"), i.s("product_type"), i.s("taxon_id"),
-                i.s("category_id"), nc, i.s("explanation"))
+                units, a.s("barcode"), a.s("article"), if (notInRaw.isNotEmpty()) "inferred" else a.s("basis"), i.s("product_type"), i.s("taxon_id"),
+                i.s("category_id"), nc, i.s("explanation"),
+                a.s("manufacturer"), a.s("purpose"), a.s("pack_size"), a.s("unit"), i.s("subcategory"), nt,
+                i.d("price_original"), i.d("discount"), notInRaw)
         }
     } catch (_: Exception) { emptyList() }
 
@@ -104,22 +130,67 @@ object SmartClassifier {
         return null
     }
 
+    /** Последняя выбранная корневая категория каждого товара — один проход по сохранённым чекам (новые первыми) */
+    suspend fun productCategories(db: AppDb, cats: Map<String, CategoryEntity>): Map<String, CategoryEntity> {
+        val dao = db.dao()
+        val ops = dao.operationsOnce().associateBy { it.id }
+        val out = HashMap<String, CategoryEntity>()
+        dao.receiptsOnce().filter { it.status == ReceiptStatus.CONFIRMED && !it.deleted }.sortedByDescending { it.date }.forEach { r ->
+            ReceiptAi.itemsFromJson(r.itemsJson).forEach { i ->
+                val pid = i.productId ?: return@forEach
+                if (pid in out) return@forEach
+                val c = i.opId?.let { ops[it] }?.takeIf { !it.deleted }?.let { cats[it.categoryId] } ?: return@forEach
+                out[pid] = c.parentId?.let { cats[it] } ?: c
+            }
+        }
+        return out
+    }
+
+    /**
+     * Требование E: категории других известных товаров той же товарной группы. Одно решение на всю группу не распространяется:
+     * предложение — только если минимум два товара группы в одной категории и нет других категорий.
+     */
+    sealed class GroupVote {
+        object None : GroupVote()
+        data class Agree(val category: CategoryEntity, val count: Int) : GroupVote()
+        data class Conflict(val counts: List<Pair<CategoryEntity, Int>>) : GroupVote()
+    }
+
+    fun groupVote(taxonId: String?, selfId: String?, products: List<KnProduct>, pc: Map<String, CategoryEntity>): GroupVote {
+        if (taxonId == null) return GroupVote.None
+        val cats = products.filter { !it.deleted && it.taxonId == taxonId && it.id != selfId }.mapNotNull { pc[it.id] }
+        if (cats.isEmpty()) return GroupVote.None
+        val counts = cats.groupBy { it.id }.map { (_, l) -> l.first() to l.size }.sortedByDescending { it.second }
+        return when {
+            counts.size >= 2 -> GroupVote.Conflict(counts)
+            counts[0].second >= 2 -> GroupVote.Agree(counts[0].first, counts[0].second)
+            else -> GroupVote.None
+        }
+    }
+
     // ---------------- классификация ----------------
 
+    /**
+     * merchantCategory — категория по сведениям о продавце (прежние правила «продавец → категория» из уведомлений банка),
+     * используется, только если ни правила, ни история, ни группа, ни Gemini категорию не дали.
+     */
     suspend fun classify(db: AppDb, store: String, items: List<ReceiptItem>, hints: List<Pair<ReceiptItem, Hint>>,
-                         merchant: MerchantHint, cats: List<CategoryEntity>): List<Result> {
+                         merchant: MerchantHint, cats: List<CategoryEntity>, merchantCategory: String? = null): List<Result> {
         val kn = db.kn()
         val live = cats.filter { !it.deleted }
         val byId = live.associateBy { it.id }
         val roots = live.filter { it.type == OpType.EXPENSE && it.parentId == null }
         val taxa = kn.taxaAll().filter { !it.deleted }.associateBy { it.id }
         val rules = kn.rulesApplicable()
+        val products = kn.productsAll()
+        val pc = productCategories(db, byId)
         fun rootOf(id: String?): CategoryEntity? = id?.let { byId[it] }?.let { c -> c.parentId?.let { byId[it] } ?: c }?.takeIf { it.type == OpType.EXPENSE }
 
         val m = when (val r = MerchantMatcher.find(kn, MerchantMatcher.Query(merchant.name.ifBlank { store }, merchant.country, merchant.city, merchant.address, merchant.legalName))) {
             is MerchantMatcher.Match.Known -> r.merchant
             else -> null
         }
+        val mCat = rootOf(merchantCategory)
         return items.map { item ->
             val h = hintFor(item, hints)
             val raw = item.raw ?: h?.raw
@@ -135,39 +206,80 @@ object SmartClassifier {
                 else -> ProductStatus.NEW
             }
             val candidates = (match as? ProductMatcher.Match.Ambiguous)?.candidates ?: emptyList()
-            val subject = RuleEngine.Subject(product?.id, product?.productType ?: h?.productType,
-                (product?.taxonId ?: h?.taxonId)?.takeIf { it in taxa }, m?.id)
+            val taxonId = (product?.taxonId ?: h?.taxonId)?.takeIf { it in taxa }
+            val subject = RuleEngine.Subject(product?.id, product?.productType ?: h?.productType, taxonId, m?.id)
             // 1. правила владельца
             when (val d = RuleEngine.resolve(rules, subject, taxa) { id -> byId[id ?: ""]?.name ?: "?" }) {
                 is RuleEngine.Decision.Apply -> {
                     val c = rootOf(d.rule.categoryId)
                     if (c != null) return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, c, "rule", d.why, rule = d.rule,
-                        sub = d.rule.subcategoryId?.let { byId[it] }?.takeIf { it.parentId == c.id })
+                        sub = d.rule.subcategoryId?.let { byId[it] }?.takeIf { it.parentId == c.id }, basis = Basis.RULE)
                 }
                 is RuleEngine.Decision.Conflict ->
                     return@map Result(pStatus, CategoryStatus.CONFIRM, product, candidates, null, "conflict", d.why, conflict = d.why)
                 RuleEngine.Decision.None -> {}
             }
             // 2. прежний выбор для этого товара
-            product?.let { p -> lastCategory(db, p.id, byId)?.let { c ->
-                return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, c, "history", "Раньше вы относили этот товар к «${c.name}»")
+            product?.let { p -> pc[p.id]?.let { c ->
+                return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, c, "history", "Раньше вы относили этот товар к «${c.name}»", basis = Basis.HISTORY)
             } }
-            // 3. категория от Gemini — только существующая (выдуманный ID отбрасывается)
             val g = rootOf(h?.categoryId) ?: roots.firstOrNull { it.name.equals(item.category, true) && h?.categoryId == null && h?.newCategory == null }
+            // 3. другие товары той же группы (минимум два согласных, без разногласий)
+            when (val v = groupVote(taxonId, product?.id, products, pc)) {
+                is GroupVote.Agree -> return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, v.category, "group",
+                    "${v.count} ${plural(v.count)} группы «${taxa[taxonId]?.nameRu ?: taxonId}» у вас в «${v.category.name}»", basis = Basis.GROUP,
+                    group = listOf(v.category.name to v.count))
+                is GroupVote.Conflict -> return@map Result(pStatus, CategoryStatus.CONFIRM, product, candidates,
+                    g?.takeIf { gg -> v.counts.any { it.first.id == gg.id } }, "group-conflict",
+                    "Товары группы «${taxa[taxonId]?.nameRu ?: taxonId}» у вас в разных категориях: " +
+                        v.counts.joinToString(", ") { "${it.first.name} — ${it.second}" } + ". Выберите для этой покупки.",
+                    group = v.counts.map { it.first.name to it.second })
+                GroupVote.None -> {}
+            }
+            // 4. категория от Gemini — только существующая (выдуманный ID отбрасывается)
             if (g != null) return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, g, "gemini",
-                "Предположение нейросети" + (h?.explanation?.let { ": $it" } ?: ""))
-            // 4. предложение новой категории — сначала поиск похожей существующей
+                "Предположение нейросети" + (h?.explanation?.let { ": $it" } ?: ""), basis = Basis.GEMINI)
+            // 5. сведения о продавце
+            if (mCat != null) return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, mCat, "merchant",
+                "Покупки у «${merchant.name.ifBlank { store }}» вы раньше относили к «${mCat.name}»", basis = Basis.MERCHANT)
+            // 6. предложение новой категории — сначала поиск похожей существующей
             h?.newCategory?.let { p ->
                 val similar = CategoryMatch.similar(p.name, roots)
                 if (similar != null) return@map Result(pStatus, CategoryStatus.KNOWN, product, candidates, similar, "similar",
-                    "Похожа на вашу категорию «${similar.name}» (предлагалась «${p.name}»)")
+                    "Похожа на вашу категорию «${similar.name}» (предлагалась «${p.name}»)", basis = Basis.GEMINI)
                 return@map Result(pStatus, CategoryStatus.PROPOSED, product, candidates, null, "proposal",
-                    p.reason ?: h?.explanation ?: "Подходящей категории нет", proposal = p.copy(parentId = p.parentId?.takeIf { rootOf(it) != null }))
+                    p.reason ?: h?.explanation ?: "Подходящей категории нет", proposal = p.copy(parentId = p.parentId?.takeIf { rootOf(it) != null }),
+                    basis = Basis.GEMINI)
             }
-            // 5. уверенной категории нет — «Требуется подтверждение»; «Другое» само не подставляется
+            // 7. уверенной категории нет — «Требуется подтверждение»; «Другое» само не подставляется
             Result(pStatus, CategoryStatus.CONFIRM, product, candidates,
                 roots.firstOrNull { it.name.equals(item.category, true) && !it.name.equals("Другое", true) }, "none", "Категорию нужно выбрать")
         }
+    }
+
+    private fun plural(n: Int) = if (n % 10 == 1 && n % 100 != 11) "товар" else if (n % 10 in 2..4 && n % 100 !in 12..14) "товара" else "товаров"
+
+    // ---------------- подкатегории (требование C) ----------------
+
+    /** Режим подкатегорий. MERCHANT — магазин подкатегорией (как было), по умолчанию. */
+    enum class SubMode(val title: String) {
+        MERCHANT("Продавец"), TYPE("Тип товара"), RULES("Только по правилам"), ASK("Всегда спрашивать"), NONE("Не предлагать");
+        companion object { fun of(s: String?) = values().firstOrNull { it.name == s } }
+    }
+
+    /** Предложение подкатегории: существующая (exists) или новое название (создаётся только после подтверждения) */
+    data class SubSuggestion(val name: String, val existing: CategoryEntity?, val why: String)
+
+    /**
+     * TYPE и ASK: подкатегория по типу товара — название от Gemini или имя товарной группы; сначала ищется похожая
+     * среди подкатегорий корня. RULES, MERCHANT, NONE — без предложений по типу (подкатегория из правила применяется в любом режиме).
+     */
+    fun subSuggestion(mode: SubMode, root: CategoryEntity?, h: Hint?, taxonName: String?, cats: List<CategoryEntity>): SubSuggestion? {
+        if (root == null || (mode != SubMode.TYPE && mode != SubMode.ASK)) return null
+        val name = (h?.subcategory ?: taxonName)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val kids = cats.filter { it.parentId == root.id && !it.deleted }
+        val ex = CategoryMatch.similar(name, kids)
+        return SubSuggestion(ex?.name ?: name, ex, if (h?.subcategory != null) "Тип товара по чеку (предложение Gemini)" else "По товарной группе")
     }
 
     /** Одинаковые предложения новой категории (по нормализованному названию) — одной карточкой */
@@ -205,4 +317,41 @@ object CategoryMatch {
         if (n.length >= 5) existing.firstOrNull { val e = KnText.norm(it.name); e.length >= 5 && KnText.levenshtein(e, n) <= 2 }?.let { return it }
         return null
     }
+}
+
+/*
+ * ZENI 1.7.1 (требование G): счётчики, фильтры и групповое подтверждение экрана проверки — чистые функции для тестов.
+ */
+object ReviewLogic {
+    enum class Filter(val title: String) { ALL("Все"), KNOWN("Известные"), NEW("Новые"), CHECK("Требуют проверки") }
+
+    data class Counts(val known: Int, val new: Int, val ambiguous: Int, val decide: Int, val byRule: Int)
+
+    fun needsDecision(r: SmartClassifier.Result) =
+        r.productStatus == SmartClassifier.ProductStatus.AMBIGUOUS || r.categoryStatus != SmartClassifier.CategoryStatus.KNOWN
+
+    /** entries: результат позиции и решена ли она владельцем */
+    fun counts(entries: List<Pair<SmartClassifier.Result, Boolean>>) = Counts(
+        entries.count { it.first.productStatus == SmartClassifier.ProductStatus.KNOWN },
+        entries.count { it.first.productStatus == SmartClassifier.ProductStatus.NEW },
+        entries.count { it.first.productStatus == SmartClassifier.ProductStatus.AMBIGUOUS || it.first.source == "conflict" || it.first.source == "group-conflict" },
+        entries.count { !it.second && needsDecision(it.first) },
+        entries.count { it.first.source == "rule" })
+
+    fun matches(f: Filter, r: SmartClassifier.Result?, resolved: Boolean): Boolean = when (f) {
+        Filter.ALL -> true
+        Filter.KNOWN -> r?.productStatus == SmartClassifier.ProductStatus.KNOWN
+        Filter.NEW -> r?.productStatus == SmartClassifier.ProductStatus.NEW
+        Filter.CHECK -> r != null && !resolved && needsDecision(r)
+    }
+
+    /** Одинаковые предложения существующей категории (Gemini, группа, продавец), ещё не подтверждённые — одной кнопкой */
+    data class Bulk(val categoryId: String, val categoryName: String, val keys: List<String>, val basis: String)
+
+    fun bulk(entries: List<Pair<String, SmartClassifier.Result>>, confirmed: Set<String>): List<Bulk> =
+        entries.filter { (k, r) -> k !in confirmed && r.categoryStatus == SmartClassifier.CategoryStatus.KNOWN && !r.auto && r.category != null }
+            .groupBy { it.second.category!!.id }
+            .filter { it.value.size >= 2 }
+            .map { (id, l) -> Bulk(id, l.first().second.category!!.name, l.map { it.first },
+                l.map { it.second.basis.label }.distinct().joinToString(", ")) }
 }

@@ -110,6 +110,7 @@ fun StatusScreen(onBack: () -> Unit) {
                 RestoreIssuesBlock()
                 IntegrityBlock()
                 RuleIssuesBlock()
+                KnowledgeBlock()
                 Line(Lvl.OK, "Версия", "ZENI ${Updater.currentName(ctx)} · сборка ${Updater.currentCode(ctx)}")
                 Text("Красный — нужно исправить, жёлтый — желательно. Чаще всего записи пропадают, когда выключено чтение уведомлений или телефон усыпляет приложение.",
                     color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
@@ -134,6 +135,65 @@ private fun Line(l: Lvl, title: String, value: String, action: String? = null, o
         }
         if (action != null) Text(action, color = C.Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onAction).padding(8.dp))
+    }
+}
+
+/**
+ * 1.7.1 (ТЗ §30): база знаний — счётчики, проверка целостности (только отчёт) и диагностика последних распознаваний.
+ * Пустая база — не ошибка: она наполняется после сохранения чеков.
+ */
+@Composable
+private fun KnowledgeBlock() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var counts by remember { mutableStateOf<com.kurmashev.moneta.knowledge.KnIntegrity.Counts?>(null) }
+    var issues by remember { mutableStateOf<List<com.kurmashev.moneta.knowledge.KnIntegrity.Issue>?>(null) }
+    var open by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        counts = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val db = MonetaApp.instance.db; val kn = db.kn()
+            com.kurmashev.moneta.knowledge.KnIntegrity.counts(kn.productsAll(), kn.merchantsAll(), kn.rulesAll(), kn.taxaAll(),
+                kn.productAliasesAll(), kn.merchantAliasesAll(), db.dao().receiptsOnce())
+        } } catch (_: Exception) { null }
+    }
+    Group("База знаний")
+    val c = counts
+    if (c == null) Line(Lvl.OK, "База знаний", "считаю…")
+    else if (c.empty) Line(Lvl.OK, "База знаний", "пока пустая — товары, продавцы и правила появятся после сохранения чеков")
+    else Line(Lvl.OK, "База знаний", "товаров ${c.products}, продавцов ${c.merchants}, правил ${c.rulesActive}" +
+        (if (c.rulesOff > 0) " (+${c.rulesOff} отключено)" else "") + ", групп ${c.taxa}" + (if (c.taxaUser > 0) " (ваших ${c.taxaUser})" else "") +
+        ", написаний ${c.productAliases + c.merchantAliases}; позиций чеков связано с товарами ${c.itemsLinked} из ${c.itemsTotal}")
+    if (issues == null) Line(Lvl.OK, "Целостность базы знаний", "правила, написания, группы, связи позиций с товарами", if (busy) null else "Проверить") {
+        busy = true
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val r = try {
+                val db = MonetaApp.instance.db; val kn = db.kn()
+                com.kurmashev.moneta.knowledge.KnIntegrity.check(kn.productsAll(), kn.merchantsAll(), kn.rulesAll(), kn.taxaAll(),
+                    kn.productAliasesAll(), kn.merchantAliasesAll(), db.dao().categoriesOnce(), db.dao().receiptsOnce())
+            } catch (_: Exception) { emptyList() }
+            issues = r; busy = false
+        }
+    }
+    issues?.forEach { i ->
+        val lvl = when (i.level) { com.kurmashev.moneta.knowledge.KnIntegrity.Level.ERROR -> Lvl.BAD; com.kurmashev.moneta.knowledge.KnIntegrity.Level.WARN -> Lvl.WARN; else -> Lvl.OK }
+        Line(lvl, i.title, if (i.count == 0) "нет" else "${i.count}", if (i.count > 0) (if (open == i.code) "Скрыть" else "Показать") else null) {
+            open = if (open == i.code) null else i.code
+        }
+        if (open == i.code) Column(Modifier.padding(start = 22.dp)) {
+            i.examples.forEach { Text(it, color = C.Dim, fontSize = 12.sp) }
+            if (i.count > i.examples.size) Text("…и ещё ${i.count - i.examples.size}", color = C.Dim, fontSize = 12.sp)
+            if (i.hint.isNotEmpty()) Text(i.hint, color = C.Text, fontSize = 12.sp)
+        }
+    }
+    // диагностика распознавания — фактические числа; токены — только если Gemini их вернул
+    val log = remember { com.kurmashev.moneta.receipt.RecognitionLog.all(ctx).take(20) }
+    if (log.isNotEmpty()) {
+        val req = log.sumOf { it.second.requests }; val rt = log.sumOf { it.second.retries }
+        val tin = log.mapNotNull { it.second.tokensIn }; val tout = log.mapNotNull { it.second.tokensOut }
+        Line(Lvl.OK, "Распознавание: последние ${log.size} чеков", "запросов к Gemini $req, повторных $rt" +
+            (if (tin.isEmpty() && tout.isEmpty()) " · токены Gemini не вернул" else " · токены ${tin.sum()} / ${tout.sum()} (у ${maxOf(tin.size, tout.size)} чеков)") +
+            log.first().second.let { d -> " · последний: ${d.requests} запр." + (d.known?.let { k -> ", известных $k, новых ${d.new}, по правилам ${d.byRule}, неоднозначных ${d.ambiguous}" } ?: "") })
     }
 }
 
