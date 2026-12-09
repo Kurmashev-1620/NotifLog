@@ -596,6 +596,19 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
                 }
             }
         }
+        ReceiptDate.fix(r.date, ReceiptDate.shotAt(r.createdAt, r.updatedAt))?.let { fixed -> if (!selecting) item(key = "datefix") {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card)
+                .border(1.dp, ZC.Warn.copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(12.dp)) {
+                Text("⚠ Дата чека — ${dayTitle(r.date).substringBefore(",")}, а сфотографирован он ${dayTitle(ReceiptDate.shotAt(r.createdAt, r.updatedAt)).substringBefore(",")}",
+                    color = ZC.Warn, fontSize = 13.sp)
+                Text("Похоже, год распознан неверно. Записи этого чека сейчас стоят в том году и не видны в текущем месяце.", color = C.Dim, fontSize = 12.sp)
+                ZeniSecondaryButton("Исправить на ${dayTitle(fixed).substringBefore(",")} (чек и ${mine.size} ${plural(mine.size, "запись", "записи", "записей")})",
+                    Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    scope.launch { val n = ReceiptSaver.moveDate(r.id, fixed)
+                        Toast.makeText(ctx, "Дата исправлена: чек и $n ${plural(n, "запись", "записи", "записей")}. Суммы не изменились", Toast.LENGTH_SHORT).show() }
+                }
+            }
+        } }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (selecting) "Выбрано: ${sel.size} из ${mine.size}" else "Записи · ${mine.size}",
@@ -885,7 +898,9 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
     var ruleAsk by remember { mutableStateOf(false) }
     var currency by remember(r.id) { mutableStateOf(r.currency.ifEmpty { base }) }
     var totalText by remember(r.id) { mutableStateOf(if (r.total > 0) money(r.total).replace(" ", "") else "") }
-    var date by remember(r.id) { mutableLongStateOf(r.date) }
+    // год, распознанный далеко от даты съёмки (2020 вместо 2026), исправляется сразу, с пометкой и возможностью вернуть
+    val dateFix = remember(r.id) { ReceiptDate.fix(r.date, ReceiptDate.shotAt(r.createdAt, r.updatedAt)) }
+    var date by remember(r.id) { mutableLongStateOf(dateFix ?: r.date) }
 
     // ---- 1.7.1 (требование A): скидки, налоги, сбор, округление — сверка ДО сохранения; проверка ответа Gemini ----
     val doc = remember(r.id) { if (r.status == ReceiptStatus.CONFIRMED) null else ReceiptMath.doc(r.resultJson)?.takeIf { it.hasExtras } }
@@ -1159,6 +1174,14 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
             } }
             if (merchantPicked && !rm.raw.isNullOrBlank() && store.isNotBlank() && !Merchants.same(rm.raw!!, store)) item {
                 RememberSpellingCard(rm.raw!!, store, rm.ids, rememberRaw) { rememberRaw = it }
+            }
+            if (dateFix != null) item(key = "datefix") {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (date == dateFix) "⚠ В чеке распознан ${dayTitle(r.date).substringBefore(",")} — похоже, ошибка года. Поставлено: ${dayTitle(dateFix).substringBefore(",")}"
+                        else "Дата как в распознанном чеке: ${dayTitle(r.date).substringBefore(",")}", color = ZC.Warn, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text(if (date == dateFix) "Вернуть" else "Исправить", color = C.Gold, fontSize = 13.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable { date = if (date == dateFix) r.date else dateFix }.padding(8.dp))
+                }
             }
             // 1.7.1: проверка ответа нейросети — только предупреждения, ничего не исправляется само
             if (warnings.isNotEmpty()) item {

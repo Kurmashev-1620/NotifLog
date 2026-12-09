@@ -295,6 +295,23 @@ object ReceiptSaver {
     }
 
     /** Одна категория выбранным записям; связи с чеком и платежом не трогаются (receiptId, id операции, opId позиций) */
+    /**
+     * Исправление даты сохранённого чека (ошибка года при распознавании): дата чека и его записей сдвигается на одну и ту же
+     * величину (время внутри дня сохраняется). Суммы, счета, категории и курсы не меняются. Только по нажатию владельца.
+     */
+    suspend fun moveDate(receiptId: String, newDate: Long): Int {
+        val dao = MonetaApp.dao
+        val now = System.currentTimeMillis()
+        var n = 0
+        MonetaApp.instance.db.withTransaction {
+            val r = dao.receipt(receiptId) ?: return@withTransaction
+            val shift = newDate - r.date
+            dao.opsOfReceipt(receiptId).filter { !it.deleted }.forEach { o -> dao.upsertOperation(o.copy(date = o.date + shift, updatedAt = now)); n++ }
+            dao.upsertReceipt(r.copy(date = newDate, updatedAt = now))
+        }
+        return n
+    }
+
     suspend fun setCategory(ids: Collection<String>, categoryId: String) {
         val dao = MonetaApp.dao
         val now = System.currentTimeMillis()
