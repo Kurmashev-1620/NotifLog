@@ -23,7 +23,9 @@ object ReceiptSaver {
         val mode: ReceiptPlan.Mode,
         val merchantAsSub: Boolean,    // магазин — подкатегорией в категории покупки
         val account: AccountEntity,
-        val linkOpId: String?          // трата из уведомления, к которой привязать
+        val linkOpId: String?,         // трата из уведомления, к которой привязать
+        /** TRAVEL-001: путешествие каждой позиции (параллельно items). null — как раньше: всё в активное путешествие */
+        val trips: List<String?>? = null
     )
 
     sealed class Outcome {
@@ -39,14 +41,14 @@ object ReceiptSaver {
         val dao = MonetaApp.dao
         val base = app.prefs.baseCurrency
         if (d.total <= 0) return Outcome.Error("Проверьте итог чека")
-        val lines = ReceiptPlan.build(d.items, d.total, d.mode, d.store.trim())
+        val active = app.prefs.activeTripId.ifEmpty { null }
+        val lines = ReceiptPlan.build(d.items, d.total, d.mode, d.store.trim(), d.trips ?: d.items.map { active })
         if (lines.isEmpty()) return Outcome.Error("Нет позиций")
         val link = d.linkOpId?.let { dao.operationById(it) }?.takeIf { !it.deleted && it.receiptId == null }
         // курсы — до транзакции (могут потребовать сеть)
         val cur = d.currency.trim().uppercase().ifEmpty { d.account.currency }
         val toAcc = if (link != null || cur == d.account.currency) 1.0 else Rates.rate(dao, d.date, cur, d.account.currency) ?: 1.0
         val accToBase = if (d.account.currency == base) 1.0 else Rates.rate(dao, d.date, d.account.currency, base) ?: 1.0
-        val trip = app.prefs.activeTripId.ifEmpty { null }
 
         return app.db.withTransaction {
             val r = dao.receipt(d.receiptId) ?: return@withTransaction Outcome.Error("Чек не найден")
@@ -80,11 +82,11 @@ object ReceiptSaver {
                     val opId = if (i == 0) link.id else "${link.id}-$i"
                     l.items.forEach { k -> opOf[k] = opId }
                     if (i == 0) dao.upsertOperation(link.copy(categoryId = cat.id, amount = amounts[0], amountBase = r2(amounts[0] * link.rate),
-                        receiptId = r.id, comment = l.comment.ifBlank { link.comment }, updatedAt = now))
+                        receiptId = r.id, comment = l.comment.ifBlank { link.comment }, tripId = if (d.trips != null) l.trip else link.tripId, updatedAt = now))
                     else dao.upsertOperation(TagsToSubs.place(dao, OperationEntity(id = opId,
                         type = OpType.EXPENSE, amount = amounts[i], currency = link.currency, amountBase = r2(amounts[i] * link.rate), rate = link.rate,
                         accountId = link.accountId, categoryId = cat.id, date = link.date, comment = l.comment,
-                        source = Source.PUSH, receiptId = r.id, tripId = link.tripId)))
+                        source = Source.PUSH, receiptId = r.id, tripId = if (d.trips != null) l.trip else link.tripId)))
                 }
                 dao.upsertReceipt(r.copy(status = ReceiptStatus.CONFIRMED, store = d.store.trim(), total = d.total, currency = cur,
                     date = link.date, accountId = link.accountId, itemsJson = ReceiptAi.itemsToJson(linked()), updatedAt = now))
@@ -102,7 +104,7 @@ object ReceiptSaver {
                     type = OpType.EXPENSE, amount = amounts[i], currency = d.account.currency, amountBase = r2(amounts[i] * accToBase),
                     rate = accToBase, accountId = d.account.id, categoryId = cat.id, date = d.date,
                     comment = if (cur == d.account.currency) l.comment else "${l.comment} (${moneyRaw(l.amount, cur)})",
-                    source = Source.RECEIPT, receiptId = r.id, tripId = trip)))
+                    source = Source.RECEIPT, receiptId = r.id, tripId = l.trip)))
             }
             dao.upsertReceipt(r.copy(status = ReceiptStatus.CONFIRMED, store = d.store.trim(), total = d.total, currency = cur,
                 date = d.date, accountId = d.account.id, itemsJson = ReceiptAi.itemsToJson(linked()), updatedAt = now))
@@ -295,6 +297,21 @@ object ReceiptSaver {
     }
 
     /** Одна категория выбранным записям; связи с чеком и платежом не трогаются (receiptId, id операции, opId позиций) */
+    /**
+     * TRAVEL-009: принадлежность записей к путешествию. Меняется только tripId (и время изменения — для синхронизации):
+     * сумма, счёт, курс, дата, категория, связь с чеком и уведомлением не трогаются — остатки и общий расход прежние.
+     */
+    suspend fun setTrip(ids: Collection<String>, tripId: String?): Int {
+        val dao = MonetaApp.dao
+        val now = System.currentTimeMillis()
+        var n = 0
+        MonetaApp.instance.db.withTransaction {
+            ids.forEach { id -> dao.operationById(id)?.takeIf { !it.deleted && it.tripId != tripId }?.let {
+                dao.upsertOperation(it.copy(tripId = tripId, updatedAt = now)); n++ } }
+        }
+        return n
+    }
+
     suspend fun setCategory(ids: Collection<String>, categoryId: String) {
         val dao = MonetaApp.dao
         val now = System.currentTimeMillis()

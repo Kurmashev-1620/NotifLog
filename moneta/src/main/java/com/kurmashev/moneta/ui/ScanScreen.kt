@@ -488,6 +488,8 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
     var addItem by remember { mutableStateOf(false) }
     var split by remember { mutableStateOf<OperationEntity?>(null) }
     var askRerun by remember { mutableStateOf(false) }
+    var tripIds by remember { mutableStateOf<List<String>?>(null) }     // TRAVEL-009: для каких записей выбирается путешествие
+    val trips by Store.trips.collectAsState()
     var rerun by remember { mutableStateOf<ReceiptData?>(null) }
     var rerunBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -596,6 +598,31 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
                 }
             }
         }
+        // TRAVEL-009: принадлежность чека к путешествию — весь чек или выбранные записи; остатки и суммы не меняются
+        if (mine.isNotEmpty() && !selecting) item(key = "trip") {
+            val byTrip = mine.groupBy { it.tripId }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.FlightTakeoff, null, tint = C.Gold, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Путешествие", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                }
+                byTrip.entries.sortedByDescending { e -> e.value.sumOf { it.amount } }.forEach { (t, list) ->
+                    Row {
+                        Text(tripTitle(t, trips) + " · ${list.size} ${plural(list.size, "запись", "записи", "записей")}", color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(money(list.sumOf { it.amount }, list.first().currency), color = if (t != null) C.Gold else C.Dim, fontSize = 13.sp, style = Tnum)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ZeniSecondaryButton("Весь чек — в путешествие", Modifier.weight(1f)) { tripIds = mine.map { it.id } }
+                    ZeniSecondaryButton("Весь чек — вне", Modifier.weight(1f), enabled = mine.any { it.tripId != null }) {
+                        scope.launch { val n = ReceiptSaver.setTrip(mine.map { it.id }, null)
+                            Toast.makeText(ctx, "Вне путешествия: $n ${plural(n, "запись", "записи", "записей")}. Остатки не изменились", Toast.LENGTH_SHORT).show() }
+                    }
+                }
+                Text("Для отдельных записей — «Выбрать» ниже.", color = ZC.Inactive, fontSize = 11.sp)
+            }
+        }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (selecting) "Выбрано: ${sel.size} из ${mine.size}" else "Записи · ${mine.size}",
@@ -651,6 +678,7 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
                 }
                 if (sel.size == 1) ZeniSecondaryButton("Разделить", Modifier.weight(1f)) { split = mine.firstOrNull { it.id == sel.first() } }
             }
+            ZeniSecondaryButton("Путешествие (${sel.size})", Modifier.fillMaxWidth().padding(top = 8.dp)) { tripIds = sel.toList() }
         }
         if (!selecting) item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
@@ -663,6 +691,18 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
         if (!selecting) item {
             Spacer(Modifier.height(8.dp))
             ZeniSecondaryButton("Удалить чек и все записи (${mine.size})", Modifier.fillMaxWidth(), danger = true, onClick = onDelete)
+        }
+    }
+    tripIds?.let { ids ->
+        val cur = mine.filter { it.id in ids }.map { it.tripId }.distinct().singleOrNull()
+        TripSheet("Путешествие для ${ids.size} ${plural(ids.size, "записи", "записей", "записей")}", cur, onDismiss = { tripIds = null }) { picked ->
+            tripIds = null
+            scope.launch {
+                val n = ReceiptSaver.setTrip(ids, picked)
+                sel.clear(); selecting = false
+                Toast.makeText(ctx, (if (picked == null) "Вне путешествия" else "«${tripTitle(picked, trips)}»") +
+                    ": $n ${plural(n, "запись", "записи", "записей")}. Суммы и остатки не изменились", Toast.LENGTH_SHORT).show()
+            }
         }
     }
     if (pickCat) ZeniSheet({ pickCat = false }) {
@@ -1066,7 +1106,15 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
     // разница объяснена скидкой на чек, налогом сверху, сбором или округлением — подтверждать её отдельно не нужно
     val mathRest = mathOpt?.let { ReceiptMath.rest(total, items.map { it.sum }, it.adjust) }
     val explained = mathRest != null && kotlin.math.abs(mathRest) < 0.01
-    val lines = ReceiptPlan.build(items, total, mode, store)
+    // TRAVEL-001: путешествие всего чека (по умолчанию — активное, как раньше, но видно и меняется до сохранения)
+    // и отдельные позиции (ключ позиции → id путешествия, "" — вне путешествия)
+    val trips by Store.trips.collectAsState()
+    var receiptTrip by remember(r.id) { mutableStateOf(TripStatus.defaultFor(Store.trips.value, prefs.activeTripId)) }
+    val tripFor = remember(r.id) { mutableStateMapOf<String, String>() }
+    var tripSheet by remember { mutableStateOf<List<String>?>(null) }      // null — закрыто; пусто — весь чек; ключи — выбранные позиции
+    fun tripOfItem(it: ReceiptItem): String? = tripFor[itemKey(it)]?.let { v -> v.ifEmpty { null } } ?: if (itemKey(it) in tripFor) null else receiptTrip
+    val itemTrips = items.map { tripOfItem(it) }
+    val lines = ReceiptPlan.build(items, total, mode, store, itemTrips)
 
     // Трата из уведомления банка на ту же сумму (±2 дня) — чек дополнит её, а не создаст дубль.
     // Выбирается сама, только если она одна; несколько похожих — выбирает пользователь.
@@ -1096,7 +1144,7 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
         }
         saving = true
         prefs.receiptMode = mode.name; prefs.subMode = subMode.name
-        val draft = ReceiptSaver.Draft(r.id, store, date, currency, total, items.toList(), mode, merchantSub, acc, linkTo?.id)
+        val draft = ReceiptSaver.Draft(r.id, store, date, currency, total, items.toList(), mode, merchantSub, acc, linkTo?.id, items.map { tripOfItem(it) })
         ReceiptQueue.scope.launch {
             val out = ReceiptSaver.confirm(draft)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
@@ -1360,6 +1408,12 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                             Toast.makeText(ctx, "Чек останется на проверке — нажмите «Позже»", Toast.LENGTH_LONG).show() })
                 } }
             }
+            item(key = "trip") {
+                val inTrip = lines.filter { it.trip != null }.sumOf { it.amount }
+                ReceiptTripCard(receiptTrip, tripFor.size, ReceiptPlan.round2(inTrip), ReceiptPlan.round2(total - inTrip), curNow,
+                    mode == ReceiptPlan.Mode.ONE && ReceiptPlan.mixedTrips(items, itemTrips),
+                    onPick = { tripSheet = emptyList() }, onReset = { tripFor.clear() }, onSplitMode = { mode = ReceiptPlan.Mode.CATEGORIES })
+            }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (selecting) "Выберите позиции" else "Позиции (${items.size})", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -1408,6 +1462,7 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                             }
                         }
                     }
+                    ZeniSecondaryButton("Путешествие для выбранных", Modifier.fillMaxWidth(), enabled = selKeys.isNotEmpty()) { tripSheet = selKeys.toList() }
                     Text("Меняется только этот чек.", color = C.Dim, fontSize = 11.sp)
                 }
             }
@@ -1521,6 +1576,16 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                 if (c != null) decisions[key] = com.kurmashev.moneta.knowledge.Learning.Decision(-1, scope, c.id, subFor[key])
                 resolved += key; scopeFor = null
             }, onClose = { resolved += key; scopeFor = null })
+        }
+    }
+    tripSheet?.let { keys ->
+        val whole = keys.isEmpty()
+        TripSheet(if (whole) "Путешествие для всего чека" else "Путешествие для ${keys.size} ${plural(keys.size, "позиции", "позиций", "позиций")}",
+            if (whole) receiptTrip else keys.firstOrNull()?.let { k -> tripFor[k]?.ifEmpty { null } ?: if (k in tripFor) null else receiptTrip },
+            onDismiss = { tripSheet = null }) { picked ->
+            if (whole) { receiptTrip = picked; tripFor.clear() }
+            else { keys.forEach { k -> tripFor[k] = picked ?: "" }; selKeys.clear(); selecting = false }
+            tripSheet = null
         }
     }
     if (pickerOpen) MerchantPicker(store, merchantId, onPick = { p -> pickerOpen = false; pickMerchant(p.name, p.merchantId) }, onClose = { pickerOpen = false })

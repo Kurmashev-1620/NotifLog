@@ -18,12 +18,32 @@ object ReceiptPlan {
     }
 
     /** Строка будущей записи: категория (название), сумма в валюте чека, комментарий, какие позиции чека в неё входят */
-    data class Line(val category: String, val amount: Double, val comment: String, val items: List<Int> = emptyList())
+    data class Line(val category: String, val amount: Double, val comment: String, val items: List<Int> = emptyList(),
+                    /** TRAVEL-001: путешествие записи (null — вне путешествия) */
+                    val trip: String? = null)
 
-    fun build(items: List<ReceiptItem>, total: Double, mode: Mode, store: String): List<Line> {
+    /**
+     * trips — путешествие каждой позиции (параллельно items; пусто — у всех null). Позиции разных путешествий никогда не
+     * смешиваются в одной записи: итог сначала делится между путешествиями пропорционально позициям (в копейках, сумма та же),
+     * затем внутри каждого — по выбранному режиму. В режиме «Одной операцией» это даёт по одной записи на путешествие.
+     */
+    fun build(items: List<ReceiptItem>, total: Double, mode: Mode, store: String, trips: List<String?> = emptyList()): List<Line> {
         if (total <= 0) return emptyList()
+        fun tripOf(i: Int) = trips.getOrNull(i)
         val real = items.withIndex().filter { it.value.sum > 0 }
-        if (real.isEmpty()) return listOf(Line(items.firstOrNull()?.category ?: "Другое", round2(total), store, items.indices.toList()))
+        if (real.isEmpty()) return listOf(Line(items.firstOrNull()?.category ?: "Другое", round2(total), store, items.indices.toList(), tripOf(0)))
+        val groups = real.groupBy { tripOf(it.index) }
+        if (groups.size <= 1) return plain(real, total, mode, store).map { it.copy(trip = groups.keys.firstOrNull()) }
+        val ordered = groups.entries.sortedByDescending { e -> e.value.sumOf { it.value.sum } }
+        val amounts = allocate(ordered.map { e -> e.value.sumOf { it.value.sum } }, total)
+        return ordered.flatMapIndexed { k, e -> plain(e.value, amounts[k], mode, store).map { it.copy(trip = e.key) } }
+    }
+
+    /** Позиции относятся к разным путешествиям (или часть — вне путешествия) */
+    fun mixedTrips(items: List<ReceiptItem>, trips: List<String?>): Boolean =
+        items.indices.filter { items[it].sum > 0 }.map { trips.getOrNull(it) }.distinct().size > 1
+
+    private fun plain(real: List<IndexedValue<ReceiptItem>>, total: Double, mode: Mode, store: String): List<Line> {
         return when (mode) {
             Mode.ONE -> {
                 val main = real.groupBy { it.value.category }.maxByOrNull { e -> e.value.sumOf { it.value.sum } }!!.key
