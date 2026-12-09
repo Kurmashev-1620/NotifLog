@@ -149,6 +149,17 @@ class ProSheetsTest {
         assertTrue(Pro.typeLabel(dep).endsWith("(авто)"))
     }
 
+    @Test fun existingMerges_removedBeforeFreezing() {
+        // основная таблица: старые листы с объединёнными ячейками — снятие объединений идёт раньше закрепления столбцов
+        val existing = listOf(SheetFormat.SheetInfo(9, "Регулярные", emptyList(), 0, emptyList(), 26), SheetFormat.SheetInfo(7, "Обзор", emptyList(), 0, emptyList(), 26))
+        val req = ProFormat.layout(existing, "ZENI")
+        val all = (0 until req.length()).map { req.getJSONObject(it) }
+        val firstUnmerge9 = all.indexOfFirst { it.optJSONObject("unmergeCells")?.getJSONObject("range")?.optInt("sheetId", -1) == 9 }
+        val freeze9 = all.indexOfFirst { o -> o.optJSONObject("updateSheetProperties")?.getJSONObject("properties")?.let {
+            it.optInt("sheetId") == 9 && it.has("gridProperties") && it.getJSONObject("gridProperties").has("frozenColumnCount") } == true }
+        assertTrue(firstUnmerge9 >= 0 && freeze9 > firstUnmerge9)
+    }
+
     @Test fun filterRows_notClearedNorWritten() {
         val d = Pro.dashboard(input())
         assertTrue(Pro.DASH_INPUT_ROW in d.inputRows)
