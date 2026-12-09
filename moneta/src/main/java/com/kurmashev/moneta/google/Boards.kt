@@ -26,13 +26,16 @@ data class NumFmt(val a: Area, val pattern: String, val type: String = "NUMBER")
 
 /** График: строки [r0, r1) — первая с заголовками; столбец domain — подписи, series — ряды */
 data class ChartSpec(
-    val kind: String,              // COLUMN | BAR | LINE
+    val kind: String,              // COLUMN | BAR | LINE | PIE (кольцевая, Professional Light)
     val title: String,
     val r0: Int, val r1: Int,
     val domain: Int, val series: List<Int>,
     val colors: List<Long>,
     val row: Int, val col: Int, val width: Int, val height: Int,
-    val legend: Boolean = true
+    val legend: Boolean = true,
+    /** Professional Light: лист-источник данных (null — тот же лист), подписи осей, подписи значений, накопление рядов */
+    val sourceSheet: Int? = null, val xTitle: String = "", val yTitle: String = "", val dataLabels: Boolean = false,
+    val stacked: Boolean = false, val percent: Boolean = false
 )
 
 class Board(val sheetId: Int, val title: String) {
@@ -46,6 +49,25 @@ class Board(val sheetId: Int, val title: String) {
     val hidden = ArrayList<Int>()        // скрытые столбцы (данные для графиков)
     var rows = 0; private set
     var cols = 0; private set
+    /** Формулы (пишутся с USER_ENTERED после значений) — Professional Light */
+    val formulas = LinkedHashMap<Long, String>()
+    /** Строки с ячейками ввода владельца (фильтры): приложение их не очищает и не перезаписывает */
+    val inputRows = HashSet<Int>()
+
+    fun formula(r: Int, c: Int, f: String) {
+        formulas[r * 1000L + c] = f
+        rows = max(rows, r + 1); cols = max(cols, c + 1)
+    }
+
+    /** Формулы: (строка, столбец, формула) */
+    fun formulaCells(): List<Triple<Int, Int, String>> = formulas.map { (k, f) -> Triple((k / 1000).toInt(), (k % 1000).toInt(), f) }
+
+    /** Диапазоны строк для записи и очистки, без строк ввода: [r0, r1) */
+    fun writableRowBlocks(maxRow: Int = rows): List<IntRange> {
+        val out = ArrayList<IntRange>(); var start = 0
+        for (r in 0..maxRow) if (r == maxRow || r in inputRows) { if (r > start) out += start until r; start = r + 1 }
+        return out
+    }
 
     fun put(r: Int, c: Int, v: Any?) {
         if (v == null) return

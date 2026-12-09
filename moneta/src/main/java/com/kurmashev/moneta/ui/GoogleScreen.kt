@@ -48,6 +48,10 @@ fun GoogleScreen(onBack: () -> Unit) {
     var lastSync by remember { mutableLongStateOf(prefs.lastSync) }
     var backups by remember { mutableStateOf<List<GoogleSync.BackupFile>?>(null) }
     var restoreAsk by remember { mutableStateOf<GoogleSync.BackupFile?>(null) }
+    // Professional Light: тестовая таблица и решение для основной
+    var testUrl by remember { mutableStateOf(prefs.testSheetUrl) }
+    var light by remember { mutableStateOf(prefs.sheetsLight) }
+    var lightAsk by remember { mutableStateOf(false) }
 
     fun sync(token: String?, backupNow: Boolean = false) {
         busy = if (backupNow) "Синхронизация и резервная копия…" else "Синхронизация с Google Таблицей…"
@@ -169,6 +173,34 @@ fun GoogleScreen(onBack: () -> Unit) {
                             "попадают в приложение при следующей синхронизации. Новую строку можно добавить внизу листа «Операции» — " +
                             "колонку ID оставьте пустой.")
                 }
+                // ---- Оформление таблицы: Professional Light (светлое) ----
+                item {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Оформление таблицы", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Светлое Professional Light: «Дашборд» с графиками и фильтрами, «Финансовый обзор», строгие технические листы. " +
+                            "Данные, ID и синхронизация не меняются. Приложение остаётся тёмным.", color = C.Dim, fontSize = 12.sp)
+                        OutlinedButton({
+                            busy = "Готовлю тестовую таблицу…"; message = null
+                            scope.launch {
+                                val r = GoogleSync.runTest(ctx)
+                                busy = null; message = r.message; testUrl = prefs.testSheetUrl
+                                if (r.needSignIn) signIn()
+                            }
+                        }, Modifier.fillMaxWidth(), enabled = busy == null && on, shape = RoundedCornerShape(14.dp)) {
+                            Text(if (testUrl.isEmpty()) "Создать тестовую таблицу" else "Обновить тестовую таблицу", color = C.Text)
+                        }
+                        if (testUrl.isNotEmpty()) TextButton({ ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(testUrl))) }) {
+                            Text("Открыть тестовую таблицу", color = C.Gold)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(light, { v -> if (v) lightAsk = true else { light = false; prefs.sheetsLight = false; prefs.sheetLayout = ""
+                                scope.launch { GoogleAuth.silentToken(ctx)?.let { sync(it) } } } },
+                                colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold), enabled = busy == null && on)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (light) "Основная таблица — светлое оформление" else "Основная таблица — прежнее тёмное оформление", color = C.Text, fontSize = 13.sp)
+                        }
+                    }
+                }
                 item {
                     OutlinedButton({ loadBackups() }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                         Icon(Icons.Filled.Restore, null, tint = C.Mint); Spacer(Modifier.width(6.dp))
@@ -219,6 +251,18 @@ fun GoogleScreen(onBack: () -> Unit) {
         }
     }
 
+    if (lightAsk) AlertDialog(onDismissRequest = { lightAsk = false }, containerColor = C.Card,
+        title = { Text("Светлое оформление основной таблицы?", color = C.Text) },
+        text = { Text("Сначала на Диске будет сделана копия таблицы. Затем: «Дашборд» и «Финансовый обзор» в начале, остальные листы — " +
+            "строгие таблицы, «Обзор» станет «Финансовым обзором», в «Операциях» появится столбец «Категория (верхний уровень)». " +
+            "Данные, ID, столбцы и синхронизация не меняются. Лист «Анализ» сохранится в конце. Вернуть тёмное — выключателем.",
+            color = C.Dim, fontSize = 13.sp) },
+        confirmButton = { TextButton({
+            lightAsk = false; light = true; prefs.sheetsLight = true
+            prefs.sheetLayoutPro = prefs.sheetLayoutPro.split(';').filter { it.isNotEmpty() && !it.endsWith(":" + prefs.sheetId) }.joinToString(";")
+            scope.launch { val t = GoogleAuth.silentToken(ctx); if (t == null) signIn() else sync(t) }
+        }) { Text("Применить", color = C.Gold) } },
+        dismissButton = { TextButton({ lightAsk = false }) { Text("Отмена", color = C.Dim) } })
     restoreAsk?.let { b ->
         AlertDialog(
             onDismissRequest = { restoreAsk = null }, containerColor = C.Card,
