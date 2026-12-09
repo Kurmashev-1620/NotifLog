@@ -103,6 +103,9 @@ object ProFormat {
             repeat(s.condRules) { r += JSONObject().put("deleteConditionalFormatRule", JSONObject().put("sheetId", s.id).put("index", 0)) }
             s.charts.forEach { r += JSONObject().put("deleteEmbeddedObject", JSONObject().put("objectId", it)) }
         }
+        // объединения прежнего оформления снимаются ДО закрепления строк и столбцов: Google не закрепляет часть объединённой ячейки
+        // (так падал перевод основной таблицы — на старом листе «Регулярные» были объединены B:C)
+        existing.filter { e -> Pro.SHEETS.any { it.id == e.id } }.forEach { e -> r += JSONObject().put("unmergeCells", JSONObject().put("range", whole(e.id))) }
         Pro.SHEETS.forEachIndexed { index, d ->
             val tech = TECH.firstOrNull { it.id == d.id }
             val grid = JSONObject().put("hideGridlines", d.board).put("frozenRowCount", if (d.board || d.id == Pro.CALC_ID) 0 else 1)
