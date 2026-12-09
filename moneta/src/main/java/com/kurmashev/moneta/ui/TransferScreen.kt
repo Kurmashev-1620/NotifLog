@@ -50,6 +50,7 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String
     val bal by Store.balances.collectAsState()
 
     var editing by remember { mutableStateOf<TransferEntity?>(null) }
+    var askDelete by remember { mutableStateOf(false) }
     var feeOp by remember { mutableStateOf<OperationEntity?>(null) }
     var fromId by remember { mutableStateOf(presetFrom ?: prefs.lastTransferFrom.ifEmpty { prefs.lastAccountId }) }
     var toId by remember { mutableStateOf(prefs.lastTransferTo) }
@@ -121,6 +122,13 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String
         }
     }
 
+    if (askDelete) editing?.let { t ->
+        DeleteOperationDialog(DeletePreview.ofTransfer(t, feeOp, accounts), onDismiss = { askDelete = false }) {
+            dao.upsertTransfer(t.copy(deleted = true, updatedAt = System.currentTimeMillis()))
+            feeOp?.let { dao.deleteOperation(it.id) }
+            onDone()
+        }
+    }
     Column(Modifier.fillMaxSize().background(C.Bg).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onDone) { Icon(Icons.Filled.Close, "Закрыть", tint = C.Text) }
@@ -132,13 +140,8 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String
                 TypeChip("Перевод", true) {}
             }
             Spacer(Modifier.weight(1f))
-            if (editing != null) IconButton({
-                scope.launch {
-                    dao.upsertTransfer(editing!!.copy(deleted = true, updatedAt = System.currentTimeMillis()))
-                    feeOp?.let { dao.deleteOperation(it.id) }
-                    onDone()
-                }
-            }) { Icon(Icons.Filled.DeleteOutline, "Удалить", tint = C.Expense) }
+            // FIN-001: корзина только открывает подтверждение
+            if (editing != null) IconButton({ askDelete = true }) { Icon(Icons.Filled.DeleteOutline, "Удалить", tint = C.Expense) }
         }
 
         // ---- Откуда → Куда: счета плитками, выбор одним нажатием ----

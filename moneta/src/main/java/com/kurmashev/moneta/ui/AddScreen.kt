@@ -87,6 +87,7 @@ fun AddScreen(
     var exactRate by remember { mutableStateOf<Double?>(null) }
     var saving by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<OperationEntity?>(null) }
+    var askDelete by remember { mutableStateOf(false) }
     var accDialog by remember { mutableStateOf(false) }
     var calcOpen by remember { mutableStateOf(false) }
     var allCats by remember { mutableStateOf(false) }
@@ -209,6 +210,11 @@ fun AddScreen(
         lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
             androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.None),
         platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)))
+    if (askDelete) editing?.let { e ->
+        DeleteOperationDialog(DeletePreview.of(e, cats, accounts), onDismiss = { askDelete = false }) {
+            dao.deleteOperation(e.id); onDone()
+        }
+    }
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         Column(Modifier.fillMaxSize()) {
             // ---- Шапка: назад, заголовок, вкладки ----
@@ -220,9 +226,8 @@ fun AddScreen(
                     IconButton(onDone) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
                     Text(if (editing != null) "Изменение операции" else "Новая операция", color = C.Text,
                         fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    if (editing != null) IconButton({
-                        scope.launch { dao.deleteOperation(editing!!.id); onDone() }
-                    }) { Icon(Icons.Filled.DeleteOutline, "Удалить", tint = C.Expense) }
+                    // FIN-001: корзина только открывает подтверждение, удаление — после «Удалить»
+                    if (editing != null) IconButton({ askDelete = true }) { Icon(Icons.Filled.DeleteOutline, "Удалить", tint = C.Expense) }
                 }
                 Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     HeadTab("РАСХОД", type == OpType.EXPENSE) { if (type != OpType.EXPENSE) { type = OpType.EXPENSE; categoryId = null } }
