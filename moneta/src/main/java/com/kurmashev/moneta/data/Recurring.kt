@@ -41,7 +41,7 @@ object Recurring {
         dao.upsertOperation(OperationEntity(
             type = r.type, amount = amount, currency = r.currency, amountBase = amount * rate, rate = rate,
             accountId = r.accountId, categoryId = r.categoryId, date = date, comment = r.name,
-            tags = "регулярный", tripId = MonetaApp.instance.prefs.activeTripId.ifEmpty { null }
+            tags = "регулярный", tripId = null   // регулярные (рассрочки, подписки) в поездку сами не попадают
         ))
         skip(dao, r)
     }

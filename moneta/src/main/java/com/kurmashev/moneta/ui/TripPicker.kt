@@ -28,9 +28,11 @@ import com.kurmashev.moneta.data.*
 fun tripStateColor(s: TripStatus.State): Color = when (s) {
     TripStatus.State.ACTIVE -> C.Income
     TripStatus.State.PLANNED -> C.Gold
-    TripStatus.State.OPEN -> C.Dim
     TripStatus.State.FINISHED -> ZC.Inactive
 }
+
+private val DMY = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale("ru"))
+fun tripDates(t: TripEntity): String = DMY.format(java.util.Date(t.start)) + " — " + (t.end?.let { DMY.format(java.util.Date(it)) } ?: "без даты завершения")
 
 fun tripTitle(id: String?, trips: List<TripEntity>): String =
     if (id == null) "Без путешествия" else trips.firstOrNull { it.id == id }?.name ?: "Путешествие удалено"
@@ -42,14 +44,13 @@ fun tripTitle(id: String?, trips: List<TripEntity>): String =
 @Composable
 fun TripSheet(title: String, selected: String?, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
     val trips by Store.trips.collectAsState()
-    val activeId = MonetaApp.instance.prefs.activeTripId
-    val list = remember(trips, activeId) { TripStatus.ordered(trips, activeId) }
+    val list = remember(trips) { TripStatus.ordered(trips) }
     ZeniSheet(onDismiss) {
         Text(title, color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
         LazyColumn(Modifier.heightIn(max = 460.dp)) {
             item { TripRow("Без путешествия", "обычная операция", null, selected == null) { onPick(null) } }
             items(list, key = { it.first.id }) { (t, s) ->
-                TripRow(t.name, listOfNotNull(t.country.ifBlank { null }, t.currency.ifBlank { null }).joinToString(" · "), s, selected == t.id) { onPick(t.id) }
+                TripRow(t.name, tripDates(t), s, selected == t.id) { onPick(t.id) }
             }
             if (list.isEmpty()) item {
                 Text("Путешествий пока нет — создайте его в разделе «Путешествия».", color = C.Dim, fontSize = 13.sp, modifier = Modifier.padding(8.dp))

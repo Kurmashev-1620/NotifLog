@@ -20,7 +20,7 @@ import org.json.JSONObject
  *   Путешествия · Чеки · Бюджеты · Регулярные — подробности
  */
 object SheetFormat {
-    const val LAYOUT = 4            // версия раскладки: при изменении старые таблицы перестраиваются
+    const val LAYOUT = 5            // версия раскладки: при изменении старые таблицы перестраиваются
     const val TITLE = "ZENI — мои финансы"
     private const val FONT = "Roboto"
     private const val WHITE = 0xFFFFFFL
@@ -57,7 +57,7 @@ object SheetFormat {
         SheetDef(2, SheetRows.TRANSFERS, false, 11),
         SheetDef(3, SheetRows.ACCOUNTS, false, 12),
         SheetDef(4, SheetRows.CATEGORIES, false, 10),
-        SheetDef(6, SheetRows.TRIPS, false, 10),
+        SheetDef(6, SheetRows.TRIPS, false, 14),
         SheetDef(5, SheetRows.RECEIPTS, false, 9),
         SheetDef(ReceiptTables.ITEMS_ID, ReceiptTables.ITEMS, false, 14),
         SheetDef(ReceiptTables.MERCHANTS_ID, ReceiptTables.MERCHANTS, false, 10),

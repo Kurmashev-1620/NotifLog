@@ -1,11 +1,16 @@
 package com.kurmashev.moneta.ui
 
+import android.app.DatePickerDialog
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -18,261 +23,452 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kurmashev.moneta.MonetaApp
 import com.kurmashev.moneta.data.*
+import com.kurmashev.moneta.receipt.ReceiptSaver
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
 private val DM = SimpleDateFormat("d MMM", Locale("ru"))
-private val MY = SimpleDateFormat("LLL yyyy", Locale("ru"))
 
 fun flagOf(t: TripEntity) = COUNTRIES.firstOrNull { it.name == t.country }?.flag ?: "✈"
-fun tripDays(t: TripEntity) = (((t.end ?: System.currentTimeMillis()) - startOfDay(t.start)) / 86_400_000L).toInt() + 1
+fun tripDays(t: TripEntity) = TripStatus.days(t)
 
 /*
- * Режим путешествия. Включили → выбрали страну → создаются счета в местной валюте (наличные, карта) →
- * все траты, пока поездка идёт, помечаются ею. В конце — сколько стоила поездка.
+ * Travel Engine 2.0. Путешествие — одна финансовая сущность с одним ID: создаётся заранее, этап («Подготовка»,
+ * «В путешествии», «Завершено») определяется по датам при открытии экрана. Полная стоимость — все привязанные
+ * расходы до, во время и после поездки. Привязка новых операций — по режиму поездки (TripRules).
  */
 @Composable
 fun TripScreen(onBack: () -> Unit, onEdit: (String) -> Unit) {
-    val dao = MonetaApp.dao
     val prefs = MonetaApp.instance.prefs
     val trips by Store.trips.collectAsState()
     val ops by Store.ops.collectAsState()
-    var activeId by remember { mutableStateOf(prefs.activeTripId) }
+    val cats by Store.categories.collectAsState()
     var openId by remember { mutableStateOf<String?>(null) }
-    var starting by remember { mutableStateOf(false) }
-    val active = trips.firstOrNull { it.id == activeId && it.end == null }
-    val shown = trips.firstOrNull { it.id == (openId ?: active?.id) }
+    var creating by remember { mutableStateOf(false) }
+    val now = System.currentTimeMillis()
+    val live = trips.filter { !it.deleted }
+    val root = remember(cats) { rootMap(cats) }
 
-    if (shown != null) {
-        TripDetail(shown, ops.filter { it.tripId == shown.id }, isActive = shown.id == active?.id,
-            onBack = { if (openId != null) openId = null else onBack() }, onEdit = onEdit,
-            onEnded = { activeId = ""; openId = null }, showBackToList = openId != null)
+    live.firstOrNull { it.id == openId }?.let { t ->
+        TripDetail(t, onBack = { openId = null }, onEdit = onEdit)
         return
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(C.Header)
-                .statusBarsPadding().padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(C.Header)
+            .statusBarsPadding().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
             Text("Путешествия", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Card).padding(18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text("✈", fontSize = 44.sp)
-                    Text("Режим путешествия", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Card).padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("✈", fontSize = 40.sp)
+                    Text("Одно путешествие — одна полная стоимость", color = C.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(6.dp))
-                    Text("Выберите страну — ZENI создаст счета в местной валюте, траты будут сразу в ней, " +
-                        "а в конце покажет, сколько стоила поездка.", color = C.Dim, fontSize = 14.sp, textAlign = TextAlign.Center)
+                    Text("Создайте поездку заранее: билеты и отели можно привязать сразу, а в её даты ZENI сам предложит новые траты.",
+                        color = C.Dim, fontSize = 14.sp, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(12.dp))
-                    Button({ starting = true }, colors = ButtonDefaults.buttonColors(containerColor = C.Gold, contentColor = C.OnAccent),
-                        shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                        Text("Начать путешествие", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                    ZeniButton("Новое путешествие", Modifier.fillMaxWidth()) { creating = true }
                 }
             }
-            val past = trips.filter { it.end != null }
-            if (past.isNotEmpty()) item { Text("Прошлые поездки", color = C.Dim, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
-            items(past, key = { it.id }) { t ->
-                val spent = ops.filter { it.tripId == t.id && it.type == OpType.EXPENSE }.sumOf { it.amountBase }
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).clickable { openId = t.id }.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(flagOf(t), fontSize = 28.sp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(t.name, color = C.Text, fontSize = 16.sp)
-                        Text("${DM.format(Date(t.start))} – ${DM.format(Date(t.end!!))} · ${tripDays(t)} дн.", color = C.Dim, fontSize = 12.sp)
+            val overlap = TripStatus.activeAt(live, now)
+            if (overlap.size > 1) item {
+                Text("Сейчас идут сразу ${overlap.size} поездки — новые траты не привязываются сами, выберите поездку в операции.",
+                    color = ZC.Warn, fontSize = 13.sp)
+            }
+            TripStatus.State.values().forEach { st ->
+                val list = TripStatus.ordered(live, now = now).filter { it.second == st }.map { it.first }
+                if (list.isNotEmpty()) item(key = "h" + st.name) {
+                    Text(when (st) { TripStatus.State.ACTIVE -> "Идут сейчас"; TripStatus.State.PLANNED -> "Подготовка"; TripStatus.State.FINISHED -> "Завершённые" },
+                        color = C.Dim, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+                items(list, key = { it.id }) { t ->
+                    val s = TripStats.of(t, ops, { root[it] ?: it }, now)
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).clickable { openId = t.id }.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(flagOf(t), fontSize = 28.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(t.name, color = C.Text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${tripDates(t)} · ${s.days} дн.", color = C.Dim, fontSize = 12.sp)
+                            Text(st.label, color = tripStateColor(st), fontSize = 12.sp)
+                        }
+                        Text(money(s.net, prefs.baseCurrency), color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, style = Tnum)
                     }
-                    Text(money(spent, prefs.baseCurrency), color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
     }
-    if (starting) StartTripDialog(onClose = { starting = false }) { id -> activeId = id; starting = false }
+    if (creating) NewTripDialog(onClose = { creating = false }) { id -> creating = false; openId = id }
 }
 
 @Composable
-private fun TripDetail(
-    t: TripEntity, ops: List<OperationEntity>, isActive: Boolean, showBackToList: Boolean,
-    onBack: () -> Unit, onEdit: (String) -> Unit, onEnded: () -> Unit
-) {
+private fun TripDetail(t: TripEntity, onBack: () -> Unit, onEdit: (String) -> Unit) {
     val dao = MonetaApp.dao
     val prefs = MonetaApp.instance.prefs
     val base = prefs.baseCurrency
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    val allOps by Store.ops.collectAsState()
     val cats by Store.categories.collectAsState()
     val accounts by Store.accounts.collectAsState()
-    var confirmEnd by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    var budgetEdit by remember { mutableStateOf(false) }
     val budgets by Store.budgets.collectAsState()
     val rates by Store.rates.collectAsState()
+    val ops = allOps.filter { it.tripId == t.id }.sortedByDescending { it.date }
+    val root = remember(cats) { rootMap(cats) }
+    val catMap = cats.associateBy { it.id }
+    val accMap = accounts.associateBy { it.id }
+    val s = TripStats.of(t, allOps, { root[it] ?: it })
+    val stage = TripStatus.of(t)
     val tb = budgets.firstOrNull { it.tripId == t.id && it.categoryId == null }
     val tbSpent = tb?.let { Budgets.spent(it, ops, cats, rates, base) }
-    val exp = ops.filter { it.type == OpType.EXPENSE }
-    val total = exp.sumOf { it.amountBase }
-    val local = exp.filter { it.currency == t.currency }.sumOf { it.amount }
-    val days = tripDays(t)
-    val root = rootMap(cats)
-    val catMap = cats.associateBy { it.id }
-    val byCat = exp.groupBy { root[it.categoryId] ?: it.categoryId }.mapValues { e -> e.value.sumOf { it.amountBase } }
-        .entries.sortedByDescending { it.value }
-    val accMap = accounts.associateBy { it.id }
+    var budgetEdit by remember { mutableStateOf(false) }
+    var datesEdit by remember { mutableStateOf(false) }
+    var modeEdit by remember { mutableStateOf(false) }
+    var attach by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    val sel = remember { mutableStateListOf<String>() }
+    var moveSheet by remember { mutableStateOf(false) }
+    var mode by remember(t.id) { mutableStateOf(TripRules.modeOf(t.id)) }
+
+    if (attach) { AttachOps(t, onClose = { attach = false }); return }
 
     Column(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(C.Header)
-                .statusBarsPadding().padding(bottom = 16.dp)
-        ) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(C.Header)
+            .statusBarsPadding().padding(bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-                Text("${flagOf(t)}  ${t.name}", color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("${flagOf(t)}  ${t.name}", color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(money(total, base), color = C.Text, fontSize = 32.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-            Text(
-                listOfNotNull(
-                    if (local > 0 && t.currency != base) money(local, t.currency) else null,
-                    "${if (isActive) "день" else "дней:"} $days",
-                    if (days > 0 && total > 0) "в день ≈ ${moneyShort(total / days, base)}" else null
-                ).joinToString("  ·  "),
-                color = C.Text.copy(alpha = 0.8f), fontSize = 14.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
-            )
+            Text("${tripDates(t)} · ${s.days} дн.", color = C.Dim, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            Text(stage.label, color = tripStateColor(stage), fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
         }
-        LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 24.dp)) {
-            if (isActive) item {
-                OutlinedButton({ confirmEnd = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                    Icon(Icons.Filled.FlightLand, null, tint = C.Gold); Spacer(Modifier.width(8.dp))
-                    Text("Завершить поездку", color = C.Text)
-                }
-            }
+        LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // полная стоимость и бюджет
             item {
-                Column(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(16.dp)).background(C.Card)
-                    .clickable { budgetEdit = true }.padding(14.dp)) {
-                    if (tb == null) Text("+ Бюджет поездки (в ${symbol(t.currency)})", color = C.Mint)
-                    else {
-                        Row {
-                            Text("Бюджет поездки", color = C.Text, modifier = Modifier.weight(1f))
-                            Text("${money(tbSpent!!, tb.currency)} из ${moneyShort(tb.amount, tb.currency)}", color = C.Text, fontSize = 14.sp)
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Card).padding(16.dp)) {
+                    Text("Полная стоимость путешествия", color = C.Dim, fontSize = 13.sp)
+                    Text(money(s.net, base), color = C.Text, fontSize = 30.sp, fontWeight = FontWeight.Bold, style = Tnum)
+                    if (s.refunds > 0) Text("расходы ${money(s.total, base)} − возвраты ${money(s.refunds, base)}", color = C.Dim, fontSize = 12.sp, style = Tnum)
+                    if (stage == TripStatus.State.FINISHED) Text("Путешествие завершено", color = C.Income, fontSize = 13.sp)
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp), color = C.CardHi)
+                    Row(Modifier.fillMaxWidth().clickable { budgetEdit = true }, verticalAlignment = Alignment.CenterVertically) {
+                        if (tb == null) Text("+ Бюджет путешествия", color = C.Mint)
+                        else Column(Modifier.fillMaxWidth()) {
+                            Row { Text("Бюджет", color = C.Dim, modifier = Modifier.weight(1f)); Text(money(tb.amount, tb.currency), color = C.Text, style = Tnum) }
+                            Spacer(Modifier.height(6.dp)); BudgetBar(tbSpent!! / tb.amount); Spacer(Modifier.height(6.dp))
+                            val left = tb.amount - tbSpent
+                            Row { Text("Остаток бюджета", color = C.Dim, modifier = Modifier.weight(1f))
+                                Text(money(kotlin.math.abs(left), tb.currency), color = if (left >= 0) C.Income else C.Expense, style = Tnum) }
                         }
-                        Spacer(Modifier.height(8.dp))
-                        BudgetBar(tbSpent!! / tb.amount)
-                        Spacer(Modifier.height(4.dp))
-                        val left = tb.amount - tbSpent
-                        Text(if (left >= 0) "осталось ${money(left, tb.currency)}" else "превышен на ${money(-left, tb.currency)}",
-                            color = if (left >= 0) C.Dim else C.Expense, fontSize = 12.sp)
                     }
                 }
             }
-            if (byCat.isNotEmpty()) item { Text("По категориям", color = C.Dim, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) }
-            items(byCat, key = { "c" + it.key }) { (id, s) ->
-                val c = catMap[id]
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CatIcon(c?.icon ?: "other", c?.color ?: 0xFF9AA5A0, 32)
-                    Spacer(Modifier.width(10.dp))
-                    Text(c?.name ?: "—", color = C.Text, modifier = Modifier.weight(1f))
-                    Text("${if (total > 0) Math.round(s / total * 100) else 0}%", color = C.Dim, fontSize = 13.sp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(money(s, base), color = C.Text)
+            // этапы — пока поездка не завершена; после — одна итоговая сумма (этапы мелко, для справки)
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MiniStat("До поездки", money(s.before, base), Modifier.weight(1f))
+                    MiniStat("В поездке", money(s.during, base), Modifier.weight(1f))
+                    MiniStat("После", money(s.after, base), Modifier.weight(1f))
                 }
             }
-            item { Text(if (ops.isEmpty()) "Трат пока нет — нажмите «+» на главной" else "Операции", color = C.Dim, fontSize = 14.sp,
-                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) }
-            items(ops, key = { it.id }) { o ->
-                OpRow(o, catMap[o.categoryId], listOfNotNull(accMap[o.accountId]?.name, o.comment.ifBlank { null }).joinToString(" · ")) { onEdit(o.id) }
+            item {
+                Text(listOfNotNull("операций: ${s.ops}", if (s.receipts > 0) "чеков: ${s.receipts}" else null,
+                    s.perDay?.let { "в день поездки ≈ ${moneyShort(it, base)}" }).joinToString(" · "), color = C.Dim, fontSize = 12.sp)
             }
-            if (!isActive) item {
-                TextButton({ confirmDelete = true }, Modifier.padding(top = 12.dp)) { Text("Удалить поездку", color = C.Expense) }
+            // действия
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionRow(Icons.Filled.Link, "Добавить существующие операции", "поиск по категориям, счетам, датам") { attach = true }
+                    ActionRow(Icons.Filled.CalendarMonth, "Даты путешествия", tripDates(t)) { datesEdit = true }
+                    ActionRow(Icons.Filled.AutoAwesome, "Привязка новых операций", mode.title) { modeEdit = true }
+                }
+            }
+            if (s.byCategory.isNotEmpty()) item { Text("Все расходы", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
+            items(s.byCategory, key = { "c" + it.first }) { (id, v) ->
+                val c = catMap[id]
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CatIcon(c?.icon ?: "other", c?.color ?: 0xFF9AA5A0, 32); Spacer(Modifier.width(10.dp))
+                        Text(c?.name ?: "—", color = C.Text, modifier = Modifier.weight(1f))
+                        Text(money(v, base), color = C.Text, style = Tnum)
+                    }
+                    Spacer(Modifier.height(6.dp)); BudgetBar(if (s.total > 0) v / s.total else 0.0, height = 4)
+                }
+            }
+            if (s.byCurrency.size > 1) item {
+                Text("По валютам: " + s.byCurrency.joinToString(" · ") { (cur, v) -> money(v, cur) }, color = C.Dim, fontSize = 12.sp)
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text(if (ops.isEmpty()) "Операций пока нет" else "Все операции · ${ops.size}", color = C.Text, fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    if (ops.isNotEmpty()) Text(if (selecting) "Готово" else "Выбрать", color = C.Gold, fontSize = 13.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable { selecting = !selecting; sel.clear() }.padding(8.dp))
+                }
+            }
+            if (selecting && sel.isNotEmpty()) item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ZeniSecondaryButton("Исключить (${sel.size})", Modifier.weight(1f)) {
+                        val ids = sel.toList()
+                        scope.launch { val n = ReceiptSaver.setTrip(ids, null); sel.clear(); selecting = false
+                            Toast.makeText(ctx, "Исключено из поездки: $n. Суммы и остатки не изменились", Toast.LENGTH_SHORT).show() }
+                    }
+                    ZeniSecondaryButton("В другую поездку", Modifier.weight(1f)) { moveSheet = true }
+                }
+            }
+            items(ops, key = { it.id }) { o ->
+                val checked = o.id in sel
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (selecting) Checkbox(checked, { if (it) sel.add(o.id) else sel.remove(o.id) },
+                        colors = CheckboxDefaults.colors(checkedColor = C.Gold, checkmarkColor = C.OnAccent, uncheckedColor = C.Dim))
+                    Box(Modifier.weight(1f)) {
+                        OpRow(o, catMap[o.categoryId], listOfNotNull(dayTitle(o.date).substringBefore(","), accMap[o.accountId]?.name,
+                            o.comment.ifBlank { null }).joinToString(" · ")) { if (selecting) { if (checked) sel.remove(o.id) else sel.add(o.id) } else onEdit(o.id) }
+                    }
+                }
+            }
+            item {
+                TextButton({ confirmDelete = true }, Modifier.padding(top = 12.dp)) { Text("Удалить путешествие", color = C.Expense) }
             }
         }
     }
 
-    if (budgetEdit) BudgetDialog("Бюджет: ${t.name}", tb, t.currency, ops.filter { it.type == OpType.EXPENSE && it.currency == t.currency }.sumOf { it.amount },
-        onClose = { budgetEdit = false }) { v -> BudgetEntity(tripId = t.id, amount = v, currency = t.currency) }
-    if (confirmEnd) AlertDialog(
-        onDismissRequest = { confirmEnd = false }, containerColor = C.Card,
-        title = { Text("Завершить «${t.name}»?", color = C.Text) },
-        text = { Text("Новые траты больше не будут относиться к поездке. Итог сохранится в «Прошлых поездках».", color = C.Dim) },
-        confirmButton = {
-            TextButton({
-                scope.launch {
-                    dao.upsertTrip(t.copy(end = System.currentTimeMillis(), updatedAt = System.currentTimeMillis()))
-                    prefs.activeTripId = ""
-                    if (prefs.homeAccountId.isNotEmpty()) prefs.lastAccountId = prefs.homeAccountId
-                    confirmEnd = false; onEnded()
-                }
-            }) { Text("Завершить", color = C.Gold) }
-        },
-        dismissButton = { TextButton({ confirmEnd = false }) { Text("Отмена", color = C.Dim) } }
-    )
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false }, containerColor = C.Card,
-        title = { Text("Удалить поездку?", color = C.Text) },
-        text = { Text("Сами траты останутся в истории, пропадёт только пометка поездки.", color = C.Dim) },
-        confirmButton = {
-            TextButton({
-                scope.launch {
-                    dao.detachTrip(t.id)
-                    dao.upsertTrip(t.copy(deleted = true, updatedAt = System.currentTimeMillis()))
-                    confirmDelete = false; onEnded()
-                }
-            }) { Text("Удалить", color = C.Expense) }
-        },
-        dismissButton = { TextButton({ confirmDelete = false }) { Text("Отмена", color = C.Dim) } }
-    )
+    if (budgetEdit) BudgetDialog("Бюджет: ${t.name}", tb, tb?.currency ?: base, s.total, onClose = { budgetEdit = false }) { v ->
+        BudgetEntity(tripId = t.id, amount = v, currency = base) }
+    if (datesEdit) TripDatesDialog(t, onClose = { datesEdit = false })
+    if (modeEdit) ModeDialog(mode, onClose = { modeEdit = false }) { m -> TripRules.setMode(t.id, m); mode = m; modeEdit = false }
+    if (moveSheet) TripSheet("Перенести ${sel.size} в поездку", null, onDismiss = { moveSheet = false }) { picked ->
+        moveSheet = false
+        val ids = sel.toList()
+        scope.launch { ReceiptSaver.setTrip(ids, picked); sel.clear(); selecting = false }
+    }
+    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, containerColor = C.Card,
+        title = { Text("Удалить путешествие?", color = C.Text) },
+        text = { Text("Сами операции останутся в учёте, пропадёт только их привязка к «${t.name}».", color = C.Dim) },
+        confirmButton = { TextButton({ scope.launch { dao.detachTrip(t.id); dao.upsertTrip(t.copy(deleted = true, updatedAt = System.currentTimeMillis()))
+            confirmDelete = false; onBack() } }) { Text("Удалить", color = C.Expense) } },
+        dismissButton = { TextButton({ confirmDelete = false }) { Text("Отмена", color = C.Dim) } })
 }
 
-/** Начало поездки: страна → название и счета в местной валюте */
 @Composable
-private fun StartTripDialog(onClose: () -> Unit, onStarted: (String) -> Unit) {
+private fun MiniStat(label: String, value: String, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(C.Card).padding(10.dp)) {
+        Text(label, color = C.Dim, fontSize = 12.sp)
+        Text(value, color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, style = Tnum, maxLines = 1)
+    }
+}
+
+@Composable
+private fun ActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).clickable(onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = C.Gold); Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) { Text(title, color = C.Text, fontSize = 15.sp); Text(sub, color = C.Dim, fontSize = 12.sp) }
+        Icon(Icons.Filled.ChevronRight, null, tint = ZC.Inactive)
+    }
+}
+
+/** Выбор календарной даты; результат — начало выбранного дня */
+private fun pickDay(ctx: android.content.Context, initial: Long, onPick: (Long) -> Unit) {
+    val c = Calendar.getInstance().apply { timeInMillis = initial }
+    DatePickerDialog(ctx, { _, y, m, d -> onPick(Calendar.getInstance().apply { clear(); set(y, m, d) }.timeInMillis) },
+        c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
+}
+
+/** Изменение дат: перенос, «начать сегодня», «завершить сегодня». Привязка операций не меняется */
+@Composable
+private fun TripDatesDialog(t: TripEntity, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var start by remember { mutableStateOf(TripStatus.dayStart(t.start)) }
+    var end by remember { mutableStateOf(t.end?.let { TripStatus.dayStart(it) }) }
+    val today = TripStatus.dayStart(System.currentTimeMillis())
+    AlertDialog(onDismissRequest = onClose, containerColor = C.Card,
+        title = { Text("Даты путешествия", color = C.Text) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ pickDay(ctx, start) { start = it } }, Modifier.fillMaxWidth()) { Text("Начало: " + SimpleDateFormat("dd.MM.yyyy", Locale("ru")).format(Date(start)), color = C.Text) }
+            OutlinedButton({ pickDay(ctx, end ?: maxOf(start, today)) { end = it } }, Modifier.fillMaxWidth()) {
+                Text("Завершение: " + (end?.let { SimpleDateFormat("dd.MM.yyyy", Locale("ru")).format(Date(it)) } ?: "не указано"), color = C.Text) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (start > today) Text("Начать сегодня", color = C.Gold, fontSize = 13.sp, modifier = Modifier.clickable { start = today }.padding(6.dp))
+                if (end == null || end!! > today) Text("Завершить сегодня", color = C.Gold, fontSize = 13.sp, modifier = Modifier.clickable { end = today }.padding(6.dp))
+            }
+            if (end != null && end!! < start) Text("Завершение раньше начала", color = C.Expense, fontSize = 12.sp)
+            Text("Уже привязанные операции останутся в путешествии — меняется только этап.", color = C.Dim, fontSize = 12.sp)
+        } },
+        confirmButton = { TextButton({
+            if (end != null && end!! < start) return@TextButton
+            scope.launch { MonetaApp.dao.upsertTrip(t.copy(start = start, end = end?.let { TripStatus.dayEnd(it) }, updatedAt = System.currentTimeMillis())); onClose() }
+        }) { Text("Сохранить", color = C.Gold) } },
+        dismissButton = { TextButton(onClose) { Text("Отмена", color = C.Dim) } })
+}
+
+@Composable
+private fun ModeDialog(current: TripRules.Mode, onClose: () -> Unit, onPick: (TripRules.Mode) -> Unit) {
+    AlertDialog(onDismissRequest = onClose, containerColor = C.Card,
+        title = { Text("Привязка новых операций", color = C.Text) },
+        text = { Column {
+            TripRules.Mode.values().forEach { m ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPick(m) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(m == current, { onPick(m) }, colors = RadioButtonDefaults.colors(selectedColor = C.Gold))
+                    Column { Text(m.title, color = C.Text, fontSize = 15.sp); Text(m.hint, color = C.Dim, fontSize = 12.sp) }
+                }
+            }
+            Text("Регулярные платежи (рассрочки, подписки, кредиты) сами в поездку не попадают. Вне дат поездки привязки нет. " +
+                "Явный выбор «Без путешествия» в операции всегда главнее.", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        } },
+        confirmButton = { TextButton(onClose) { Text("Готово", color = C.Gold) } })
+}
+
+/** «Добавить существующие операции»: фильтры, выбор, итог по валютам и в основной валюте, подтверждение. Меняется только привязка */
+@Composable
+private fun AttachOps(t: TripEntity, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val base = MonetaApp.instance.prefs.baseCurrency
+    val ops by Store.ops.collectAsState()
+    val cats by Store.categories.collectAsState()
+    val accounts by Store.accounts.collectAsState()
+    val trips by Store.trips.collectAsState()
+    val catMap = cats.associateBy { it.id }
+    val accMap = accounts.associateBy { it.id }
+    val root = remember(cats) { rootMap(cats) }
+    var query by remember { mutableStateOf("") }
+    var fCat by remember { mutableStateOf<String?>(null) }
+    var fAcc by remember { mutableStateOf<String?>(null) }
+    var fFrom by remember { mutableStateOf<Long?>(null) }
+    var fTo by remember { mutableStateOf<Long?>(null) }
+    var fLink by remember { mutableStateOf("free") }          // free — без поездки, other — в другой, all — все
+    val sel = remember { mutableStateListOf<String>() }
+    var confirm by remember { mutableStateOf(false) }
+    val q = query.trim().lowercase()
+    val found = remember(ops, q, fCat, fAcc, fFrom, fTo, fLink) {
+        ops.filter { o -> o.tripId != t.id && !o.deleted &&
+            (fCat == null || o.categoryId == fCat || root[o.categoryId] == fCat) && (fAcc == null || o.accountId == fAcc) &&
+            (fFrom == null || o.date >= fFrom!!) && (fTo == null || o.date <= TripStatus.dayEnd(fTo!!)) &&
+            when (fLink) { "free" -> o.tripId == null; "other" -> o.tripId != null; else -> true } &&
+            (q.isEmpty() || o.comment.lowercase().contains(q) || o.tags.lowercase().contains(q) || (catMap[o.categoryId]?.name?.lowercase()?.contains(q) == true))
+        }.sortedByDescending { it.date }
+    }
+    val chosen = ops.filter { it.id in sel }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().background(C.Header).statusBarsPadding().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClose) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
+            Column(Modifier.weight(1f)) {
+                Text("Добавить существующие операции", color = C.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("в «${t.name}»", color = C.Dim, fontSize = 12.sp)
+            }
+        }
+        Column(Modifier.padding(horizontal = 12.dp)) {
+            BasicField(query, { query = it }, "Комментарий, продавец, категория", Modifier.fillMaxWidth().padding(top = 8.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                FilterMenu("Категория", fCat?.let { catMap[it]?.name }, cats.filter { !it.deleted }.sortedBy { fullName(it, cats) }.map { it.id to fullName(it, cats) }) { fCat = it }
+                FilterMenu("Счёт", fAcc?.let { accMap[it]?.name }, accounts.map { it.id to it.name }) { fAcc = it }
+                Chip(fFrom?.let { "с " + DM.format(Date(it)) } ?: "с даты", fFrom != null) { if (fFrom != null) fFrom = null else pickDay(ctx, System.currentTimeMillis()) { fFrom = it } }
+                Chip(fTo?.let { "по " + DM.format(Date(it)) } ?: "по дату", fTo != null) { if (fTo != null) fTo = null else pickDay(ctx, System.currentTimeMillis()) { fTo = it } }
+                Chip("без поездки", fLink == "free") { fLink = "free" }
+                Chip("в другой поездке", fLink == "other") { fLink = "other" }
+                Chip("все", fLink == "all") { fLink = "all" }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Найдено: ${found.size}", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                if (found.isNotEmpty()) Text(if (found.all { it.id in sel }) "Снять все" else "Выбрать все найденные", color = C.Gold, fontSize = 13.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                        if (found.all { it.id in sel }) sel.removeAll(found.map { it.id }.toSet()) else sel.addAll(found.map { it.id }.filter { it !in sel })
+                    }.padding(8.dp))
+            }
+        }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp)) {
+            items(found, key = { it.id }) { o ->
+                val checked = o.id in sel
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (checked) ZC.Elevated else Color.Transparent)
+                    .clickable { if (checked) sel.remove(o.id) else sel.add(o.id) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked, { if (it) sel.add(o.id) else sel.remove(o.id) },
+                        colors = CheckboxDefaults.colors(checkedColor = C.Gold, checkmarkColor = C.OnAccent, uncheckedColor = C.Dim))
+                    Column(Modifier.weight(1f)) {
+                        Text(o.comment.ifBlank { catMap[o.categoryId]?.name ?: "" }, color = C.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOfNotNull(dayTitle(o.date).substringBefore(","), catMap[o.categoryId]?.let { fullName(it, cats) }, accMap[o.accountId]?.name,
+                            o.tripId?.let { "в «${tripTitle(it, trips)}»" }).joinToString(" · "), color = if (o.tripId != null) ZC.Warn else C.Dim, fontSize = 12.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text((if (o.type == OpType.INCOME) "+" else "−") + money(o.amount, o.currency), color = if (o.type == OpType.INCOME) C.Income else C.Text,
+                        fontSize = 14.sp, style = Tnum, modifier = Modifier.padding(end = 6.dp))
+                }
+            }
+        }
+        if (chosen.isNotEmpty()) Column(Modifier.fillMaxWidth().background(C.Card).navigationBarsPadding().padding(12.dp)) {
+            val exp = chosen.filter { it.type == OpType.EXPENSE }
+            Text("Выбрано ${chosen.size} · " + exp.groupBy { it.currency }.map { (c, l) -> money(l.sumOf { it.amount }, c) }.joinToString(" + ") +
+                " = ${money(exp.sumOf { it.amountBase }, base)}", color = C.Text, fontSize = 13.sp, style = Tnum)
+            val inOther = chosen.count { it.tripId != null }
+            if (inOther > 0) Text("$inOther ${plural(inOther, "операция", "операции", "операций")} сейчас в другой поездке — будут перенесены", color = ZC.Warn, fontSize = 12.sp)
+            ZeniButton("Привязать выбранные", Modifier.fillMaxWidth().padding(top = 8.dp)) { confirm = true }
+        }
+    }
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, containerColor = C.Card,
+        title = { Text("Привязать к «${t.name}»?", color = C.Text) },
+        text = { Text("${chosen.size} ${plural(chosen.size, "операция", "операции", "операций")}. Меняется только привязка к путешествию: " +
+            "суммы, даты, счета, категории и чеки остаются прежними, общий баланс не меняется, операции не дублируются. " +
+            "Исходная категория не удаляется.", color = C.Dim) },
+        confirmButton = { TextButton({
+            val ids = sel.toList()
+            confirm = false
+            scope.launch { val n = ReceiptSaver.setTrip(ids, t.id); sel.clear()
+                Toast.makeText(ctx, "Привязано: $n", Toast.LENGTH_SHORT).show(); onClose() }
+        }) { Text("Привязать", color = C.Gold) } },
+        dismissButton = { TextButton({ confirm = false }) { Text("Отмена", color = C.Dim) } })
+}
+
+/** Новое путешествие: страна → название, даты, бюджет, счёт в местной валюте (без дублей), категории, режим привязки */
+@Composable
+private fun NewTripDialog(onClose: () -> Unit, onCreated: (String) -> Unit) {
     val ctx = LocalContext.current
     val dao = MonetaApp.dao
-    val prefs = MonetaApp.instance.prefs
+    val base = MonetaApp.instance.prefs.baseCurrency
     val scope = rememberCoroutineScope()
     val accounts by Store.accounts.collectAsState()
+    val cats by Store.categories.collectAsState()
     var country by remember { mutableStateOf<Country?>(null) }
     var other by remember { mutableStateOf(false) }
     var otherName by remember { mutableStateOf("") }
     var otherCur by remember { mutableStateOf("USD") }
     var curMenu by remember { mutableStateOf(false) }
-
     var name by remember { mutableStateOf("") }
+    val today = TripStatus.dayStart(System.currentTimeMillis())
+    var start by remember { mutableStateOf(today + 7 * 86_400_000L) }
+    var end by remember { mutableStateOf(today + 14 * 86_400_000L) }
+    var budget by remember { mutableStateOf("") }
     var wantCash by remember { mutableStateOf(true) }
-    var cashName by remember { mutableStateOf("") }
-    var wantCard by remember { mutableStateOf(false) }
-    var cardName by remember { mutableStateOf("") }
     var wantCats by remember { mutableStateOf(true) }
-    val cats by Store.categories.collectAsState()
-    val missingCats = TRAVEL_CATEGORIES.filter { tc ->
-        val names = tc[3].split('|')
-        cats.none { it.type == OpType.EXPENSE && names.any { n -> it.name.trim().equals(n, true) } }
-    }
+    var mode by remember { mutableStateOf(TripRules.Mode.SMART) }
+    val missingCats = TRAVEL_CATEGORIES.filter { tc -> val names = tc[3].split('|')
+        cats.none { it.type == OpType.EXPENSE && !it.deleted && names.any { n -> it.name.trim().equals(n, true) } } }
+    val fmt = SimpleDateFormat("dd.MM.yyyy", Locale("ru"))
 
     fun choose(c: Country) {
         country = c
-        val month = MY.format(Date())
-        name = "${c.name}, $month"
-        val sym = symbol(c.currency)
-        cashName = "Наличные $sym"; cardName = "Карта ${c.currency}"
-        wantCash = accounts.none { it.currency == c.currency && it.icon == "wallet" }
+        val y1 = Calendar.getInstance().apply { timeInMillis = start }.get(Calendar.YEAR)
+        val y2 = Calendar.getInstance().apply { timeInMillis = end }.get(Calendar.YEAR)
+        name = if (y1 == y2) "${c.name} $y1" else "${c.name} $y1–$y2"
+        wantCash = accounts.none { it.currency == c.currency }
     }
 
-    AlertDialog(
-        onDismissRequest = onClose, containerColor = C.Card,
+    AlertDialog(onDismissRequest = onClose, containerColor = C.Card,
         title = { Text(if (country == null) "Куда едем?" else "${country!!.flag} ${country!!.name}", color = C.Text) },
         text = {
             val c = country
@@ -286,83 +482,72 @@ private fun StartTripDialog(onClose: () -> Unit, onStarted: (String) -> Unit) {
                             Text("${symbol(k.currency)} ${k.currency}", color = C.Dim, fontSize = 13.sp)
                         }
                     }
-                    item {
-                        Text("Другая страна…", color = C.Mint, modifier = Modifier.fillMaxWidth().clickable { other = true }.padding(12.dp))
-                    }
+                    item { Text("Другая страна…", color = C.Mint, modifier = Modifier.fillMaxWidth().clickable { other = true }.padding(12.dp)) }
                 } else Column {
                     BasicField(otherName, { otherName = it }, "Страна", Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
                     Box {
                         OutlinedButton({ curMenu = true }) { Text("Валюта: $otherCur ${symbol(otherCur)}", color = C.Text) }
                         DropdownMenu(curMenu, { curMenu = false }) {
-                            CURRENCIES.forEach { k -> DropdownMenuItem(text = { Text("${k.code} ${k.symbol} · ${k.name}") },
-                                onClick = { otherCur = k.code; curMenu = false }) }
+                            CURRENCIES.forEach { k -> DropdownMenuItem(text = { Text("${k.code} ${k.symbol} · ${k.name}") }, onClick = { otherCur = k.code; curMenu = false }) }
                         }
                     }
                 }
-            } else Column {
-                BasicField(name, { name = it }, "Название поездки", Modifier.fillMaxWidth())
-                Spacer(Modifier.height(12.dp))
-                Text("Счета в ${symbol(c.currency)} ${c.currency}", color = C.Dim, fontSize = 13.sp)
-                accounts.filter { it.currency == c.currency }.forEach { a ->
-                    Text("✓ уже есть: ${a.name}", color = C.Mint, fontSize = 14.sp, modifier = Modifier.padding(vertical = 4.dp))
+            } else Column(Modifier.heightIn(max = 520.dp).verticalScrollCompat(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                BasicField(name, { name = it }, "Название путешествия", Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ pickDay(ctx, start) { start = it; if (end < it) end = it } }, Modifier.weight(1f)) { Text(fmt.format(Date(start)), color = C.Text, maxLines = 1) }
+                    OutlinedButton({ pickDay(ctx, end) { end = maxOf(it, start) } }, Modifier.weight(1f)) { Text(fmt.format(Date(end)), color = C.Text, maxLines = 1) }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${((end - start) / 86_400_000L + 1)} календарных дней", color = C.Gold, fontSize = 13.sp)
+                BasicField(budget, { budget = it }, "Бюджет, ${symbol(base)} (необязательно)", Modifier.fillMaxWidth())
+                Text("Счёт в ${symbol(c.currency)} ${c.currency}", color = C.Dim, fontSize = 13.sp)
+                accounts.filter { it.currency == c.currency }.forEach { a -> Text("✓ уже есть: ${a.name}", color = C.Mint, fontSize = 14.sp) }
+                if (accounts.none { it.currency == c.currency }) Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(wantCash, { wantCash = it }, colors = CheckboxDefaults.colors(checkedColor = C.Mint))
-                    BasicField(cashName, { cashName = it }, "Наличные", Modifier.weight(1f))
+                    Text("Создать «Наличные ${symbol(c.currency)}»", color = C.Text, fontSize = 14.sp)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(wantCard, { wantCard = it }, colors = CheckboxDefaults.colors(checkedColor = C.Mint))
-                    BasicField(cardName, { cardName = it }, "Карта (дебетовая / кредитная)", Modifier.weight(1f))
-                }
-                if (missingCats.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                if (missingCats.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(wantCats, { wantCats = it }, colors = CheckboxDefaults.colors(checkedColor = C.Mint))
-                    Text("Добавить категории для поездки: ${missingCats.joinToString { it[0] }}", color = C.Text, fontSize = 13.sp)
+                    Text("Добавить категории: ${missingCats.joinToString { it[0] }}", color = C.Text, fontSize = 13.sp)
                 }
-                Text("Названия можно поменять. Траты, записанные в поездке, попадут в её итог; " +
-                    "по умолчанию будет выбран счёт в местной валюте.", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                Text("Привязка новых операций", color = C.Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                TripRules.Mode.values().forEach { m ->
+                    Row(Modifier.fillMaxWidth().clickable { mode = m }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(m == mode, { mode = m }, colors = RadioButtonDefaults.colors(selectedColor = C.Gold))
+                        Text(m.title, color = C.Text, fontSize = 14.sp)
+                    }
+                }
+                Text("Билеты и отели, купленные заранее, можно привязать сразу — в операции или кнопкой «Добавить существующие операции».",
+                    color = C.Dim, fontSize = 12.sp)
             }
         },
         confirmButton = {
             when {
-                country == null && other -> TextButton({
-                    if (otherName.isBlank()) return@TextButton
-                    choose(Country(otherName.trim(), "✈", otherCur))
-                }) { Text("Дальше", color = C.Gold) }
+                country == null && other -> TextButton({ if (otherName.isNotBlank()) choose(Country(otherName.trim(), "✈", otherCur)) }) { Text("Дальше", color = C.Gold) }
                 country != null -> TextButton({
                     val c = country!!
                     scope.launch {
-                        var main: AccountEntity? = null
-                        if (wantCash && cashName.isNotBlank()) {
-                            val a = AccountEntity(name = cashName.trim(), currency = c.currency, icon = "wallet")
-                            dao.upsertAccount(a); main = a
-                        }
-                        if (wantCard && cardName.isNotBlank()) {
-                            val a = AccountEntity(name = cardName.trim(), currency = c.currency, icon = "card")
-                            dao.upsertAccount(a); if (main == null) main = a
-                        }
-                        main = main ?: accounts.firstOrNull { it.currency == c.currency }
+                        // счёт в местной валюте — только если такого ещё нет (повторное создание не плодит счета)
+                        if (wantCash && accounts.none { it.currency == c.currency })
+                            dao.upsertAccount(AccountEntity(name = "Наличные ${symbol(c.currency)}", currency = c.currency, icon = "wallet", kind = "cash"))
                         if (wantCats) missingCats.forEachIndexed { i, tc ->
-                            dao.upsertCategory(CategoryEntity(name = tc[0], type = OpType.EXPENSE, icon = tc[1],
-                                color = 0xFF000000 or tc[2].toLong(16), sort = 900 + i))
+                            dao.upsertCategory(CategoryEntity(name = tc[0], type = OpType.EXPENSE, icon = tc[1], color = 0xFF000000 or tc[2].toLong(16), sort = 900 + i))
                         }
-                        val t = TripEntity(name = name.trim().ifEmpty { c.name }, country = c.name, currency = c.currency,
-                            start = System.currentTimeMillis())
+                        val t = TripEntity(name = name.trim().ifEmpty { c.name }, country = c.name, currency = c.currency, start = start, end = TripStatus.dayEnd(end))
                         dao.upsertTrip(t)
-                        prefs.homeAccountId = prefs.lastAccountId
-                        if (main != null) prefs.lastAccountId = main.id
-                        prefs.activeTripId = t.id
+                        TripRules.setMode(t.id, mode)
+                        evalExpr(budget)?.takeIf { it > 0 }?.let { dao.upsertBudget(BudgetEntity(tripId = t.id, amount = it, currency = base)) }
                         try { Rates.refreshToday(dao) } catch (_: Exception) {}
-                        Toast.makeText(ctx, "Хорошей поездки! ${COUNTRIES.firstOrNull { it.name == c.name }?.flag ?: "✈"}", Toast.LENGTH_SHORT).show()
-                        onStarted(t.id)
+                        Toast.makeText(ctx, "Путешествие создано ${COUNTRIES.firstOrNull { it.name == c.name }?.flag ?: "✈"}", Toast.LENGTH_SHORT).show()
+                        onCreated(t.id)
                     }
-                }) { Text("Поехали!", color = C.Gold) }
+                }) { Text("Создать", color = C.Gold) }
             }
         },
-        dismissButton = {
-            TextButton({ if (country != null) country = null else if (other) other = false else onClose() }) {
-                Text(if (country != null || other) "Назад" else "Отмена", color = C.Dim)
-            }
-        }
-    )
+        dismissButton = { TextButton({ if (country != null) country = null else if (other) other = false else onClose() }) {
+            Text(if (country != null || other) "Назад" else "Отмена", color = C.Dim) } })
 }
+
+@Composable
+private fun Modifier.verticalScrollCompat(): Modifier = this.then(Modifier.verticalScroll(rememberScrollState()))

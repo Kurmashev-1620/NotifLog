@@ -219,6 +219,7 @@ object Backup {
         }
         DupDecisions.merge(c.dupDecisions)
         // v7: иконка приложения; неизвестный идентификатор — классическая (AppIcons.parse)
+        c.settings["tripRules"]?.let { TripRules.merge(it) }          // режимы привязки поездок: свои не перезаписываются
         c.settings["appIcon"]?.let { id ->
             try { com.kurmashev.moneta.ui.AppIcons.apply(com.kurmashev.moneta.MonetaApp.instance, id) } catch (_: Exception) {}
         }

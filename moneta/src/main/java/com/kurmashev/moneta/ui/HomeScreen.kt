@@ -119,11 +119,12 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
     val mb = if (expense && ptype == PeriodType.MONTH && offset == 0 && filter == null) allBudgets.filter { it.tripId == null } else emptyList()
     val totalBudget = mb.firstOrNull { it.categoryId == null }
     val catBudget = mb.filter { it.categoryId != null }.associateBy { it.categoryId!! }
-    val activeTrip = MonetaApp.instance.prefs.activeTripId
+    val tripsAll by Store.trips.collectAsState()
+    val activeTrip = TripStatus.singleAt(tripsAll, System.currentTimeMillis())?.id ?: ""     // поездка по датам
     val tripOps by remember(activeTrip) { if (activeTrip.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList<OperationEntity>()) else dao.tripOps(activeTrip) }
         .collectAsState(emptyList())
     val trips by Store.trips.collectAsState()
-    val trip = trips.firstOrNull { it.id == activeTrip && it.end == null }
+    val trip = trips.firstOrNull { it.id == activeTrip }
     val slices = byCat.mapNotNull { (id, s) ->
         cats.firstOrNull { it.id == id }?.let { CatSlice(it, s, if (periodSum > 0) s / periodSum else 0.0) }
     }.sortedByDescending { it.sum }

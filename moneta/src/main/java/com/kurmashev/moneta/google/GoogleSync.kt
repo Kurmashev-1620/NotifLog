@@ -269,7 +269,7 @@ object GoogleSync {
         // Поездки: добавляем отсутствующие из списка вверху листа «Путешествия»
         val trips = dao.tripsOnce().toMutableList()
         try {
-            for (r in read(token, id, "'${SheetRows.TRIPS}'!A2:F200")) {
+            for (r in read(token, id, "'${SheetRows.TRIPS}'!A2:N200")) {
                 val tid = SheetRows.str(r.getOrNull(0))
                 if (tid.isEmpty()) break // список закончился — дальше таблицы по поездкам
                 if (tid in goneTrips || trips.any { it.id == tid }) continue
@@ -278,11 +278,14 @@ object GoogleSync {
                     currency = SheetRows.str(r.getOrNull(3)).uppercase().ifEmpty { base }, start = start,
                     end = SheetRows.num(r.getOrNull(5))?.let { SheetRows.serialToMs(it, tz) })
                 dao.upsertTrip(t); trips.add(t); changes++
+                // режим привязки — из столбца N, если его нет на телефоне
+                SheetRows.str(r.getOrNull(13)).let { m -> TripRules.Mode.values().firstOrNull { it.name == m } }
+                    ?.let { m -> TripRules.merge(org.json.JSONObject().put(tid, org.json.JSONObject().put("mode", m.name)).toString()) }
             }
         } catch (_: GoogleApiException) { /* листа ещё нет */ }
 
         // Операции
-        val rows = read(token, id, "'${SheetRows.OPS}'!A2:P")
+        val rows = read(token, id, "'${SheetRows.OPS}'!A2:R")
         val local = dao.operationsOnce().associateBy { it.id }
         val seen = HashSet<String>()
         for (r in rows) {
@@ -316,7 +319,9 @@ object GoogleSync {
                 accountId = acc.id, categoryId = cat.id, date = date,
                 comment = SheetRows.str(r.getOrNull(9)), tags = SheetRows.str(r.getOrNull(10)),
                 rateManual = cur != base, updatedAt = System.currentTimeMillis(), deleted = false,
-                tripId = SheetRows.str(r.getOrNull(13)).takeIf { it.isNotEmpty() }
+                // поездка: по стабильному ID (столбец R, светлое оформление), иначе по названию (столбец N); пусто — без поездки
+                tripId = SheetRows.str(r.getOrNull(17)).takeIf { tid -> tid.isNotEmpty() && trips.any { it.id == tid } }
+                    ?: SheetRows.str(r.getOrNull(13)).takeIf { it.isNotEmpty() }
                     ?.let { n -> trips.firstOrNull { it.name.equals(n, true) }?.id } ?: existing?.tripId,
                 receiptId = SheetRows.str(r.getOrNull(15)).ifEmpty { null } ?: existing?.receiptId
             )
@@ -410,7 +415,7 @@ object GoogleSync {
         val closedRows = closedAcc.map { a -> SheetRows.accountRow(a, closedBal[a.id] ?: 0.0, null) }
         // в таблицу — только сохранённые чеки; распознаваемые и отклонённые остаются на телефоне
         val receipts = dao.receiptsOnce().filter { it.status == ReceiptStatus.CONFIRMED }
-        val tripSheet = TripTables.build(trips, ops, cats, rates, base, tz)
+        val tripSheet = TripTables.build(trips, ops, cats, rates, base, tz, budgets = dao.budgetsOnce())
         // сводки пишем только на листы, которые есть в таблице (по id — даже если лист переименовали)
         val sheets = info(token, id).associateBy { it.id }
         val boards = Boards.all(Boards.Input(ops, trs, cats, accs, bal, rates, dao.budgetsOnce(), dao.recurringOnce(),
@@ -419,8 +424,8 @@ object GoogleSync {
         val stats = SheetRows.catStats(ops, range(PeriodType.MONTH, -11).from)
 
         Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(listOf(
-            "'${SheetRows.RECEIPTS}'!A1:I", "'${SheetRows.TRIPS}'!A1:J2000",
-            "'${SheetRows.OPS}'!A1:Q", "'${SheetRows.TRANSFERS}'!A1:K", "'${SheetRows.ACCOUNTS}'!A1:L",
+            "'${SheetRows.RECEIPTS}'!A1:I", "'${SheetRows.TRIPS}'!A1:N2000",
+            "'${SheetRows.OPS}'!A1:R", "'${SheetRows.TRANSFERS}'!A1:K", "'${SheetRows.ACCOUNTS}'!A1:L",
             "'${SheetRows.CATEGORIES}'!A1:J"
         ) + listOfNotNull(
             sheets[ReceiptTables.ITEMS_ID]?.let { "'${it.title}'!A1:N" }, sheets[ReceiptTables.MERCHANTS_ID]?.let { "'${it.title}'!A1:J" }
@@ -516,7 +521,7 @@ object GoogleSync {
     // ======================= Professional Light =======================
 
     /** 2 — пункт «Все» в фильтрах; при переходе строки фильтров приводятся к значениям по умолчанию */
-    const val PRO_LAYOUT = 2
+    const val PRO_LAYOUT = 3     // 3 — Travel Engine 2.0: «ID поездки» в «Операциях», итоги на листе «Путешествия»
     const val TEST_TITLE = "ZENI — тест светлого оформления"
 
     /**
@@ -578,7 +583,8 @@ object GoogleSync {
         // очищается целиком: на месте строки 6 у прежнего (тёмного) оформления стояли карточки с числами, и они попадали
         // в фильтры (год «6675307», дата «30.12.1899»). Значения по умолчанию: текущий год, остальное — «Все».
         val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        if (!prefs.sheetLayoutPro.split(';').contains(mark)) {
+        val prev = prefs.sheetLayoutPro.split(';').firstOrNull { it.endsWith(":$id") }
+        if (prev == null || prev.startsWith("P1:")) {                // только при переходе с тёмного оформления — фильтры владельца не сбрасываются
             Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(listOf(
                 "'${SheetRows.DASH}'!A6:Z6", "'${Pro.OVERVIEW}'!A6:Z6"))))
             val all = Pro.ALL
@@ -614,20 +620,20 @@ object GoogleSync {
         val allAccMap = accMap + closedAcc.associateBy { it.id }
         val receipts = dao.receiptsOnce().filter { it.status == ReceiptStatus.CONFIRMED }
         val input = Boards.Input(ops, trs, cats, accs, bal, rates, dao.budgetsOnce(), dao.recurringOnce(), trips, receipts.size, base, tz = tz)
-        val opRows = ops.map { SheetRows.opRow(it, catMap, allAccMap, tz, tripMap) + Pro.rootOf(it, input) }
+        val opRows = ops.map { SheetRows.opRow(it, catMap, allAccMap, tz, tripMap) + Pro.rootOf(it, input) + (it.tripId ?: "") }
         hashes.clear()
         ops.forEachIndexed { i, o -> hashes[o.id] = SheetRows.hash(opRows[i], OPS_W) }
         val accRows = accs.map { a -> SheetRows.accountRow(a, bal[a.id] ?: 0.0, Rates.convertLatest(rates, bal[a.id] ?: 0.0, a.currency, base)) }
         val closedBal = balances(closedAcc, ops, trs)
         val closedRows = closedAcc.map { a -> SheetRows.accountRow(a, closedBal[a.id] ?: 0.0, null) }
-        val tripSheet = TripTables.build(trips, ops, cats, rates, base, tz)
+        val tripSheet = TripTables.build(trips, ops, cats, rates, base, tz, budgets = dao.budgetsOnce())
         val sheets = info(token, id).associateBy { it.id }
         fun t(sid: Int, def: String) = (sheets[sid]?.title ?: def).replace("'", "''")
         val stats = SheetRows.catStats(ops, range(PeriodType.MONTH, -11).from)
         val dash = Pro.dashboard(input); val over = Pro.overview(input); val calc = Pro.calc(input)
         val boards = listOf(dash, over).filter { sheets.containsKey(it.sheetId) }
 
-        val clear = arrayListOf("'${SheetRows.RECEIPTS}'!A1:I", "'${SheetRows.TRIPS}'!A1:J2000", "'${SheetRows.OPS}'!A1:Q",
+        val clear = arrayListOf("'${SheetRows.RECEIPTS}'!A1:I", "'${SheetRows.TRIPS}'!A1:N2000", "'${SheetRows.OPS}'!A1:R",
             "'${SheetRows.TRANSFERS}'!A1:K", "'${SheetRows.ACCOUNTS}'!A1:L", "'${SheetRows.CATEGORIES}'!A1:J",
             "'${t(Boards.BUDGETS_ID, Boards.BUDGETS)}'!A1:Z3000", "'${t(Boards.RECURRING_ID, Boards.RECURRING)}'!A1:Z3000",
             "'${t(Pro.CALC_ID, Pro.CALC)}'!A1:AZ3000")
@@ -638,7 +644,7 @@ object GoogleSync {
 
         val data = JSONArray()
         fun put(range: String, rows: List<List<Any>>) { data.put(JSONObject().put("range", range).put("values", JSONArray(rows.map { JSONArray(it) }))) }
-        put("'${SheetRows.OPS}'!A1", listOf(SheetRows.opsHeader(base) + Pro.OPS_ROOT_HEADER) + opRows)
+        put("'${SheetRows.OPS}'!A1", listOf(SheetRows.opsHeader(base) + Pro.OPS_ROOT_HEADER + Pro.OPS_TRIP_HEADER) + opRows)
         put("'${SheetRows.TRANSFERS}'!A1", listOf(SheetRows.TRANSFERS_HEADER) + trs.map { SheetRows.transferRow(it, allAccMap, tz) })
         put("'${SheetRows.ACCOUNTS}'!A1", listOf(SheetRows.ACCOUNTS_HEADER) + accRows + closedRows)
         put("'${SheetRows.CATEGORIES}'!A1", listOf(SheetRows.categoriesHeader(base)) + cats.map { c ->
@@ -812,7 +818,8 @@ object GoogleSync {
         val json = Backup.toJson(base, dao.allAccountsOnce(), dao.categoriesOnce(), dao.operationsOnce(), dao.transfersOnce(),
             dao.tripsOnce(), dao.budgetsOnce(), dao.recurringOnce(), dao.receiptsOnce(), DupDecisions.all(),
             dao.merchantRulesOnce(), dao.sourceRulesOnce(),
-            listOfNotNull(com.kurmashev.moneta.ui.AppIcons.savedId(MonetaApp.instance)?.let { "appIcon" to it }).toMap(),
+            listOfNotNull(com.kurmashev.moneta.ui.AppIcons.savedId(MonetaApp.instance)?.let { "appIcon" to it },
+                MonetaApp.instance.prefs.tripRules.takeIf { it.isNotBlank() }?.let { "tripRules" to it }).toMap(),
             generation)
         val knowledge = com.kurmashev.moneta.knowledge.KnowledgeBackup.toJson(MonetaApp.instance.db.kn(), generation)
         val finName = "moneta-backup-$day.json"

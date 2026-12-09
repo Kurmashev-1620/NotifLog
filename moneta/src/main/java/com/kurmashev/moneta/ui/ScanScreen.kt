@@ -1109,7 +1109,9 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
     // TRAVEL-001: путешествие всего чека (по умолчанию — активное, как раньше, но видно и меняется до сохранения)
     // и отдельные позиции (ключ позиции → id путешествия, "" — вне путешествия)
     val trips by Store.trips.collectAsState()
-    var receiptTrip by remember(r.id) { mutableStateOf(TripStatus.defaultFor(Store.trips.value, prefs.activeTripId)) }
+    // по умолчанию — только уверенное предложение (даты поездки + её режим + счёт); на сохранении заново не определяется
+    var receiptTrip by remember(r.id) { mutableStateOf(TripRules.suggest(date, account, null, false, Store.trips.value, Store.ops.value)
+        ?.takeIf { it.confident }?.trip?.id) }
     val tripFor = remember(r.id) { mutableStateMapOf<String, String>() }
     var tripSheet by remember { mutableStateOf<List<String>?>(null) }      // null — закрыто; пусто — весь чек; ключи — выбранные позиции
     fun tripOfItem(it: ReceiptItem): String? = tripFor[itemKey(it)]?.let { v -> v.ifEmpty { null } } ?: if (itemKey(it) in tripFor) null else receiptTrip

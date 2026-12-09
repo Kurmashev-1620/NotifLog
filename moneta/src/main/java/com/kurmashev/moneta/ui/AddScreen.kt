@@ -93,11 +93,15 @@ fun AddScreen(
     var allCats by remember { mutableStateOf(false) }
     var subSearch by remember { mutableStateOf<String?>(null) }   // null — поиск закрыт
     val amountFocus = remember { FocusRequester() }
-    // Режим путешествия: новая трата сразу относится к идущей поездке (можно снять)
+    // Travel Engine 2.0: путешествие операции. Новая — по датам и режиму поездки (уверенное предложение включено сразу,
+    // неуверенное — показано выключенным); изменение — сохранённая принадлежность, а не нынешний режим. Явный выбор главнее.
     val trips by Store.trips.collectAsState()
-    var tripId by remember { mutableStateOf(prefs.activeTripId.ifEmpty { null }) }
-    val trip = trips.firstOrNull { it.id == tripId } ?: trips.firstOrNull { it.id == prefs.activeTripId }
-    var tripOn by remember { mutableStateOf(prefs.activeTripId.isNotEmpty()) }
+    var tripId by remember { mutableStateOf<String?>(null) }
+    var tripTouched by remember { mutableStateOf(false) }
+    var tripOffer by remember { mutableStateOf<String?>(null) }       // поездка, которую показать в карточке, когда она выключена
+    var tripSheet by remember { mutableStateOf(false) }
+    val trip = trips.firstOrNull { it.id == (tripId ?: tripOffer) && !it.deleted }
+    val tripOn = tripId != null
 
     LaunchedEffect(editId) {
         if (editId != null) {
@@ -106,7 +110,7 @@ fun AddScreen(
                 expr = money(o.amount).replace(" ", ""); date = o.date; comment = o.comment
                 if (o.currency != base) { rateText = Rates.format(o.rate); exactRate = o.rate }
                 rateEdited = o.rateManual
-                tripId = o.tripId ?: prefs.activeTripId.ifEmpty { null }; tripOn = o.tripId != null
+                tripId = o.tripId; tripTouched = true
             }
         } else try { amountFocus.requestFocus() } catch (_: Exception) {}
     }
@@ -116,6 +120,13 @@ fun AddScreen(
     LaunchedEffect(Unit) { usage = dao.usage(System.currentTimeMillis() - 60L * 86_400_000).associate { it.id to it.n } }
 
     val account = accounts.firstOrNull { it.id == accountId } ?: accounts.firstOrNull()
+    // предложение поездки для новой операции: пересчитывается при смене даты, счёта и категории, пока владелец не выбрал сам
+    LaunchedEffect(date, account?.id, categoryId, trips) {
+        if (editId == null && !tripTouched) {
+            val s = TripRules.suggest(date, account, categoryId, false, trips, Store.ops.value)
+            tripId = s?.takeIf { it.confident }?.trip?.id; tripOffer = s?.trip?.id
+        }
+    }
     val accCur = account?.currency ?: base
     val needRate = accCur != base
     val amount = evalExpr(expr)
@@ -168,7 +179,7 @@ fun AddScreen(
             type = type, amount = amount!!, currency = accCur, amountBase = Math.round(amount * rate * 100) / 100.0, rate = rate,
             accountId = account!!.id, categoryId = categoryId!!, date = date, comment = comment.trim(),
             rateManual = needRate && rateEdited, updatedAt = System.currentTimeMillis(),
-            tripId = if (tripOn) trip?.id else null
+            tripId = tripId
         )
         val ed = editing
         if (ed?.receiptId != null && !receiptOk && kotlin.math.abs(op.amount - ed.amount) >= 0.005) { receiptAsk = true; return }
@@ -210,6 +221,9 @@ fun AddScreen(
         lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
             androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.None),
         platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)))
+    if (tripSheet) TripSheet("Путешествие операции", tripId, onDismiss = { tripSheet = false }) { picked ->
+        tripTouched = true; tripId = picked; if (picked != null) tripOffer = picked; tripSheet = false
+    }
     if (askDelete) editing?.let { e ->
         DeleteOperationDialog(DeletePreview.of(e, cats, accounts), onDismiss = { askDelete = false }) {
             dao.deleteOperation(e.id); onDone()
@@ -395,18 +409,23 @@ fun AddScreen(
                     }) { Icon(Icons.Filled.CalendarMonth, "Календарь", tint = C.Mint, modifier = Modifier.size(30.dp)) }
                 }
 
-                // ---- Поездка ----
-                if (trip != null) {
+                // ---- Путешествие: компактная карточка с переключателем; нажатие на название — все поездки ----
+                if (trips.any { !it.deleted }) {
                     Spacer(Modifier.height(12.dp))
-                    Row(
-                        Modifier.clip(RoundedCornerShape(20.dp)).background(if (tripOn) C.Gold.copy(alpha = 0.2f) else Color.Transparent)
-                            .border(1.dp, if (tripOn) C.Gold else C.CardHi, RoundedCornerShape(20.dp))
-                            .clickable { tripOn = !tripOn }.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("${flagOf(trip)}  ${trip.name}", color = if (tripOn) C.Gold else C.Dim, fontSize = 15.sp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (tripOn) "✓ в поездке" else "не в поездке", color = C.Dim, fontSize = 13.sp)
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card)
+                        .border(1.dp, if (tripOn) C.Gold.copy(alpha = 0.6f) else Color.Transparent, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { tripSheet = true }.padding(4.dp)) {
+                            Text(if (trip != null) "${flagOf(trip)}  ${trip.name}" else "Путешествие", color = if (tripOn) C.Gold else C.Text, fontSize = 15.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(when {
+                                trip == null -> "Без путешествия · выбрать"
+                                tripOn -> "Расход учитывается в стоимости путешествия"
+                                else -> "Не в поездке · ${tripDates(trip)}"
+                            }, color = C.Dim, fontSize = 12.sp)
+                        }
+                        Switch(tripOn, { on -> tripTouched = true; if (on) { if (trip != null) tripId = trip.id else tripSheet = true } else { tripOffer = tripId ?: tripOffer; tripId = null } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold))
                     }
                 }
 

@@ -164,7 +164,12 @@ class Prefs(ctx: Context) {
         get() = p.getString("lastTransferTo", "") ?: ""
         set(v) = p.edit().putString("lastTransferTo", v).apply()
 
-    /** Идущая поездка (режим путешествия); пусто — дома */
+    /** Travel Engine 2.0: режимы привязки поездок (JSON { tripId: { mode } }) — TripRules */
+    var tripRules: String
+        get() = p.getString("tripRules", "") ?: ""
+        set(v) = p.edit().putString("tripRules", v).apply()
+
+    /** До Travel Engine 2.0: идущая поездка. Теперь этап поездки определяется по датам; поле оставлено для совместимости */
     var activeTripId: String
         get() = p.getString("activeTripId", "") ?: ""
         set(v) = p.edit().putString("activeTripId", v).apply()

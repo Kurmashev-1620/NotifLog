@@ -40,7 +40,7 @@ class MonetaWidget : AppWidgetProvider() {
             val t = ops.filter { it.date >= today.from && it.date < today.to }.sumOf { it.amountBase }
             val m = ops.filter { it.date >= month.from && it.date < month.to }.sumOf { it.amountBase }
             val budget = Store.budgets.value.firstOrNull { it.tripId == null && it.categoryId == null }
-            val trip = Store.trips.value.firstOrNull { it.id == MonetaApp.instance.prefs.activeTripId && it.end == null }
+            val trip = TripStatus.singleAt(Store.trips.value, System.currentTimeMillis())
             val v = RemoteViews(ctx.packageName, R.layout.widget_moneta)
             v.setTextViewText(R.id.w_today, money(t, base))
             v.setTextViewText(R.id.w_month, money(m, base))

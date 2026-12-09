@@ -61,12 +61,20 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
     var fCat by rememberSaveable { mutableStateOf<String?>(null) }
     var fSrc by rememberSaveable { mutableStateOf<String?>(null) }  // источник: PUSH | RECEIPT | MANUAL | IMPORT
     var fReceipt by rememberSaveable { mutableStateOf(false) }
+    var fTrip by rememberSaveable { mutableStateOf<String?>(null) }   // Travel Engine 2.0: "none" — без поездки, иначе ID поездки
+    val trips by Store.trips.collectAsState()
+    var tripBulk by remember { mutableStateOf(false) }
+    var tripBulkTo by remember { mutableStateOf<String?>(null) }
+    var tripBulkAsk by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val root = remember(cats) { rootMap(cats) }
     val q = query.trim().lowercase()
     val qNum = q.replace(" ", "").replace(',', '.').toDoubleOrNull()
-    val fOps = remember(ops, q, fType, fAcc, fCat, fSrc, fReceipt, cats, accounts) {
+    val fOps = remember(ops, q, fType, fAcc, fCat, fSrc, fReceipt, fTrip, cats, accounts) {
         ops.filter { o ->
             (fType == "all" || fType == o.type) &&
+                (fTrip == null || (if (fTrip == "none") o.tripId == null else o.tripId == fTrip)) &&
                 (fAcc == null || o.accountId == fAcc) &&
                 (fCat == null || o.categoryId == fCat || root[o.categoryId] == fCat) &&
                 (fSrc == null || o.source == fSrc) &&
@@ -79,7 +87,7 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
         }
     }
     val fTr = remember(transfers, q, fType, fAcc, fCat, fSrc, fReceipt, accounts) {
-        if ((fType != "all" && fType != "transfer") || fCat != null || fSrc != null || fReceipt) emptyList()
+        if ((fType != "all" && fType != "transfer") || fCat != null || fSrc != null || fReceipt || fTrip != null) emptyList()
         else transfers.filter { t ->
             (fAcc == null || t.fromAccountId == fAcc || t.toAccountId == fAcc) &&
                 (q.isEmpty() || t.comment.lowercase().contains(q) ||
@@ -89,7 +97,7 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
         }
     }
     val opsShown = if (fType == "transfer") emptyList() else fOps
-    val filtered = q.isNotEmpty() || fType != "all" || fAcc != null || fCat != null || fSrc != null || fReceipt
+    val filtered = q.isNotEmpty() || fType != "all" || fAcc != null || fCat != null || fSrc != null || fReceipt || fTrip != null
     // Переводы идут в общей ленте нейтральной строкой; в итоги дня не входят
     val days = remember(opsShown, fTr) {
         (opsShown.map { startOfDay(it.date) to (it as Any) } + fTr.map { startOfDay(it.date) to (it as Any) })
@@ -122,8 +130,10 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
             FilterMenu("Категория", fCat?.let { catMap[it]?.name }, cats.filter { it.parentId == null }.sortedBy { it.name }.map { it.id to it.name }) { fCat = it }
             FilterMenu("Источник", fSrc?.let { SOURCES[it] }, SOURCES.toList()) { fSrc = it }
             Chip("📷 с чеком", fReceipt) { fReceipt = !fReceipt }
+            if (trips.any { !it.deleted }) FilterMenu("Путешествие", fTrip?.let { if (it == "none") "Без поездки" else tripTitle(it, trips) },
+                listOf("none" to "Без поездки") + TripStatus.ordered(trips).map { it.first.id to it.first.name }) { fTrip = it }
             if (filtered) Text("Сбросить", color = C.Gold, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp))
-                .clickable { query = ""; fType = "all"; fAcc = null; fCat = null; fSrc = null; fReceipt = false }.padding(8.dp))
+                .clickable { query = ""; fType = "all"; fAcc = null; fCat = null; fSrc = null; fReceipt = false; fTrip = null }.padding(8.dp))
         }
         if (filtered) {
             val exp = fOps.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase }
@@ -131,7 +141,22 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
             val base = MonetaApp.instance.prefs.baseCurrency
             Text("Найдено: ${opsShown.size + fTr.size}" + (if (exp > 0) " · −${money(exp, base)}" else "") + (if (inc > 0) " · +${money(inc, base)}" else ""),
                 color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 22.dp))
+            // массовое изменение принадлежности к путешествию — для всех найденных операций (переводы не затрагиваются)
+            if (opsShown.isNotEmpty() && trips.any { !it.deleted }) Text("Путешествие для найденных (${opsShown.size}) ›", color = C.Gold, fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 14.dp).clip(RoundedCornerShape(10.dp)).clickable { tripBulk = true }.padding(8.dp))
         }
+        if (tripBulk) TripSheet("Путешествие для ${opsShown.size} операций", null, onDismiss = { tripBulk = false }) { picked ->
+            tripBulk = false; tripBulkTo = picked; tripBulkAsk = true }
+        if (tripBulkAsk) AlertDialog(onDismissRequest = { tripBulkAsk = false }, containerColor = C.Card,
+            title = { Text(if (tripBulkTo == null) "Исключить из путешествий?" else "Привязать к «${tripTitle(tripBulkTo, trips)}»?", color = C.Text) },
+            text = { Text("${opsShown.size} операций. Меняется только принадлежность к путешествию — суммы, даты, счета, категории, " +
+                "чеки и баланс прежние.", color = C.Dim) },
+            confirmButton = { TextButton({
+                val ids = opsShown.map { it.id }; val to = tripBulkTo; tripBulkAsk = false
+                scope.launch { val n = com.kurmashev.moneta.receipt.ReceiptSaver.setTrip(ids, to)
+                    android.widget.Toast.makeText(ctx, "Изменено: $n", android.widget.Toast.LENGTH_SHORT).show() }
+            }) { Text("Применить", color = C.Gold) } },
+            dismissButton = { TextButton({ tripBulkAsk = false }) { Text("Отмена", color = C.Dim) } })
         if (days.isEmpty()) { Empty("Ничего не найдено", "Измените запрос или сбросьте фильтры"); return@Column }
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             days.forEach { (day, all) ->
@@ -568,7 +593,7 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
                 MoreRow(Icons.Filled.Savings, "Бюджеты", "лимиты на месяц и категории", onClick = onBudgets)
                 MoreRow(Icons.Filled.EventRepeat, "Регулярные платежи", "подписки, аренда, зарплата", onClick = onRecurring)
                 MoreRow(Icons.Filled.Flight, "Режим путешествия",
-                    if (p.activeTripId.isNotEmpty()) "идёт поездка" else "расходы в поездке",
+                    if (TripStatus.singleAt(Store.trips.value, System.currentTimeMillis()) != null) "идёт поездка" else "поездки и их полная стоимость",
                     onClick = onTrip)
             }
             MoreGroup("Аналитика") {
@@ -697,7 +722,7 @@ private val SOURCES = linkedMapOf(Source.PUSH to "Уведомление", Sourc
 
 /** Чип-фильтр со списком вариантов */
 @Composable
-private fun FilterMenu(label: String, value: String?, options: List<Pair<String, String>>, onPick: (String?) -> Unit) {
+internal fun FilterMenu(label: String, value: String?, options: List<Pair<String, String>>, onPick: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         Chip(value ?: "$label ▾", value != null) { open = true }

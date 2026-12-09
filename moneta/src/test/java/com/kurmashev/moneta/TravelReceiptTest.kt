@@ -35,7 +35,7 @@ class TravelReceiptTest {
         ctx = ApplicationProvider.getApplicationContext()
         WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
         MonetaApp.instance.prefs.baseCurrency = "KZT"
-        MonetaApp.instance.prefs.activeTripId = ""
+        MonetaApp.instance.prefs.activeTripId = ""; MonetaApp.instance.prefs.tripRules = ""
     }
 
     private fun items() = listOf(
@@ -99,11 +99,13 @@ class TravelReceiptTest {
 
     @Test fun savedReceipt_bulkTripChange_onlyLinkChanges() = runBlocking {
         val acc = setup()
-        MonetaApp.instance.prefs.activeTripId = thai.id
+        val now = System.currentTimeMillis()
+        val going = TripEntity(id = "trip-go", name = "Идёт", country = "", currency = "THB", start = now - 86_400_000L)   // поездка до 2.0: без даты конца, режим AUTO
+        dao.upsertTrip(going)
         val rid = receipt()
         ReceiptSaver.confirm(ReceiptSaver.Draft(rid, "Столовая", System.currentTimeMillis(), "KZT", 220.0, items(), ReceiptPlan.Mode.ITEMS, false, acc, null))
         val before = dao.opsOfReceipt(rid)
-        assertTrue(before.all { it.tripId == thai.id })                       // прежнее поведение без выбора: активное путешествие
+        assertTrue(before.all { it.tripId == going.id })                      // без выбора на экране: поездка по датам и режиму AUTO
         val bal = balances(listOf(acc), dao.operationsOnce(), emptyList())[acc.id]!!
         assertEquals(4, ReceiptSaver.setTrip(before.map { it.id }, null))     // весь чек — вне путешествия
         val after = dao.opsOfReceipt(rid)
@@ -115,14 +117,57 @@ class TravelReceiptTest {
         assertEquals(0, ReceiptSaver.setTrip(before.map { it.id }, null))     // повтор — без изменений
     }
 
-    @Test fun tripStatus_order() {
-        val now = 1_000_000_000_000L
-        val a = TripEntity(id = "a", name = "A", country = "", currency = "", start = now - 1000)
-        val p = TripEntity(id = "p", name = "P", country = "", currency = "", start = now + 1000)
-        val f = TripEntity(id = "f", name = "F", country = "", currency = "", start = now - 5000, end = now - 2000)
-        assertEquals(TripStatus.State.ACTIVE, TripStatus.of(a, "a", now)); assertEquals(TripStatus.State.PLANNED, TripStatus.of(p, "a", now))
-        assertEquals(TripStatus.State.FINISHED, TripStatus.of(f, "a", now))
-        assertEquals(listOf("a", "p", "f"), TripStatus.ordered(listOf(f, p, a), "a", now).map { it.first.id })
-        assertNull(TripStatus.defaultFor(listOf(f), "f"))                      // завершённое — не по умолчанию
+    @Test fun tripStatus_byDates_overlapNotPicked() {
+        val day = 86_400_000L
+        val now = TripStatus.dayStart(System.currentTimeMillis()) + 12 * 3_600_000L
+        val p = TripEntity(id = "p", name = "P", country = "", currency = "THB", start = now + 10 * day, end = now + 20 * day)
+        val a = TripEntity(id = "a", name = "A", country = "", currency = "THB", start = now - day, end = now + 2 * day)
+        val f = TripEntity(id = "f", name = "F", country = "", currency = "", start = now - 30 * day, end = now - 20 * day)
+        assertEquals(TripStatus.State.PLANNED, TripStatus.of(p, now)); assertEquals(TripStatus.State.ACTIVE, TripStatus.of(a, now))
+        assertEquals(TripStatus.State.FINISHED, TripStatus.of(f, now))
+        assertEquals(TripStatus.State.ACTIVE, TripStatus.of(a, TripStatus.dayEnd(a.end!!)))          // день завершения входит в поездку
+        assertEquals(TripStatus.State.FINISHED, TripStatus.of(a, TripStatus.dayEnd(a.end!!) + 1))
+        assertEquals(listOf("a", "p", "f"), TripStatus.ordered(listOf(f, p, a), now = now).map { it.first.id })
+        val b = a.copy(id = "b", name = "B")
+        assertEquals(null, TripStatus.singleAt(listOf(a, b), now))                                     // пересечение — не выбирать произвольно
+    }
+
+    @Test fun rules_modes_exceptions_evidence() {
+        var store = "{}"
+        TripRules.store = { store }; TripRules.save = { store = it }
+        try {
+            val now = System.currentTimeMillis()
+            val t = TripEntity(id = "t", name = "Таиланд", country = "Таиланд", currency = "THB", start = now - 86_400_000L, end = now + 5 * 86_400_000L)
+            val kaspi = AccountEntity(id = "k", name = "Kaspi Gold", currency = "KZT"); val cash = AccountEntity(id = "c", name = "Наличные ฿", currency = "THB")
+            assertEquals(TripRules.Mode.AUTO, TripRules.modeOf("t"))                                     // поездка до 2.0 — как работала
+            assertTrue(TripRules.suggest(now, kaspi, null, false, listOf(t), emptyList())!!.confident)
+            assertNull(TripRules.suggest(now, kaspi, null, true, listOf(t), emptyList()))               // рассрочка/регулярный — никогда сам
+            assertNull(TripRules.suggest(now + 30 * 86_400_000L, kaspi, null, false, listOf(t), emptyList()))   // после завершения — нет
+            TripRules.setMode("t", TripRules.Mode.SMART)
+            assertTrue(TripRules.suggest(now, cash, null, false, listOf(t), emptyList())!!.confident)    // счёт в местной валюте
+            assertFalse(TripRules.suggest(now, kaspi, "cat", false, listOf(t), emptyList())!!.confident) // только даты — недостаточно
+            val hist = (1..4).map { OperationEntity(type = OpType.EXPENSE, amount = 1.0, currency = "KZT", amountBase = 1.0, accountId = "k", categoryId = "hotel", date = now, tripId = "old") }
+            assertTrue(TripRules.suggest(now, kaspi, "hotel", false, listOf(t), hist)!!.confident)       // категория обычно в поездках
+            TripRules.setMode("t", TripRules.Mode.MANUAL)
+            assertNull(TripRules.suggest(now, cash, null, false, listOf(t), emptyList()))
+            TripRules.merge("""{"t":{"mode":"AUTO"},"x":{"mode":"SMART"}}""")                        // копия не перезаписывает свои настройки
+            assertEquals(TripRules.Mode.MANUAL, TripRules.modeOf("t")); assertEquals(TripRules.Mode.SMART, TripRules.modeOf("x"))
+        } finally {
+            TripRules.store = { MonetaApp.instance.prefs.tripRules }; TripRules.save = { MonetaApp.instance.prefs.tripRules = it }
+        }
+    }
+
+    @Test fun stats_fullCost_beforeDuringAfter_refunds_perDayOnlyDuring() {
+        val day = 86_400_000L
+        val s0 = TripStatus.dayStart(System.currentTimeMillis()) - 20 * day
+        val t = TripEntity(id = "t", name = "T", country = "", currency = "THB", start = s0, end = TripStatus.dayEnd(s0 + 9 * day))    // 10 дней
+        fun e(v: Double, d: Long, type: String = OpType.EXPENSE) = OperationEntity(type = type, amount = v, currency = "KZT", amountBase = v, accountId = "a", categoryId = "c", date = d, tripId = "t")
+        val ops = listOf(e(200000.0, s0 - 30 * day), e(100000.0, s0 + day), e(50000.0, s0 + 5 * day), e(5000.0, s0 + 12 * day), e(15000.0, s0 + 13 * day, OpType.INCOME),
+            OperationEntity(type = OpType.EXPENSE, amount = 999.0, currency = "KZT", amountBase = 999.0, accountId = "a", categoryId = "c", date = s0 + day))  // не в поездке
+        val st = TripStats.of(t, ops, { it })
+        assertEquals(355000.0, st.total, 0.0); assertEquals(200000.0, st.before, 0.0); assertEquals(150000.0, st.during, 0.0); assertEquals(5000.0, st.after, 0.0)
+        assertEquals(15000.0, st.refunds, 0.0); assertEquals(340000.0, st.net, 0.0)
+        assertEquals(15000.0, st.perDay!!, 1e-9)                                                          // 150 000 / 10 дней, без билетов заранее
+        assertEquals(10, st.days)
     }
 }

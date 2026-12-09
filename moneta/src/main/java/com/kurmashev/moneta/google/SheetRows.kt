@@ -33,7 +33,9 @@ object SheetRows {
     const val DASH = "Дашборд"
     const val RECEIPTS = "Чеки"
     const val TRIPS = "Путешествия"
-    val TRIPS_HEADER = listOf("ID", "Поездка", "Страна", "Валюта", "Начало", "Конец", "Дней", "Потрачено", "Потрачено, местн.", "В день")
+    /** Travel Engine 2.0: A–F читаются при восстановлении (как раньше); K–N — возвраты, полная стоимость, бюджет, режим привязки */
+    val TRIPS_HEADER = listOf("ID", "Поездка", "Страна", "Валюта", "Начало", "Конец", "Дней", "Потрачено", "Потрачено, местн.", "В день поездки",
+        "Возвраты", "Полная стоимость", "Бюджет", "Привязка")
 
     val RECEIPTS_HEADER = listOf("ID", "Дата", "Магазин", "Сумма", "Валюта", "Позиций", "Счёт", "Фото чека", "Товары")
 
@@ -171,7 +173,7 @@ object TripTables {
      */
     fun build(
         trips: List<TripEntity>, ops: List<OperationEntity>, cats: List<CategoryEntity>, rates: List<RateEntity>,
-        base: String, tz: TimeZone, now: Long = System.currentTimeMillis()
+        base: String, tz: TimeZone, now: Long = System.currentTimeMillis(), budgets: List<BudgetEntity> = emptyList()
     ): TripSheet {
         val rows = ArrayList<List<Any>>()
         val titles = ArrayList<Int>(); val heads = ArrayList<Int>(); val totals = ArrayList<Int>()
@@ -181,12 +183,16 @@ object TripTables {
         fun local(v: Double, cur: String) = Rates.convertLatest(rates, v, base, cur)?.let { r0(it) } ?: ""
 
         heads += rows.size
-        rows += SheetRows.TRIPS_HEADER.mapIndexed { i, h -> if (i == 7 || i == 9) "$h, ${symbol(base)}" else h }
+        rows += SheetRows.TRIPS_HEADER.mapIndexed { i, h -> if (i == 7 || i == 9 || i == 10 || i == 11) "$h, ${symbol(base)}" else h }
         val sorted = trips.sortedByDescending { it.start }
         sorted.forEach { t ->
-            val spent = ops.filter { it.tripId == t.id && it.type == OpType.EXPENSE }.sumOf { it.amountBase }
+            // всё — из связанных операций; копий сумм нет. «В день поездки» — только траты в даты поездки
+            val st = TripStats.of(t, ops, { root[it] ?: it }, now)
+            val budget = budgets.firstOrNull { it.tripId == t.id && it.categoryId == null && !it.deleted }
             rows += listOf(t.id, t.name, t.country, t.currency, SheetRows.msToSerial(t.start, tz),
-                t.end?.let { SheetRows.msToSerial(it, tz) } ?: "идёт", days(t), r0(spent), local(spent, t.currency), r0(spent / days(t)))
+                t.end?.let { SheetRows.msToSerial(it, tz) } ?: "идёт", st.days, r0(st.total), local(st.total, t.currency),
+                st.perDay?.let { r0(it) } ?: "", r0(st.refunds), r0(st.net),
+                budget?.let { "${r0(it.amount).toLong()} ${it.currency}" } ?: "", TripRules.modeOf(t.id).name)
         }
         sorted.forEach { t ->
             val exp = ops.filter { it.tripId == t.id && it.type == OpType.EXPENSE }

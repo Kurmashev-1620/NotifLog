@@ -46,11 +46,11 @@ object Pro {
     val SHEETS = listOf(
         SheetFormat.SheetDef(Boards.DASH_ID, SheetRows.DASH, true, 14),
         SheetFormat.SheetDef(Boards.OVERVIEW_ID, OVERVIEW, true, 12),
-        SheetFormat.SheetDef(1, SheetRows.OPS, false, 17),
+        SheetFormat.SheetDef(1, SheetRows.OPS, false, 18),
         SheetFormat.SheetDef(2, SheetRows.TRANSFERS, false, 11),
         SheetFormat.SheetDef(3, SheetRows.ACCOUNTS, false, 12),
         SheetFormat.SheetDef(4, SheetRows.CATEGORIES, false, 10),
-        SheetFormat.SheetDef(6, SheetRows.TRIPS, false, 10),
+        SheetFormat.SheetDef(6, SheetRows.TRIPS, false, 14),
         SheetFormat.SheetDef(5, SheetRows.RECEIPTS, false, 9),
         SheetFormat.SheetDef(ReceiptTables.ITEMS_ID, ReceiptTables.ITEMS, false, 14),
         SheetFormat.SheetDef(ReceiptTables.MERCHANTS_ID, ReceiptTables.MERCHANTS, false, 10),
@@ -464,6 +464,22 @@ object Pro {
         } else { b.put(r, 1, "Регулярные платежи не настроены."); b.style(r, r + 1, 1, 2, St.MUTED); r++ }
         r++
 
+        // Travel Engine 2.0: путешествия — полная стоимость каждой поездки из связанных операций
+        val tripsLive = i.trips.filter { !it.deleted }
+        if (tripsLive.isNotEmpty()) {
+            b.section(r, 1, 10, "Путешествия")
+            val rootMap = rootMap(i.cats)
+            r = b.table(r + 1, 1, listOf("Путешествие", "Начало", "Конец", "Этап", "Расходы", "Возвраты", "Полная стоимость", "Бюджет"),
+                TripStatus.ordered(tripsLive, now = i.now.timeInMillis).map { (t, st) ->
+                    val s = TripStats.of(t, i.ops, { rootMap[it] ?: it }, i.now.timeInMillis)
+                    val bu = i.budgets.firstOrNull { it.tripId == t.id && it.categoryId == null && !it.deleted }
+                    listOf<Any?>(t.name, i.serial(t.start), t.end?.let { i.serial(it) } ?: "", st.label, i.r0(s.total), i.r0(s.refunds), i.r0(s.net),
+                        bu?.let { Rates.convertLatest(i.rates, it.amount, it.currency, i.base)?.let { v -> i.r0(v) } } ?: "")
+                }, mapOf(1 to DATE, 2 to DATE, 4 to NUM, 5 to NUM, 6 to NUM, 7 to NUM))
+            b.put(r, 1, "Полная стоимость — все привязанные расходы до, во время и после поездки минус возвраты; переводы между своими счетами не входят.")
+            b.style(r, r + 1, 1, 2, St.NOTE); r += 2
+        }
+
         // 5.7 последние операции
         b.section(r, 1, 10, "Последние операции")
         val accs = (i.accounts).associateBy { it.id }
@@ -507,6 +523,8 @@ object Pro {
 
     /** Столбец Q листа «Операции» (добавлен в конец, приложение пересчитывает): категория верхнего уровня — для фильтра по категории */
     const val OPS_ROOT_HEADER = "Категория (верхний уровень)"
+    /** Travel Engine 2.0: стабильная связь операции с путешествием (столбец R) */
+    const val OPS_TRIP_HEADER = "ID поездки"
     fun rootOf(o: OperationEntity, i: Boards.Input): String = i.rootName(o.categoryId)
 
     /** Номер столбца → буквы A1 */

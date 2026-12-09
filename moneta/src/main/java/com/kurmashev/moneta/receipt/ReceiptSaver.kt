@@ -41,7 +41,8 @@ object ReceiptSaver {
         val dao = MonetaApp.dao
         val base = app.prefs.baseCurrency
         if (d.total <= 0) return Outcome.Error("Проверьте итог чека")
-        val active = app.prefs.activeTripId.ifEmpty { null }
+        // без выбора на экране (старые вызовы): уверенное предложение по датам и режиму поездки
+        val active = if (d.trips != null) null else TripRules.suggest(d.date, d.account, null, false, dao.tripsOnce(), emptyList())?.takeIf { it.confident }?.trip?.id
         val lines = ReceiptPlan.build(d.items, d.total, d.mode, d.store.trim(), d.trips ?: d.items.map { active })
         if (lines.isEmpty()) return Outcome.Error("Нет позиций")
         val link = d.linkOpId?.let { dao.operationById(it) }?.takeIf { !it.deleted && it.receiptId == null }

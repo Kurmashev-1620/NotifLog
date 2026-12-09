@@ -86,7 +86,9 @@ object PushProcessor {
         val p = p0.copy(merchant = PushRouting.cleanMerchant(p0.merchant, accounts))
         val full = Classifier.spaces("$title\n$text")
         val d = PushRouting.decide(full, p, accounts, rule?.accountId)
-        val trip = MonetaApp.instance.prefs.activeTripId.ifEmpty { null }
+        // Travel Engine 2.0: поездка — по её датам и режиму привязки (уверенное предложение), а не «всё в активную поездку»
+        suspend fun tripFor(acc: AccountEntity?, cat: String?): String? =
+            TripRules.suggest(time, acc, cat, false, dao.tripsOnce(), dao.operationsOnce())?.takeIf { it.confident }?.trip?.id
         val name = sourceName(pkg, app, title)
 
         // Вторая половина перевода между своими счетами: списание с одного и зачисление на другой пришли
@@ -149,7 +151,7 @@ object PushProcessor {
                     dao.upsertOperation(OperationEntity(
                         type = OpType.EXPENSE, amount = -p.amount, currency = cur, amountBase = r2(-p.amount * rate), rate = rate,
                         accountId = account.id, categoryId = cat, date = time, comment = "Возврат: ${p.merchant.ifBlank { orig?.comment ?: "" }}".trimEnd(' ', ':'),
-                        tags = "возврат", source = Source.PUSH, tripId = orig?.tripId ?: trip
+                        tags = "возврат", source = Source.PUSH, tripId = orig?.tripId ?: tripFor(account, cat)
                     ))
                     return true
                 }
@@ -161,7 +163,7 @@ object PushProcessor {
                     type = c.type, amount = p.amount, currency = cur, amountBase = r2(p.amount * rate), rate = rate,
                     accountId = account.id, categoryId = c.id, date = time,
                     comment = (if (p.kind == TxKind.CASHBACK) "Кешбэк" else "Комиссия") + if (p.merchant.isNotBlank()) ": ${p.merchant}" else "",
-                    source = Source.PUSH, tripId = trip
+                    source = Source.PUSH, tripId = if (p.kind == TxKind.CASHBACK) null else tripFor(account, c.id)
                 ))
                 return true
             }
@@ -191,7 +193,7 @@ object PushProcessor {
             OperationEntity(
                 type = type, amount = p.amount, currency = cur, amountBase = r2(p.amount * rate), rate = rate,
                 accountId = account.id, categoryId = cat.id, date = time, comment = p.merchant,
-                source = Source.PUSH, tripId = trip
+                source = Source.PUSH, tripId = tripFor(account, cat.id)
             )
         ))
         // Комиссия отдельной строкой в том же уведомлении — отдельная операция (сумма покупки её не включает)
@@ -200,7 +202,7 @@ object PushProcessor {
             dao.upsertOperation(OperationEntity(
                 type = f.type, amount = p.fee, currency = cur, amountBase = r2(p.fee * rate), rate = rate,
                 accountId = account.id, categoryId = f.id, date = time + 1,
-                comment = "Комиссия" + if (p.merchant.isNotBlank()) ": ${p.merchant}" else "", source = Source.PUSH, tripId = trip
+                comment = "Комиссия" + if (p.merchant.isNotBlank()) ": ${p.merchant}" else "", source = Source.PUSH, tripId = tripFor(account, f.id)
             ))
         }
         return true
@@ -231,7 +233,7 @@ object PushProcessor {
             OperationEntity(
                 type = type, amount = amount, currency = cur, amountBase = r2(amount * rate), rate = rate,
                 accountId = account.id, categoryId = category.id, date = item.time, comment = item.merchant,
-                source = Source.PUSH, tripId = MonetaApp.instance.prefs.activeTripId.ifEmpty { null }
+                source = Source.PUSH, tripId = TripRules.suggest(item.time, account, category.id, false, dao.tripsOnce(), dao.operationsOnce())?.takeIf { it.confident }?.trip?.id
             )
         ))
         if (rememberAccount) dao.upsertSourceRule(SourceRuleEntity(item.sourceKey, item.app, account.id, 1))

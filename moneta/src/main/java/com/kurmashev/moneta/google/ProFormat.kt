@@ -70,9 +70,9 @@ object ProFormat {
 
     val TECH = listOf(
         // Операции: ID Дата Тип Сумма Валюта Сумма_в_осн Курс Категория Счёт Комментарий Теги Источник Изменено Поездка ID_счёта ID_чека Категория_верх
-        Tech(1, 17, listOf(1..1 to 140, 2..2 to 80, 3..3 to 110, 4..4 to 70, 5..5 to 120, 6..6 to 90, 7..8 to 170, 9..9 to 280, 10..10 to 150,
-            11..11 to 110, 12..12 to 140, 13..13 to 150, 14..15 to 120, 16..16 to 190),
-            money = listOf(3..3, 5..5), dateTime = listOf(1..1, 12..12), muted = listOf(11..12, 14..16), frozenCols = 2),
+        Tech(1, 18, listOf(1..1 to 140, 2..2 to 80, 3..3 to 110, 4..4 to 70, 5..5 to 120, 6..6 to 90, 7..8 to 170, 9..9 to 280, 10..10 to 150,
+            11..11 to 110, 12..12 to 140, 13..13 to 150, 14..15 to 120, 16..16 to 190, 17..17 to 120),
+            money = listOf(3..3, 5..5), dateTime = listOf(1..1, 12..12), muted = listOf(11..12, 14..17), frozenCols = 2),
         Tech(2, 11, listOf(1..1 to 140, 2..3 to 170, 4..4 to 110, 5..5 to 70, 6..6 to 110, 7..7 to 70, 8..8 to 260, 9..10 to 120),
             money = listOf(4..4, 6..6), dateTime = listOf(1..1), muted = listOf(9..10), frozenCols = 2),
         Tech(3, 12, listOf(1..1 to 200, 2..2 to 70, 3..5 to 140, 6..6 to 90, 7..7 to 90, 8..8 to 220, 9..9 to 80, 10..10 to 130, 11..11 to 90),
