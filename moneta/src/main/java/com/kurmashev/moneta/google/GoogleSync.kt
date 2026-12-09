@@ -515,7 +515,8 @@ object GoogleSync {
 
     // ======================= Professional Light =======================
 
-    const val PRO_LAYOUT = 1
+    /** 2 — пункт «Все» в фильтрах; при переходе строки фильтров приводятся к значениям по умолчанию */
+    const val PRO_LAYOUT = 2
     const val TEST_TITLE = "ZENI — тест светлого оформления"
 
     /**
@@ -573,18 +574,18 @@ object GoogleSync {
         Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", ProFormat.layout(sheets, title)))
         try { Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", ProFormat.theme())) }
         catch (e: GoogleApiException) { if (e.code == 401) throw e }
-        // фильтры: значения владельца остаются; пустые при первом применении — текущий год
+        // Фильтры. Сохраняются между синхронизациями; при первом применении и при смене версии раскладки строка фильтров
+        // очищается целиком: на месте строки 6 у прежнего (тёмного) оформления стояли карточки с числами, и они попадали
+        // в фильтры (год «6675307», дата «30.12.1899»). Значения по умолчанию: текущий год, остальное — «Все».
         val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        val first = !prefs.sheetLayoutPro.split(';').any { it.endsWith(":$id") }
-        if (first) {
-            val dash = try { read(token, id, "'${SheetRows.DASH}'!B6:H6") } catch (_: Exception) { emptyList() }
-            val over = try { read(token, id, "'${Pro.OVERVIEW}'!B6:C6") } catch (_: Exception) { emptyList() }
+        if (!prefs.sheetLayoutPro.split(';').contains(mark)) {
+            Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(listOf(
+                "'${SheetRows.DASH}'!A6:Z6", "'${Pro.OVERVIEW}'!A6:Z6"))))
+            val all = Pro.ALL
             val data = JSONArray()
-            if (dash.flatten().all { it == null || it.toString().isBlank() })
-                data.put(JSONObject().put("range", "'${SheetRows.DASH}'!B6").put("values", JSONArray(listOf(JSONArray(listOf(year))))))
-            if (over.flatten().all { it == null || it.toString().isBlank() })
-                data.put(JSONObject().put("range", "'${Pro.OVERVIEW}'!B6").put("values", JSONArray(listOf(JSONArray(listOf(year))))))
-            if (data.length() > 0) Http.json("POST", "$SHEETS/$id/values:batchUpdate", token, JSONObject().put("valueInputOption", "RAW").put("data", data))
+                .put(JSONObject().put("range", "'${SheetRows.DASH}'!B6:H6").put("values", JSONArray(listOf(JSONArray(listOf(year, all, "", "", all, all, all))))))
+                .put(JSONObject().put("range", "'${Pro.OVERVIEW}'!B6:C6").put("values", JSONArray(listOf(JSONArray(listOf(year, all))))))
+            Http.json("POST", "$SHEETS/$id/values:batchUpdate", token, JSONObject().put("valueInputOption", "RAW").put("data", data))
         }
         try { writeAnalysis(token, id, SheetFormat.LIGHT) } catch (e: GoogleApiException) { if (e.code == 401) throw e }
         try { Http.json("PATCH", "$DRIVE/files/$id", token, JSONObject().put("name", title)) } catch (_: Exception) {}

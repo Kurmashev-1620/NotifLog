@@ -173,12 +173,12 @@ object ProFormat {
         fun ref(a1: String) = JSONObject().put("type", "ONE_OF_RANGE").put("values", JSONArray(listOf(JSONObject().put("userEnteredValue", a1))))
         fun list(vararg v: String) = JSONObject().put("type", "ONE_OF_LIST").put("values", JSONArray(v.map { JSONObject().put("userEnteredValue", it) }))
         val k = "='${Pro.CALC}'!"
-        val months = (1..12).map { it.toString() }.toTypedArray()
+        val months = (listOf(Pro.ALL) + (1..12).map { it.toString() }).toTypedArray()
         val d = Boards.DASH_ID; val o = Boards.OVERVIEW_ID
         return listOf(
             rule(d, 1, ref("$k\$AN\$2:\$AN\$60")), rule(d, 2, list(*months)),
             rule(d, 3, JSONObject().put("type", "DATE_IS_VALID")), rule(d, 4, JSONObject().put("type", "DATE_IS_VALID")),
-            rule(d, 5, ref("$k\$AM\$2:\$AM\$60")), rule(d, 6, ref("='${SheetRows.ACCOUNTS}'!\$B\$2:\$B")), rule(d, 7, ref("$k\$AL\$2:\$AL\$200")),
+            rule(d, 5, ref("$k\$AM\$2:\$AM\$60")), rule(d, 6, ref("$k\$AO\$2:\$AO\$200")), rule(d, 7, ref("$k\$AL\$2:\$AL\$200")),
             rule(o, 1, ref("$k\$AN\$2:\$AN\$60")), rule(o, 2, list(*months)))
     }
 
