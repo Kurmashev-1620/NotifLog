@@ -160,6 +160,21 @@ class ProSheetsTest {
         assertTrue(firstUnmerge9 >= 0 && freeze9 > firstUnmerge9)
     }
 
+    @Test fun filters_allOption_andGarbageIgnored() {
+        val i = input()
+        val calc = Pro.calc(i)
+        val v = calc.values()
+        // в каждом выпадающем списке первым идёт «Все»
+        listOf(37, 38, 39, 40).forEach { col -> assertEquals(Pro.ALL, v[1][col]) }
+        // ячейки фильтров читает только «Расчёты» (проверенные значения), остальные формулы — уже проверенные
+        val f = calc.formulaCells().associate { (r, c, x) -> (r to c) to x }
+        assertTrue(f.getValue(13 to 42).contains("ISNUMBER('Дашборд'!\$B\$6)"))                       // год «6675307» — не год
+        assertTrue(f.getValue(19 to 42).contains("\"${Pro.ALL}\""))
+        val direct = listOf(Pro.dashboard(i), Pro.overview(i)).flatMap { it.formulaCells() }.map { it.third } +
+            calc.formulaCells().filter { (r, c, _) -> !(c == 42 && r in 13..19) && !(c == 45 && r in 6..7) }.map { it.third }
+        assertTrue(direct.none { it.contains("'Дашборд'!\$B\$6") || it.contains("'Финансовый обзор'!\$B\$6") })
+    }
+
     @Test fun filterRows_notClearedNorWritten() {
         val d = Pro.dashboard(input())
         assertTrue(Pro.DASH_INPUT_ROW in d.inputRows)

@@ -104,11 +104,15 @@ object Pro {
     /** Ячейки фильтров дашборда: строка 6 (индекс 5), столбцы B…H */
     const val DASH_INPUT_ROW = 5
     val DASH_INPUTS = listOf("Год", "Месяц", "С даты", "По дату", "Валюта", "Счёт", "Категория")
-    private val fYear = "${D}\$B\$6"; private val fMonth = "${D}\$C\$6"; private val fFrom = "${D}\$D\$6"; private val fTo = "${D}\$E\$6"
-    private val fCur = "${D}\$F\$6"; private val fAcc = "${D}\$G\$6"; private val fCat = "${D}\$H\$6"
+    /** Пункт «Все» в выпадающих списках — то же, что пустая ячейка */
+    const val ALL = "Все"
+    // формулы читают не сами ячейки фильтров, а их проверенные значения на «Расчётах» (AQ14…AQ20, AT7…AT8):
+    // «Все», пусто и мусор (не год, не месяц, не дата) — «без фильтра»
+    private val fYear = "${K}\$AQ\$14"; private val fMonth = "${K}\$AQ\$15"; private val fFrom = "${K}\$AQ\$16"; private val fTo = "${K}\$AQ\$17"
+    private val fCur = "${K}\$AQ\$18"; private val fAcc = "${K}\$AQ\$19"; private val fCat = "${K}\$AQ\$20"
     /** Фильтры обзора: строка 6 (индекс 5), столбцы B…C */
     const val OVER_INPUT_ROW = 5
-    private val vYear = "${V}\$B\$6"; private val vMonth = "${V}\$C\$6"
+    private val vYear = "${K}\$AT\$7"; private val vMonth = "${K}\$AT\$8"
 
     // фильтры, кроме периода (валюта, счёт, категория верхнего уровня или подкатегория)
     private val REST = "((($fCur=\"\")+($OE=$fCur))>0)*((($fAcc=\"\")+($OI=$fAcc))>0)*((($fCat=\"\")+($OQ=$fCat)+($OH=$fCat))>0)"
@@ -214,9 +218,21 @@ object Pro {
         b.put(0, 34, "Категория"); b.put(0, 35, "Доходы"); b.formula(1, 34, group("Доход", "$PERIOD*$REST", AMT, 12))
         // списки для выпадающих фильтров: категории верхнего уровня, валюты, годы
         val roots = i.cats.filter { it.parentId == null && !it.deleted }.map { it.name }.distinct().sorted()
-        b.put(0, 37, "Категории"); roots.forEachIndexed { k, n -> b.put(k + 1, 37, n) }
-        b.put(0, 38, "Валюты"); (i.ops.map { it.currency } + i.accounts.map { it.currency }).distinct().sorted().forEachIndexed { k, n -> b.put(k + 1, 38, n) }
-        b.put(0, 39, "Годы"); c.years.reversed().forEachIndexed { k, y -> b.put(k + 1, 39, y) }
+        b.put(0, 37, "Категории"); (listOf(ALL) + roots).forEachIndexed { k, n -> b.put(k + 1, 37, n) }
+        b.put(0, 38, "Валюты"); (listOf(ALL) + (i.ops.map { it.currency } + i.accounts.map { it.currency }).distinct().sorted()).forEachIndexed { k, n -> b.put(k + 1, 38, n) }
+        b.put(0, 39, "Годы"); (listOf<Any>(ALL) + c.years.reversed()).forEachIndexed { k, y -> b.put(k + 1, 39, y) }
+        b.put(0, 40, "Счета"); (listOf(ALL) + c.active.map { it.name }.distinct()).forEachIndexed { k, n -> b.put(k + 1, 40, n) }
+        // проверенные значения фильтров (их читают все формулы): «Все», пусто и неверные значения — без фильтра
+        val dIn = "'${SheetRows.DASH}'!"; val oIn = "'$OVERVIEW'!"
+        fun num(cell: String, lo: Int, hi: Int) = "=IF(ISNUMBER($cell),IF(AND($cell>=$lo,$cell<=$hi),$cell,\"\"),\"\")"
+        fun txt(cell: String) = "=IF(OR($cell=\"\",$cell=\"$ALL\"),\"\",$cell)"
+        listOf("Фильтр: год", "Фильтр: месяц", "Фильтр: с даты", "Фильтр: по дату", "Фильтр: валюта", "Фильтр: счёт", "Фильтр: категория")
+            .forEachIndexed { k, l -> b.put(13 + k, 41, l) }
+        b.formula(13, 42, num("${dIn}\$B\$6", 1990, 2100)); b.formula(14, 42, num("${dIn}\$C\$6", 1, 12))
+        b.formula(15, 42, num("${dIn}\$D\$6", 36526, 73051)); b.formula(16, 42, num("${dIn}\$E\$6", 36526, 73051))
+        b.formula(17, 42, txt("${dIn}\$F\$6")); b.formula(18, 42, txt("${dIn}\$G\$6")); b.formula(19, 42, txt("${dIn}\$H\$6"))
+        b.put(6, 44, "Фильтр: год"); b.put(7, 44, "Фильтр: месяц")
+        b.formula(6, 45, num("${oIn}\$B\$6", 1990, 2100)); b.formula(7, 45, num("${oIn}\$C\$6", 1, 12))
         // период дашборда [AQ2, AQ3) и показатели AQ4…
         b.put(0, 41, "Дашборд"); b.put(1, 41, "С"); b.put(2, 41, "До (не включая)")
         b.formula(1, 42, "=IF($fFrom<>\"\",$fFrom,IF($fYear=\"\",DATE(1900,1,1),DATE($fYear,IF($fMonth=\"\",1,$fMonth),1)))")
@@ -265,7 +281,7 @@ object Pro {
         DASH_INPUTS.forEachIndexed { k, l -> b.put(4, 1 + k, l) }
         b.style(4, 5, 1, 8, St.HEAD)
         b.inputRows += DASH_INPUT_ROW
-        b.put(4, 8, "Пусто — всё время, все валюты, счета и категории. Капитал — всегда по всем счетам.")
+        b.put(4, 8, "«Все» или пусто — без фильтра. Капитал — всегда по всем счетам.")
         b.style(4, 5, 8, 13, St.NOTE)
         b.formula(6, 1, "=\"Период: \"&${K}AQ11&\" · суммы в \"&${K}AQ12"); b.style(6, 7, 1, 2, St.MUTED)
         // капитал сейчас (не зависит от фильтров) — по назначенным типам счетов
@@ -327,12 +343,12 @@ object Pro {
         val b = Board(Boards.OVERVIEW_ID, OVERVIEW)
         val c = Calc(i)
         val m = i.money
-        b.widths[0] = 16; b.widths[1] = 240; b.widths[2] = 170; (3..10).forEach { b.widths[it] = 124 }; b.widths[11] = 16
+        b.widths[0] = 16; b.widths[1] = 240; b.widths[2] = 170; (3..10).forEach { b.widths[it] = 140 }; b.widths[11] = 16
         b.heights[0] = 8
         b.put(1, 1, "Финансовый обзор"); b.style(1, 2, 1, 2, St.TITLE); b.heights[1] = 44
         b.put(2, 1, stamp(i)); b.style(2, 3, 1, 2, St.SUBTITLE)
         b.put(4, 1, "Год"); b.put(4, 2, "Месяц"); b.style(4, 5, 1, 3, St.HEAD)
-        b.put(4, 3, "Период для показателей и категорий. Пусто — всё время."); b.style(4, 5, 3, 4, St.NOTE)
+        b.put(4, 3, "Период для показателей и категорий. «Все» в поле «Год» — всё время."); b.style(4, 5, 3, 4, St.NOTE)
         b.inputRows += OVER_INPUT_ROW
 
         // 5.1 общие показатели
