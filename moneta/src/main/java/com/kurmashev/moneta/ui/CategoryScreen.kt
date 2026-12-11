@@ -1,6 +1,7 @@
 package com.kurmashev.moneta.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -109,12 +110,9 @@ fun CategoryScreen(
             // UI-010: количество операций и сортировка
             if (list.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${list.size} ${plural(list.size, "операция", "операции", "операций")}", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                // смена сортировки: сначала список встаёт в начало, потом меняется порядок —
-                // иначе LazyColumn держится за первую видимую операцию, прыгает к ней и прячет заголовок «Сегодня»
-                fun sortBy(v: Boolean) { if (byAmount != v) scope.launch { list2.scrollToItem(0); byAmount = v } }
-                Chip("По дате", !byAmount) { sortBy(false) }
-                Spacer(Modifier.width(6.dp))
-                Chip("По сумме", byAmount) { sortBy(true) }
+                // один источник — byAmount: выбор меняется сразу, без перетекания цвета, пульсации и «отскока» нажатия;
+                // список сразу встаёт в начало (у режимов разные ключи, поэтому LazyColumn не прыгает к старой строке)
+                SortToggle(byAmount) { v -> if (byAmount != v) { byAmount = v; scope.launch { list2.scrollToItem(0) } } }
             }
         }
         if (list.isEmpty()) {
@@ -168,5 +166,26 @@ fun CategoryScreen(
             modifier = Modifier.size(Z.fab)
         ) { Icon(Icons.Filled.Add, "Добавить в «${cat.name}»") }
     }
+    }
+}
+
+/** UI-010: «По дате / По сумме». Подсветка, цвет и жирность текста берутся из одного значения и меняются в одном кадре —
+ *  без анимации цвета, ripple и масштаба нажатия, чтобы выбор не «мигал» между кнопками. */
+@Composable
+private fun SortToggle(byAmount: Boolean, onSelect: (Boolean) -> Unit) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(false to "По дате", true to "По сумме").forEach { (v, label) ->
+            val sel = v == byAmount
+            Box(
+                Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(50)).background(if (sel) C.Gold else ZC.Elevated)
+                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
+                        if (!sel) { Haptic.tick(view); onSelect(v) }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
+            ) { Text(label, color = if (sel) C.OnAccent else C.Text, fontSize = 13.sp,
+                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1) }
+        }
     }
 }
