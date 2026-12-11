@@ -234,7 +234,6 @@ object IconLibrary {
             Cast трансляция
             Earbuds беспроводные наушники
             SettingsRemote пульт
-            Flashlight фонарик
         """.trimIndent()),
         g("computers", "Компьютеры", """
             Computer компьютер пк
@@ -278,7 +277,6 @@ object IconLibrary {
             Schema схема
             Functions функция формула
             Commit коммит git
-            GitHub гитхаб
             Android андроид приложение
             Apps приложения
         """.trimIndent()),
@@ -402,7 +400,6 @@ object IconLibrary {
             LocalHospital больница здоровье врач
             MedicalServices медицина аптечка
             Medication лекарства таблетки
-            MedicationLiquid лекарство сироп
             Vaccines прививка шприц
             Healing лечение пластырь
             HealthAndSafety страховка здоровье
@@ -443,7 +440,6 @@ object IconLibrary {
             Style стиль мода
             Backpack рюкзак
             Umbrella зонт
-            Steps обувь кроссовки шаги
         """.trimIndent()),
         g("home", "Дом", """
             Home дом квартира жильё
@@ -586,7 +582,6 @@ object IconLibrary {
             Quiz викторина
             Castle замок
             Diamond кристалл
-            Stadia игры облако
         """.trimIndent()),
         g("finance", "Финансы", """
             AttachMoney деньги доллар
