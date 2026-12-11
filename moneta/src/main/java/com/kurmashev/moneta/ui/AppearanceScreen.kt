@@ -89,6 +89,11 @@ fun AppearanceScreen(onAppIcon: () -> Unit = {}, onBack: () -> Unit) {
             Segmented(listOf("Выключен" to false, "Короткий сигнал" to true), Appearance.sounds) { set { Appearance.sounds = it }; if (it) SaveSound.play() }
             Text("Если в системе включено «Удалить анимации», карточка появляется без движения. Сигнал звучит по громкости мультимедиа.",
                 color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            Section("Мой прогресс: уровни и достижения")
+            Segmented(listOf("Включён" to true, "Выключен" to false), Appearance.game) { set { Appearance.game = it } }
+            Text("Опыт начисляется за аккуратный учёт: записи, чеки, сверки и обзоры. Траты на него не влияют. " +
+                "Выключите, если не нужно, — данные учёта от этого не меняются.",
+                color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(24.dp))
             Text("Настройки сохраняются сразу и действуют на всех экранах.", color = C.Dim, fontSize = 12.sp,
                 modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)

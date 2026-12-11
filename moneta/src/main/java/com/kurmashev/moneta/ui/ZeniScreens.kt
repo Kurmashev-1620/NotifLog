@@ -234,3 +234,278 @@ private fun heat(level: Int, bySpend: Boolean): Color {
     val base = if (bySpend) C.Expense else C.Income
     return base.copy(alpha = listOf(0f, 0.28f, 0.48f, 0.72f, 0.95f)[level.coerceIn(0, 4)])
 }
+
+// ======================= Мой прогресс (геймификация) =======================
+
+@Composable
+fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val ops by Store.ops.collectAsState()
+    val cats by Store.categories.collectAsState()
+    val accounts by Store.accounts.collectAsState()
+    val trips by Store.trips.collectAsState()
+    val balances by Store.balances.collectAsState()
+    val base = MonetaApp.instance.prefs.baseCurrency
+    var receipts by remember { mutableStateOf<List<ReceiptEntity>>(emptyList()) }
+    var rules by remember { mutableStateOf(0) }
+    var products by remember { mutableStateOf(0) }
+    var tick by remember { mutableStateOf(0) }          // перечитать журнал после действия
+    var toast by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        receipts = MonetaApp.dao.receiptsOnce()
+        rules = MonetaApp.dao.merchantRulesOnce().size
+        products = try { MonetaApp.instance.db.kn().productCount() } catch (_: Exception) { 0 }
+    }
+    val now = System.currentTimeMillis()
+    val week = Progress.weekKey(now)
+    val snapshot = remember(week, cats.isNotEmpty(), ops.isNotEmpty()) {
+        if (ops.isEmpty()) emptySet() else Progress.sortSnapshot(ctx, week, Progress.uncategorized(ops, cats))
+    }
+    val log = remember(tick) { Progress.load(ctx) }
+    val st = remember(ops, cats, accounts, trips, receipts, rules, products, log, snapshot) {
+        Progress.compute(Progress.Input(ops, receipts, rules, products, accounts, trips, cats, log, now), snapshot)
+    }
+    LaunchedEffect(st) {
+        val got = Progress.claimTasks(ctx, st)
+        if (got > 0) { toast = "Задание недели выполнено: +$got XP"; tick++ }
+    }
+    var reconcile by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize().background(C.Bg)) {
+        ZeniTop("Мой прогресс", null, onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!Appearance.game) {
+                ZCard {
+                    Text("Мой прогресс выключен", color = C.Text, fontWeight = FontWeight.SemiBold)
+                    Text("Включить можно в «Внешний вид» → «Мой прогресс».", color = C.Dim, fontSize = 13.sp)
+                    TextButton(onAppearance) { Text("Открыть «Внешний вид»", color = C.Gold) }
+                }
+                return@Column
+            }
+            toast?.let { t -> ZCard { Text(t, color = C.Income, fontWeight = FontWeight.SemiBold) } }
+            // уровень
+            ZCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).border(2.dp, C.Gold, RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center) {
+                        Text("${st.level.number}", color = C.Gold, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text("УРОВЕНЬ ${st.level.number}", color = C.Dim, fontSize = 11.sp, letterSpacing = 0.6.sp)
+                        Text(st.level.name, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(st.level.to?.let { "${st.xp} / $it XP" } ?: "${st.xp} XP", color = C.Gold, fontSize = 13.sp)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                val to = st.level.to
+                val frac = if (to == null) 1f else ((st.xp - st.level.from).toFloat() / (to - st.level.from)).coerceIn(0f, 1f)
+                Bar(frac)
+                Spacer(Modifier.height(6.dp))
+                Text(if (to == null) "Высший уровень" else "До следующего уровня — ${to - st.xp} XP", color = C.Dim, fontSize = 12.sp)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("${st.days}" to "Дней учёта", "${st.receipts}" to "Чеков",
+                    "${st.achievements.count { it.done }}/${st.achievements.size}" to "Достижения").forEach { (v, l) ->
+                    ZCard(Modifier.weight(1f)) {
+                        Text(v, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterHorizontally))
+                        Text(l, color = C.Dim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                    }
+                }
+            }
+            // задания недели
+            Text("Задания недели", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            st.tasks.forEach { t ->
+                ZCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(t.title, color = C.Text, fontWeight = FontWeight.SemiBold)
+                            Text(t.hint, color = C.Dim, fontSize = 12.sp)
+                        }
+                        Text(if (t.done) "✓ +${t.xp} XP" else "+${t.xp} XP", color = if (t.done) C.Income else C.Gold, fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Bar(if (t.need == 0) 1f else t.have.toFloat() / t.need)
+                    Spacer(Modifier.height(4.dp))
+                    Text("${t.have} из ${t.need}", color = C.Dim, fontSize = 12.sp)
+                    when (t.id) {
+                        "balance" -> if (!t.done) TextButton({ reconcile = true }) { Text("Сверить остатки", color = C.Gold) }
+                        "review" -> if (!t.done) TextButton({
+                            if (Progress.markWeekReview(ctx)) { toast = "Обзор недели проведён: +${Progress.XP_WEEK} XP"; tick++ }
+                        }) { Text("Обзор посмотрел", color = C.Gold) }
+                    }
+                    if (t.id == "review" && !t.done) WeekReview(ops, cats, base)
+                }
+            }
+            // обзор месяца
+            MonthReview(ops, cats, base, done = Progress.monthKey(now) in log.monthReviews) {
+                if (Progress.markMonthReview(ctx)) { toast = "Обзор месяца проведён: +${Progress.XP_MONTH} XP"; tick++ }
+            }
+            // достижения
+            Text("Достижения", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            st.achievements.chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { a ->
+                        ZCard(Modifier.weight(1f)) {
+                            Text(if (a.done) "★" else "☆", color = if (a.done) C.Gold else C.Dim, fontSize = 24.sp)
+                            Text(a.title, color = if (a.done) C.Text else C.Dim, fontWeight = FontWeight.SemiBold)
+                            Text(a.hint, color = C.Dim, fontSize = 12.sp)
+                            if (!a.done && a.progress != null) Text(a.progress, color = C.Dim, fontSize = 11.sp)
+                        }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+            // как начисляется опыт
+            Text("Как начисляется опыт", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            ZCard {
+                st.lines.forEach { l ->
+                    Row(Modifier.padding(vertical = 3.dp)) {
+                        Text(l.title, color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(if (l.each == 1) "${l.xp} XP" else "+${l.each} XP × ${l.count}", color = C.Dim, fontSize = 13.sp)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("Повторное сохранение, удаление и повторная запись той же операции опыта не дают. Операции из импорта файла не считаются.",
+                    color = C.Dim, fontSize = 12.sp)
+            }
+            Spacer(Modifier.navigationBarsPadding().height(16.dp))
+        }
+    }
+    if (reconcile) ReconcileDialog(accounts.filter { !it.hidden }, balances, onDone = { msg -> toast = msg; tick++ }) { reconcile = false }
+}
+
+@Composable
+private fun Bar(frac: Float) {
+    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(C.CardHi)) {
+        Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).fillMaxHeight().background(C.Gold))
+    }
+}
+
+@Composable
+private fun WeekReview(ops: List<OperationEntity>, cats: List<CategoryEntity>, base: String) {
+    val now = System.currentTimeMillis()
+    val ws = Progress.weekStart(now)
+    val cur = remember(ops) { ops.filter { !it.deleted && it.date >= ws } }
+    val prev = remember(ops) { ops.filter { !it.deleted && it.date >= ws - 7 * Daily.DAY && it.date < ws } }
+    val spent = cur.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase }
+    val prevSpent = prev.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase }
+    val roots = remember(cats) { rootMap(cats) }
+    val top = cur.filter { it.type == OpType.EXPENSE }.groupBy { roots[it.categoryId] ?: it.categoryId }
+        .mapValues { e -> e.value.sumOf { it.amountBase } }.filter { it.value > 0 }.maxByOrNull { it.value }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.CardHi).padding(10.dp)) {
+        Text("Эта неделя: расходы ${money(spent, base)}, операций ${cur.size}", color = C.Text, fontSize = 13.sp)
+        if (prev.isNotEmpty()) Text("Прошлая неделя: ${money(prevSpent, base)}", color = C.Dim, fontSize = 13.sp)
+        top?.let { t -> Text("Больше всего — «${cats.firstOrNull { it.id == t.key }?.name ?: "Без категории"}»: ${money(t.value, base)}", color = C.Dim, fontSize = 13.sp) }
+    }
+}
+
+@Composable
+private fun MonthReview(ops: List<OperationEntity>, cats: List<CategoryEntity>, base: String, done: Boolean, onDone: () -> Unit) {
+    val c = Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1) }
+    c.timeInMillis = startOfDay(c.timeInMillis)
+    val to = c.timeInMillis
+    c.add(Calendar.MONTH, -1)
+    val from = c.timeInMillis
+    val list = remember(ops) { ops.filter { !it.deleted && it.date >= from && it.date < to } }
+    if (list.isEmpty()) return
+    val spent = list.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase }
+    val earned = list.filter { it.type == OpType.INCOME }.sumOf { it.amountBase }
+    val roots = remember(cats) { rootMap(cats) }
+    val top = list.filter { it.type == OpType.EXPENSE }.groupBy { roots[it.categoryId] ?: it.categoryId }
+        .mapValues { e -> e.value.sumOf { it.amountBase } }.filter { it.value > 0 }.entries.sortedByDescending { it.value }.take(3)
+    ZCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Обзор месяца: ${Daily.monthTitle(c.get(Calendar.YEAR), c.get(Calendar.MONTH))}", color = C.Text,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(if (done) "✓ +${Progress.XP_MONTH} XP" else "+${Progress.XP_MONTH} XP", color = if (done) C.Income else C.Gold, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text("Расходы: ${money(spent, base)} · доходы: ${money(earned, base)}", color = C.Text, fontSize = 13.sp)
+        top.forEach { e -> Text("«${cats.firstOrNull { it.id == e.key }?.name ?: "Без категории"}» — ${money(e.value, base)}", color = C.Dim, fontSize = 13.sp) }
+        if (!done) TextButton(onDone) { Text("Обзор посмотрел", color = C.Gold) }
+    }
+}
+
+/** Сверка остатков: ZENI показывает свой остаток, пользователь сравнивает с банком. Сам ZENI ничего не меняет. */
+@Composable
+private fun ReconcileDialog(accounts: List<AccountEntity>, balances: Map<String, Double>, onDone: (String) -> Unit, onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var answered by remember { mutableStateOf(mapOf<String, Boolean>()) }
+    AlertDialog(onDismissRequest = onClose, containerColor = C.Card,
+        title = { Text("Сверка остатков", color = C.Text) },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                Text("Сравните остаток в ZENI с приложением банка.", color = C.Dim, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                accounts.forEach { a ->
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        Text(a.name, color = C.Text, fontWeight = FontWeight.Medium)
+                        Text("В ZENI: ${money(balances[a.id] ?: 0.0, a.currency)}", color = C.Dim, fontSize = 13.sp)
+                        when (answered[a.id]) {
+                            true -> Text("✓ Совпадает", color = C.Income, fontSize = 13.sp)
+                            false -> Text("Не совпадает. Проверьте последние операции этого счёта; ZENI сам ничего не исправляет.", color = C.Expense, fontSize = 12.sp)
+                            null -> Row {
+                                TextButton({
+                                    val first = Progress.markReconcile(ctx, a.id, true)
+                                    answered = answered + (a.id to true)
+                                    onDone(if (first) "Остаток «${a.name}» сверен: +${Progress.XP_RECONCILE} XP" else "Остаток «${a.name}» сверен")
+                                }) { Text("Совпадает", color = C.Gold) }
+                                TextButton({
+                                    val first = Progress.markReconcile(ctx, a.id, false)
+                                    answered = answered + (a.id to false)
+                                    onDone(if (first) "Сверка «${a.name}»: +${Progress.XP_RECONCILE} XP за проверку" else "Сверка «${a.name}» записана")
+                                }) { Text("Не совпадает", color = C.Dim) }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text("Готово", color = C.Gold) } })
+}
+
+// ======================= ZENI Wrapped =======================
+
+@Composable
+fun WrappedScreen(onBack: () -> Unit) {
+    val ops by Store.ops.collectAsState()
+    val cats by Store.categories.collectAsState()
+    val trips by Store.trips.collectAsState()
+    val base = MonetaApp.instance.prefs.baseCurrency
+    var receipts by remember { mutableStateOf<List<ReceiptEntity>>(emptyList()) }
+    LaunchedEffect(Unit) { receipts = MonetaApp.dao.receiptsOnce() }
+    val years = remember(ops) { Wrapped.years(ops) }
+    var year by remember(years) { mutableStateOf(years.firstOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)) }
+    val cards = remember(ops, cats, receipts, trips, year) { Wrapped.cards(year, ops, cats, receipts, trips) { money(it, base) } }
+    Column(Modifier.fillMaxSize().background(C.Bg)) {
+        ZeniTop("ZENI Wrapped", "итоги года", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (years.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                years.take(5).forEach { y ->
+                    val on = y == year
+                    Text("$y", color = if (on) C.OnAccent else C.Text, fontSize = 13.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) C.Gold else C.Card)
+                            .clickable { year = y }.padding(horizontal = 14.dp, vertical = 7.dp))
+                }
+            }
+            if (cards.isEmpty()) ZCard { Text("За этот год пока нет записей.", color = C.Dim) }
+            cards.forEachIndexed { i, c ->
+                ZCard {
+                    Text(c.label.uppercase(), color = C.Gold, fontSize = 11.sp, letterSpacing = 0.6.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(c.value, color = C.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                    Text(c.title, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    Text(c.note, color = C.Dim, fontSize = 13.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Text("ZENI WRAPPED / %02d".format(i + 1), color = C.Dim, fontSize = 10.sp, letterSpacing = 0.6.sp)
+                }
+            }
+            if (cards.isNotEmpty()) Text("Показаны только карточки, для которых хватает ваших данных за год.", color = C.Dim, fontSize = 12.sp)
+            Spacer(Modifier.navigationBarsPadding().height(16.dp))
+        }
+    }
+}

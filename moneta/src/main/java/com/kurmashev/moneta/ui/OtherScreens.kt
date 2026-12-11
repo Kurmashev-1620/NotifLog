@@ -584,7 +584,7 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
 
 @Composable
 fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, onCategories: () -> Unit = {}, onTrip: () -> Unit = {}, onAppearance: () -> Unit = {}, onBudgets: () -> Unit = {}, onCandles: () -> Unit = {}, onRecurring: () -> Unit = {},
-               onAnalytics: () -> Unit = {}, onStatus: () -> Unit = {}, onDaily: () -> Unit = {}, onCalendar: () -> Unit = {}) {
+               onAnalytics: () -> Unit = {}, onStatus: () -> Unit = {}, onDaily: () -> Unit = {}, onCalendar: () -> Unit = {}, onProgress: () -> Unit = {}, onWrapped: () -> Unit = {}) {
     var exporting by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var base by remember { mutableStateOf(MonetaApp.instance.prefs.baseCurrency) }
@@ -608,6 +608,8 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
             MoreGroup("ZENI") {
                 MoreRow(Icons.Filled.Today, "ZENI Daily", "как прошёл день", first = true, onClick = onDaily)
                 MoreRow(Icons.Filled.CalendarMonth, "Финансовый календарь", "активность и расходы по дням", onClick = onCalendar)
+                MoreRow(Icons.Filled.AutoAwesome, "ZENI Wrapped", "итоги года по вашим данным", onClick = onWrapped)
+                if (Appearance.game) MoreRow(Icons.Filled.EmojiEvents, "Мой прогресс", "уровень, задания недели, достижения", onClick = onProgress)
             }
             MoreGroup("Аналитика") {
                 MoreRow(Icons.Filled.Insights, "Аналитика", "сбережения и изменения", first = true, onClick = onAnalytics)
