@@ -5,6 +5,8 @@ import com.kurmashev.moneta.data.OpType
 
 /** Куда направить разобранное уведомление: операция, перевод между своими счетами или проверка (без Android — для тестов) */
 object PushRouting {
+    private val topUp = Regex("""(?<!\p{L})(?:пополн\p{L}*|top[ -]?up|cash[ -]?in|deposit(?:ed)?)(?!\p{L})""", RegexOption.IGNORE_CASE)
+
 
     fun opType(t: TxType): String? = when (t) {
         TxType.EXPENSE -> OpType.EXPENSE
@@ -41,7 +43,7 @@ object PushRouting {
         }
         val account = found.singleOrNull()?.account ?: ruleAcc
         if (p.type == TxType.INCOME && p.kind == TxKind.PLAIN && !p.transfer &&
-            Regex("""(?i)\b(?:пополн\p{L}*|top[ -]?up|cash[ -]?in|deposit(?:ed)?)\b""").containsMatchIn(text))
+            topUp.containsMatchIn(text))
             return Decision.Review("Пополнение: укажите источник и назначение поступления", account)
         if (p.transfer) return Decision.Review(
             if (account == null) "Перевод: не удалось определить ваш счёт"

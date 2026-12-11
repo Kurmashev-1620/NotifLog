@@ -372,6 +372,7 @@ class AcceptanceTest {
 
     @Test fun oneSidedFxTransferCanOnlyBeConfirmedOnce() = runBlocking {
         val kaspi = setupCats()
+        dao.upsertCategory(CategoryEntity(name = "Доход", type = OpType.INCOME, icon = "other", color = 0))
         val sber = AccountEntity(name = "Сбербанк", currency = "RUB")
         dao.upsertAccount(sber)
         val t = System.currentTimeMillis()
