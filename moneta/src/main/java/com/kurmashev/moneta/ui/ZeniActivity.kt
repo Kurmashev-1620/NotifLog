@@ -211,7 +211,7 @@ fun AppRoot() {
             composable("home") {
                 HomeScreen(
                     onAdd = { type -> nav.navigate("add/$type") },
-                    onCategory = { id, p, off, cur -> nav.navigate("cat/$id/${p.name}/$off/${cur ?: "ALL"}") },
+                    onCategory = { id, p, off, cur, direct -> nav.navigate("cat/$id/${p.name}/$off/${cur ?: "ALL"}?direct=$direct") },
                     onInbox = { nav.navigate("push") },
                     onTrip = { nav.navigate("trip") },
                     onCandles = { nav.navigate("candles") },
@@ -227,15 +227,16 @@ fun AppRoot() {
                 TripScreen(onBack = { nav.popBackStack() }, onEdit = { id -> nav.navigate("edit/$id") })
             }
             composable(
-                "cat/{id}/{p}/{off}/{cur}",
+                "cat/{id}/{p}/{off}/{cur}?direct={direct}",
                 arguments = listOf(
                     navArgument("id") { type = NavType.StringType }, navArgument("p") { type = NavType.StringType },
-                    navArgument("off") { type = NavType.IntType }, navArgument("cur") { type = NavType.StringType }
+                    navArgument("off") { type = NavType.IntType }, navArgument("cur") { type = NavType.StringType },
+                    navArgument("direct") { type = NavType.BoolType; defaultValue = false }
                 )
             ) {
                 val a = it.arguments!!
                 CategoryScreen(
-                    categoryId = a.getString("id")!!,
+                    categoryId = a.getString("id")!!, directOnly = a.getBoolean("direct"),
                     initialType = PeriodType.valueOf(a.getString("p")!!),
                     initialOffset = a.getInt("off"),
                     initialCur = a.getString("cur")!!.takeIf { c -> c != "ALL" },

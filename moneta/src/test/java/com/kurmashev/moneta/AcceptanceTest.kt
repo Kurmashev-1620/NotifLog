@@ -370,6 +370,22 @@ class AcceptanceTest {
         assertEquals(2, dao.pendingPush(t, t + 1000).size)
     }
 
+    @Test fun oneSidedFxTransferCanOnlyBeConfirmedOnce() = runBlocking {
+        val kaspi = setupCats()
+        val sber = AccountEntity(name = "Сбербанк", currency = "RUB")
+        dao.upsertAccount(sber)
+        val t = System.currentTimeMillis()
+        PushProcessor.handle(dao, "KZT", "kz.kaspi.mobile", "Kaspi", kaspi.name, "Пополнение: 31 500 ₸", t)
+        val pending = dao.pendingPush(t, t).single()
+        repeat(2) { PushProcessor.confirmTransfer(dao, pending, sber, kaspi, 6200.0, pending.amount) }
+        val result = dao.transfersOnce().single()
+        assertEquals(sber.id, result.fromAccountId)
+        assertEquals(kaspi.id, result.toAccountId)
+        assertEquals(6200.0, result.fromAmount, 0.001)
+        assertEquals(31500.0, result.toAmount, 0.001)
+        assertTrue(dao.operationsOnce().isEmpty())
+    }
+
     @Test fun purchaseUsesActualDebitAndKeepsForeignAmount() = runBlocking {
         val kaspi = setupCats()
         val t = System.currentTimeMillis()

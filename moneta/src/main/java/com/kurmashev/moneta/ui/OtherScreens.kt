@@ -86,7 +86,7 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
                     (qNum != null && (kotlin.math.abs(o.amount - qNum) < 0.01 || money(o.amount).replace(" ", "").startsWith(q.replace(" ", "")))))
         }
     }
-    val fTr = remember(transfers, q, fType, fAcc, fCat, fSrc, fReceipt, accounts) {
+    val fTr = remember(transfers, q, fType, fAcc, fCat, fSrc, fReceipt, fTrip, accounts) {
         if ((fType != "all" && fType != "transfer") || fCat != null || fSrc != null || fReceipt || fTrip != null) emptyList()
         else transfers.filter { t ->
             (fAcc == null || t.fromAccountId == fAcc || t.toAccountId == fAcc) &&
@@ -127,7 +127,7 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
                 Chip(l, fType == k) { fType = k }
             }
             FilterMenu("Счёт", fAcc?.let { accMap[it]?.name }, accounts.map { it.id to it.name }) { fAcc = it }
-            FilterMenu("Категория", fCat?.let { catMap[it]?.name }, cats.filter { it.parentId == null }.sortedBy { it.name }.map { it.id to it.name }) { fCat = it }
+            FilterMenu("Категория", fCat?.let { catMap[it] }?.let { fullName(it, cats) }, cats.map { it.id to fullName(it, cats) }.sortedBy { it.second }) { fCat = it }
             FilterMenu("Источник", fSrc?.let { SOURCES[it] }, SOURCES.toList()) { fSrc = it }
             Chip("📷 с чеком", fReceipt) { fReceipt = !fReceipt }
             if (trips.any { !it.deleted }) FilterMenu("Путешествие", fTrip?.let { if (it == "none") "Без поездки" else tripTitle(it, trips) },

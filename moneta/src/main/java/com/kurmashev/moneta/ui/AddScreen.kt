@@ -187,7 +187,7 @@ fun AddScreen(
         scope.launch {
             val e = editing
             if (e != null && e.source == Source.PUSH && e.categoryId != op.categoryId && op.comment.isNotBlank()) {
-                dao.upsertMerchantRule(MerchantRuleEntity(op.comment.trim().lowercase(), op.type, op.categoryId))
+                dao.upsertMerchantRule(MerchantRuleEntity(com.kurmashev.moneta.push.PushProcessor.merchantKey(op.comment), op.type, op.categoryId))
             }
             // «#Проезд» в комментарии (или тег из импорта) → подкатегория «Проезд» выбранной категории,
             // если подкатегория не выбрана вручную
@@ -225,7 +225,14 @@ fun AddScreen(
         tripTouched = true; tripId = picked; if (picked != null) tripOffer = picked; tripSheet = false
     }
     if (askDelete) editing?.let { e ->
-        DeleteOperationDialog(DeletePreview.of(e, cats, accounts), onDismiss = { askDelete = false }) {
+        val receipt = e.receiptId
+        if (receipt != null) AlertDialog(
+            onDismissRequest = { askDelete = false },
+            title = { Text("Операция связана с чеком") },
+            text = { Text("Удаление позиций доступно в чеке. Там можно проверить, как изменятся записи и сумма банковского списания.") },
+            confirmButton = { TextButton({ askDelete = false; onReceipt(receipt) }) { Text("Открыть чек") } },
+            dismissButton = { TextButton({ askDelete = false }) { Text("Отмена") } }
+        ) else DeleteOperationDialog(DeletePreview.of(e, cats, accounts), onDismiss = { askDelete = false }) {
             dao.deleteOperation(e.id); onDone()
         }
     }
