@@ -52,6 +52,7 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String
 
     var editing by remember { mutableStateOf<TransferEntity?>(null) }
     var askDelete by remember { mutableStateOf(false) }
+    var convert by remember { mutableStateOf(false) }
     var feeOp by remember { mutableStateOf<OperationEntity?>(null) }
     var fromId by remember { mutableStateOf(presetFrom ?: prefs.lastTransferFrom.ifEmpty { prefs.lastAccountId }) }
     var toId by remember { mutableStateOf(prefs.lastTransferTo) }
@@ -212,6 +213,9 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String
             editing?.let { e ->
                 val pushLogs by remember(e.id) { dao.logsOfRef(e.id) }.collectAsState(emptyList())
                 pushLogs.forEach { pl -> PushLogLink(pl) { onPushLog(pl.id) } }
+                // BANK-003 ч.2: записали переводом по ошибке — сделать доходом или расходом (с предпросмотром)
+                ConvertLink("Это не перевод? Сделать доходом или расходом") { convert = true }
+                if (convert) ConvertTransferDialog(e, onDismiss = { convert = false }) { convert = false; onDone() }
             }
             if (!showFee) Text(
                 "+ комиссия", color = C.Dim, fontSize = 13.sp,

@@ -345,6 +345,19 @@ interface MonetaDao {
     @Query("SELECT * FROM push_link WHERE logId = :logId")
     suspend fun linksOfLog(logId: String): List<PushLinkEntity>
 
+    @Query("SELECT * FROM push_link WHERE refId = :refId")
+    suspend fun linksOfRef(refId: String): List<PushLinkEntity>
+
+    @Query("DELETE FROM push_link WHERE refId = :refId")
+    suspend fun deleteLinksOfRef(refId: String)
+
+    // ---- BANK-003 ч.2: преобразование записанных ----
+    @Query("SELECT * FROM transfers WHERE id = :id")
+    suspend fun transferById(id: String): TransferEntity?
+
+    @Query("UPDATE transfers SET deleted = 1, updatedAt = :now WHERE id = :id")
+    suspend fun deleteTransfer(id: String, now: Long = System.currentTimeMillis())
+
     /** Уведомления, связанные с операцией или переводом */
     @Query("SELECT l.* FROM push_log l JOIN push_link k ON k.logId = l.id WHERE k.refId = :refId ORDER BY l.postedAt")
     fun logsOfRef(refId: String): Flow<List<PushLogEntity>>

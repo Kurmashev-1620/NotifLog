@@ -89,6 +89,7 @@ fun AddScreen(
     var saving by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<OperationEntity?>(null) }
     var askDelete by remember { mutableStateOf(false) }
+    var convert by remember { mutableStateOf(false) }
     var accDialog by remember { mutableStateOf(false) }
     var calcOpen by remember { mutableStateOf(false) }
     var allCats by remember { mutableStateOf(false) }
@@ -503,6 +504,11 @@ fun AddScreen(
                 editing?.let { e ->
                     val pushLogs by remember(e.id) { dao.logsOfRef(e.id) }.collectAsState(emptyList())
                     pushLogs.forEach { pl -> PushLogLink(pl) { onPushLog(pl.id) } }
+                    // BANK-003 ч.2: доход/расход, который на деле перевод или возврат — изменить с предпросмотром
+                    if ((e.type == OpType.INCOME || e.type == OpType.EXPENSE) && OpConvert.blockReason(e) == null) {
+                        ConvertLink(if (e.type == OpType.INCOME) "Это не доход? Перевод или возврат" else "Это не расход? Перевод на свой счёт") { convert = true }
+                        if (convert) ConvertOpDialog(e, onDismiss = { convert = false }) { convert = false; onDone() }
+                    }
                 }
                 // BANK-001: покупка в другой валюте — исходная стоимость и фактический курс банка из уведомления
                 editing?.let { e -> com.kurmashev.moneta.push.Fx.parse(e.tags)?.let { fx ->
