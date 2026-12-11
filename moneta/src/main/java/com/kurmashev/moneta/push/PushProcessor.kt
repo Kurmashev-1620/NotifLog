@@ -67,7 +67,14 @@ object PushProcessor {
         return own.firstOrNull { it.name.equals("Другое", true) } ?: own.firstOrNull()
     }
 
-    fun merchantKey(m: String) = m.trim().lowercase()
+    fun merchantKey(m: String) = m.substringBefore("\nПокупка в валюте: ").trim().lowercase()
+
+    private fun purchaseComment(merchant: String, purchase: BankPurchase?) =
+        if (purchase == null) merchant else listOf(merchant, purchase.description()).filter { it.isNotBlank() }.joinToString("\n")
+
+    private val rrn = Regex("""(?i)\bRRN\s*[:#]?\s*(\d{12})\b""")
+
+    private fun bankReference(text: String) = rrn.findAll(text).map { it.groupValues[1] }.distinct().singleOrNull()
 
     private fun r2(v: Double) = Math.round(v * 100) / 100.0
 
@@ -95,22 +102,26 @@ object PushProcessor {
         // отдельными уведомлениями — склеиваем в один перевод, а не расход + доход
         if (d is PushRouting.Decision.Review && d.pairable && type != null && d.account != null) {
             val cur = p.currency.ifEmpty { d.account.currency }
-            val other = dao.pendingPush(time - 15 * 60_000L, time + 15 * 60_000L).firstOrNull {
-                it.accountId != null && it.accountId != d.account.id && it.toAccountId == null &&
+            val reference = bankReference(full)
+            val other = if (reference == null || d.account.currency != cur) null else dao.pendingPush(time - 15 * 60_000L, time + 15 * 60_000L).singleOrNull {
+                bankReference(it.title + "\n" + it.text) == reference &&
+                    accounts.any { a -> a.id == it.accountId && a.currency == cur } &&
+                    it.accountId != null && it.accountId != d.account.id && it.toAccountId == null &&
                     kotlin.math.abs(it.amount - p.amount) < 0.011 && it.currency == cur && it.type != null && it.type != type
             }
             if (other != null) {
                 val fromId = if (type == OpType.EXPENSE) d.account.id else other.accountId!!
                 val toId = if (type == OpType.EXPENSE) other.accountId!! else d.account.id
-                dao.upsertTransfer(TransferEntity(fromAccountId = fromId, toAccountId = toId, fromAmount = p.amount, toAmount = p.amount,
+                return dao.confirmInboxTransfer(other.id, TransferEntity(fromAccountId = fromId, toAccountId = toId, fromAmount = p.amount, toAmount = p.amount,
                     date = minOf(time, other.time), comment = "Перевод между своими счетами (по уведомлениям)"))
-                dao.setPushStatus(other.id, 1)
-                return true
+
             }
         }
 
         // Одна и та же операция часто приходит дважды: пуш банка + SMS
-        if (dao.similarPush(p.amount, p.currency, time - 180_000, time + 180_000) > 0) return false
+        if (d is PushRouting.Decision.Review) {
+            if (dao.hasPush(src, title, text, time)) return false
+        } else if (dao.similarPush(p.amount, p.currency, time - 180_000, time + 180_000) > 0) return false
 
         when (d) {
             is PushRouting.Decision.Review -> return inbox(dao, src, name, title, text, p, p.currency.ifEmpty { d.account?.currency ?: base },
@@ -192,7 +203,7 @@ object PushProcessor {
         dao.upsertOperation(TagsToSubs.place(dao,
             OperationEntity(
                 type = type, amount = p.amount, currency = cur, amountBase = r2(p.amount * rate), rate = rate,
-                accountId = account.id, categoryId = cat.id, date = time, comment = p.merchant,
+                accountId = account.id, categoryId = cat.id, date = time, comment = purchaseComment(p.merchant, p.bankPurchase),
                 source = Source.PUSH, tripId = tripFor(account, cat.id)
             )
         ))
@@ -225,27 +236,29 @@ object PushProcessor {
     /** Пользователь подтвердил уведомление во «Входящих» */
     suspend fun confirm(
         dao: MonetaDao, base: String, item: PushItemEntity, type: String, amount: Double,
-        account: AccountEntity, category: CategoryEntity, rememberAccount: Boolean
+        account: AccountEntity, category: CategoryEntity, rememberAccount: Boolean, tripId: String? = null
     ) {
+        val fx = Classifier.classify(item.sourceKey, item.app, item.title, item.text)?.bankPurchase
+            ?.takeIf { it.debit == amount && it.accountCurrency == account.currency }
         val cur = if (item.currency.isEmpty()) account.currency else item.currency
         val rate = Rates.rate(dao, item.time, cur, base) ?: 1.0
-        dao.upsertOperation(TagsToSubs.place(dao,
-            OperationEntity(
+        if (!amount.isFinite() || amount <= 0 || account.currency != cur) return
+        val op = OperationEntity(
                 type = type, amount = amount, currency = cur, amountBase = r2(amount * rate), rate = rate,
-                accountId = account.id, categoryId = category.id, date = item.time, comment = item.merchant,
-                source = Source.PUSH, tripId = TripRules.suggest(item.time, account, category.id, false, dao.tripsOnce(), dao.operationsOnce())?.takeIf { it.confident }?.trip?.id
+                accountId = account.id, categoryId = category.id, date = item.time, comment = purchaseComment(item.merchant, fx),
+                source = Source.PUSH, tripId = tripId
             )
-        ))
-        if (rememberAccount) dao.upsertSourceRule(SourceRuleEntity(item.sourceKey, item.app, account.id, 1))
-        if (item.merchant.isNotBlank()) dao.upsertMerchantRule(MerchantRuleEntity(merchantKey(item.merchant), type, category.id))
-        dao.setPushStatus(item.id, 1)
+        dao.confirmInboxOperation(item.id, op,
+            if (rememberAccount) SourceRuleEntity(item.sourceKey, item.app, account.id, 1) else null,
+            if (item.merchant.isNotBlank()) MerchantRuleEntity(merchantKey(item.merchant), type, category.id) else null)
+
     }
 
     /** Пользователь решил: это перевод между своими счетами */
     suspend fun confirmTransfer(dao: MonetaDao, item: PushItemEntity, from: AccountEntity, to: AccountEntity, fromAmount: Double, toAmount: Double) {
-        dao.upsertTransfer(TransferEntity(fromAccountId = from.id, toAccountId = to.id, fromAmount = fromAmount, toAmount = toAmount,
+        if (from.id == to.id || !fromAmount.isFinite() || !toAmount.isFinite() || fromAmount <= 0 || toAmount <= 0) return
+        dao.confirmInboxTransfer(item.id, TransferEntity(fromAccountId = from.id, toAccountId = to.id, fromAmount = fromAmount, toAmount = toAmount,
             date = item.time, comment = "Перевод между своими счетами"))
-        dao.setPushStatus(item.id, 1)
     }
 
     /** Не финансовое. ignoreSource — больше не читать этот источник */

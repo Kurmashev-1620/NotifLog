@@ -358,12 +358,40 @@ class AcceptanceTest {
         assertEquals(acc.id, op.accountId); assertEquals(12450.0, op.amount, 0.0); assertEquals("SUPERMARKET", op.comment)
     }
 
+    @Test fun unidentifiedTopUpAndUnrelatedDebitRemainInReview() = runBlocking {
+        val kaspi = setupCats()
+        dao.upsertAccount(AccountEntity(name = "Второй банк", currency = "KZT"))
+        val t = System.currentTimeMillis()
+        PushProcessor.handle(dao, "KZT", "other.bank", "Другой банк", "Второй банк", "Перевод 31 500 ₸ клиенту", t)
+        PushProcessor.handle(dao, "KZT", "kz.kaspi.mobile", "Kaspi", kaspi.name, "Пополнение: 31 500 ₸", t + 1000)
+        PushProcessor.handle(dao, "KZT", "kz.kaspi.mobile", "Kaspi", kaspi.name, "Пополнение: 31 500 ₸", t + 1000)
+        assertEquals(0, dao.operationsOnce().size)
+        assertEquals(0, dao.transfersOnce().size)
+        assertEquals(2, dao.pendingPush(t, t + 1000).size)
+    }
+
+    @Test fun purchaseUsesActualDebitAndKeepsForeignAmount() = runBlocking {
+        val kaspi = setupCats()
+        val t = System.currentTimeMillis()
+        repeat(2) {
+            PushProcessor.handle(dao, "KZT", "kz.kaspi.mobile", "Kaspi", kaspi.name,
+                "Покупка: 23,20 $ (11 001,44 ₸)\nOPENAI *CHATGPT SUBSCR\nДоступно: 25 127,40 ₸", t)
+        }
+        val op = dao.operationsOnce().single()
+        assertEquals(kaspi.id, op.accountId)
+        assertEquals(11001.44, op.amount, 0.001)
+        assertEquals("KZT", op.currency)
+        assertTrue(op.comment.contains("23.20 USD"))
+        assertTrue(op.comment.contains("474.2000 KZT/USD"))
+        assertEquals("openai *chatgpt subscr", PushProcessor.merchantKey(op.comment))
+    }
+
     @Test fun push_twoSidesOfTransfer_becomeOneTransfer() = runBlocking {
         val kaspi = setupCats()
         val dep = AccountEntity(name = "Депозит Отбасы", currency = "KZT"); dao.upsertAccount(dep)
         val t = System.currentTimeMillis()
-        PushProcessor.handle(dao, "KZT", "kz.kaspi.mobile", "Kaspi.kz", "Kaspi Gold", "Перевод 70 000 ₸ клиенту", t)
-        PushProcessor.handle(dao, "KZT", "kz.otbasy", "Отбасы", "Депозит Отбасы", "Поступил перевод 70 000 ₸", t + 60_000)
+        PushProcessor.handle(dao, "KZT", "kz.kaspi.mobile", "Kaspi.kz", "Kaspi Gold", "Перевод 70 000 ₸ клиенту. RRN 123456789012", t)
+        PushProcessor.handle(dao, "KZT", "kz.otbasy", "Отбасы", "Депозит Отбасы", "Поступил перевод 70 000 ₸. RRN 123456789012", t + 60_000)
         val tr = dao.transfersOnce()
         assertEquals(1, tr.size)
         assertEquals(kaspi.id, tr[0].fromAccountId); assertEquals(dep.id, tr[0].toAccountId)

@@ -40,6 +40,9 @@ object PushRouting {
                 found.first().account)
         }
         val account = found.singleOrNull()?.account ?: ruleAcc
+        if (p.type == TxType.INCOME && p.kind == TxKind.PLAIN && !p.transfer &&
+            Regex("""(?i)\b(?:пополн\p{L}*|top[ -]?up|cash[ -]?in|deposit(?:ed)?)\b""").containsMatchIn(text))
+            return Decision.Review("Пополнение: укажите источник и назначение поступления", account)
         if (p.transfer) return Decision.Review(
             if (account == null) "Перевод: не удалось определить ваш счёт"
             else "Перевод: второй счёт не найден среди ваших — это расход, доход, перевод между своими или долг?",

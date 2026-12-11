@@ -28,6 +28,13 @@ enum class TxType { EXPENSE, INCOME, UNKNOWN }
 /** Особый вид операции: снятие наличных, возврат, кешбэк, комиссия (обычная покупка/доход — PLAIN) */
 enum class TxKind { PLAIN, WITHDRAWAL, REFUND, CASHBACK, FEE }
 
+data class BankPurchase(val amount: Double, val currency: String, val debit: Double, val accountCurrency: String) {
+    val bankRate get() = debit / amount
+
+    fun description(): String = String.format(java.util.Locale.ROOT,
+        "Покупка в валюте: %.2f %s; курс банка: %.4f %s/%s", amount, currency, bankRate, accountCurrency, currency)
+}
+
 data class Parsed(
     val amount: Double,
     val currency: String,
@@ -39,7 +46,8 @@ data class Parsed(
     /** Отдельно указанная комиссия («комиссия 150 ₸») — не входит в amount */
     val fee: Double = 0.0,
     /** Похоже на перевод (между счетами или другому человеку) */
-    val transfer: Boolean = false
+    val transfer: Boolean = false,
+    val bankPurchase: BankPurchase? = null
 ) {
     /** Уверенно финансовое — сразу в операции, иначе — на проверку */
     val confident: Boolean
@@ -157,10 +165,18 @@ object Classifier {
     private val TRANSFER_OUT = Regex("(перевод|transfer)")
     private val TRANSFER = Regex("(перевод|переведен|transfer|пополнение (?:сч[её]та|депозита|карты)|между (?:своими )?сч[её]тами|→|->)")
 
+    // Bare parenthesized amounts have settlement meaning only in the known Kaspi purchase layout.
+    private val purchaseLine = Regex(
+        "(?:покупка|purchase)\\h*:\\h*$NUM\\h*$CUR\\h*\\(\\h*(?:(списано|debited)\\h*:\\h*)?$NUM\\h*$CUR\\h*\\)\\h*$",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)
+    )
+
     fun classify(pkg: String, app: String, title: String, text: String, trust: Int = 0): Parsed? {
         if (trust < 0) return null
         val orig = spaces("$title\n$text")
         val t = orig.lowercase()
+
+        if (CODE_WORDS.containsMatchIn(t) && CODE_DIGITS.containsMatchIn(t)) return null
 
         // ---- Сумма ----
         val bal = BALANCE.find(t)
@@ -255,7 +271,6 @@ object Classifier {
         val promoText = if (kind == TxKind.CASHBACK) CASHBACK.replace(t, "") else t
         if (EN_PROMO.containsMatchIn(promoText) || RU_PROMO.any { promoText.contains(it) }) score -= 4
         if (EN_DUE.containsMatchIn(t) || RU_DUE.any { t.contains(it) }) score -= 3
-        if (CODE_WORDS.containsMatchIn(t) && CODE_DIGITS.containsMatchIn(t)) score -= 5
         if (trust > 0) score += 3
         if (estimated) score -= 3 // посчитанный итог — всегда на проверку
         if (score <= 0) return null
@@ -263,7 +278,26 @@ object Classifier {
         val fee = if (kind == TxKind.PLAIN && finalType == TxType.EXPENSE && total == null && subtotal == null && hit !in feeHits)
             feeHits.firstOrNull()?.let { parseNum(it.num) } ?: 0.0 else 0.0
         val transfer = kind == TxKind.PLAIN && TRANSFER.containsMatchIn(t)
-        return Parsed(amount, currency, finalType, balance, merchant(orig, finalType, title, app), score, kind, fee, transfer)
+        val pair = if (kind == TxKind.PLAIN && finalType == TxType.EXPENSE && !transfer)
+            purchaseLine.find(orig) else null
+        val fx = pair?.let { m ->
+            val knownFormat = pkg == "kz.kaspi.mobile" || m.groupValues[3].isNotEmpty()
+            val original = parseNum(m.groupValues[1])
+            val debit = parseNum(m.groupValues[4])
+            val originalCurrency = normCurrency(m.groupValues[2])
+            val debitCurrency = normCurrency(m.groupValues[5])
+            if (knownFormat && original == amount && originalCurrency == currency && debit != null && debit > 0 &&
+                originalCurrency.isNotEmpty() && debitCurrency.isNotEmpty() && debitCurrency != originalCurrency)
+                BankPurchase(amount, currency, debit, debitCurrency) else null
+        }
+        val nextLine = if (fx != null && pair != null) orig.substring(pair.range.last + 1)
+            .lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } else null
+        val seller = nextLine?.takeIf { it.length in 2..80 && it.first().isLetter() &&
+            !BALANCE.containsMatchIn(it.lowercase()) && !feeLabel.containsMatchIn(it.lowercase()) &&
+            !CASHBACK.containsMatchIn(it.lowercase()) && !NUM_CUR.containsMatchIn(it.lowercase()) }
+            ?: merchant(orig, finalType, title, app)
+        return Parsed(fx?.debit ?: amount, fx?.accountCurrency ?: currency, finalType, balance, seller,
+            score, kind, fee, transfer, fx)
     }
 
     private fun firstIndex(t: String, en: Regex, ru: List<String>): Int {

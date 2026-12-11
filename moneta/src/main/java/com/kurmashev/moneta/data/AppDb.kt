@@ -144,10 +144,31 @@ interface MonetaDao {
     @Query("SELECT * FROM push_inbox WHERE status = 0 ORDER BY time DESC")
     fun pushInbox(): Flow<List<PushItemEntity>>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM push_inbox WHERE sourceKey = :source AND title = :title AND text = :body AND time = :time)")
+    suspend fun hasPush(source: String, title: String, body: String, time: Long): Boolean
+
     @Upsert
     suspend fun upsertPush(p: PushItemEntity)
 
-    @Query("UPDATE push_inbox SET status = :s WHERE id = :id")
+    @Query("UPDATE push_inbox SET status = 1 WHERE id = :id AND status = 0")
+    suspend fun claimPendingPush(id: String): Int
+
+    @androidx.room.Transaction
+    suspend fun confirmInboxTransfer(id: String, transfer: TransferEntity): Boolean {
+        if (claimPendingPush(id) == 0) return false
+        upsertTransfer(transfer)
+        return true
+    }
+
+    @androidx.room.Transaction
+    suspend fun confirmInboxOperation(id: String, op: OperationEntity, sourceRule: SourceRuleEntity?, merchantRule: MerchantRuleEntity?) {
+        if (claimPendingPush(id) == 0) return
+        upsertOperation(TagsToSubs.place(this, op))
+        sourceRule?.let { upsertSourceRule(it) }
+        merchantRule?.let { upsertMerchantRule(it) }
+    }
+
+    @Query("UPDATE push_inbox SET status = :s WHERE id = :id AND status = 0")
     suspend fun setPushStatus(id: String, s: Int)
 
     @Query("SELECT COUNT(*) FROM push_inbox WHERE amount = :a AND currency = :c AND time BETWEEN :from AND :to")

@@ -104,8 +104,8 @@ fun PushScreen(onBack: () -> Unit) {
                 item { Text("Проверить (${inbox.size})", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
                 items(inbox, key = { it.id }) { item ->
                     InboxCard(item, accounts, cats, rules.firstOrNull { it.sourceKey == item.sourceKey },
-                        onSave = { type, amount, acc, cat, remember ->
-                            scope.launch { PushProcessor.confirm(dao, base, item, type, amount, acc, cat, remember) }
+                        onSave = { type, amount, acc, cat, remember, trip ->
+                            scope.launch { PushProcessor.confirm(dao, base, item, type, amount, acc, cat, remember, trip) }
                         },
                         onTransfer = { from, to, fa, ta -> scope.launch { PushProcessor.confirmTransfer(dao, item, from, to, fa, ta) } },
                         onDismiss = { ignore -> scope.launch { PushProcessor.dismiss(dao, item, ignore) } })
@@ -162,7 +162,7 @@ fun PushScreen(onBack: () -> Unit) {
 @Composable
 private fun InboxCard(
     item: PushItemEntity, accounts: List<AccountEntity>, cats: List<CategoryEntity>, rule: SourceRuleEntity?,
-    onSave: (String, Double, AccountEntity, CategoryEntity, Boolean) -> Unit,
+    onSave: (String, Double, AccountEntity, CategoryEntity, Boolean, String?) -> Unit,
     onTransfer: (AccountEntity, AccountEntity, Double, Double) -> Unit,
     onDismiss: (Boolean) -> Unit
 ) {
@@ -184,6 +184,13 @@ private fun InboxCard(
         PushProcessor.pickCategory(cats, type, PushProcessor.guessKey("${item.title} ${item.text} ${item.merchant}", type))
     }
     var category by remember(type, cats) { mutableStateOf(guess) }
+    val trips by Store.trips.collectAsState()
+    var tripId by androidx.compose.runtime.saveable.rememberSaveable(item.id) { mutableStateOf<String?>(null) }
+    var showTrips by remember { mutableStateOf(false) }
+    if (showTrips) TripSheet("Путешествие", tripId, { showTrips = false }) {
+        tripId = it
+        showTrips = false
+    }
     var rememberAcc by remember { mutableStateOf(true) }
     var accMenu by remember { mutableStateOf(false) }
     var catMenu by remember { mutableStateOf(false) }
@@ -235,8 +242,8 @@ private fun InboxCard(
             }
             val a0 = account; val o0 = other
             if (a0 != null && o0 != null && a0.currency != o0.currency) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                BasicField(otherAmountText, { otherAmountText = it }, "сколько пришло на «${(if (incoming) a0 else o0).name}»", Modifier.weight(1f))
-                Text(" " + symbol((if (incoming) a0 else o0).currency), color = C.Text)
+                BasicField(otherAmountText, { otherAmountText = it }, if (incoming) "Списано с «${o0.name}»" else "Зачислено на «${o0.name}»", Modifier.weight(1f))
+                Text(" " + symbol(o0.currency), color = C.Text)
             }
             Row(Modifier.padding(top = 8.dp)) {
                 Box {
@@ -255,7 +262,7 @@ private fun InboxCard(
                     // сумма из уведомления — со стороны того счёта, о котором уведомление
                     val (fromAmt, toAmt) = if (incoming) second to amt else amt to second
                     if (fromAmt > 0 && toAmt > 0) onTransfer(from, to, fromAmt, toAmt)
-                }, enabled = account != null && other != null, shape = RoundedCornerShape(12.dp)) { Text("Записать перевод") }
+                }, enabled = account != null && other != null && account?.id != other?.id && (item.currency.isEmpty() || account?.currency == item.currency) && (account?.currency == other?.currency || (evalExpr(otherAmountText) ?: 0.0) > 0.0), shape = RoundedCornerShape(12.dp)) { Text("Записать перевод") }
             }
             return@Column
         }
@@ -281,6 +288,9 @@ private fun InboxCard(
                 }
             }
         }
+        if (trips.isNotEmpty()) TextButton({ showTrips = true }) {
+            Text("Путешествие: " + tripTitle(tripId, trips))
+        }
         if (rule?.accountId == null) Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(rememberAcc, { rememberAcc = it })
             Text("Дальше записывать «${item.app}» на этот счёт сами", color = C.Dim, fontSize = 13.sp)
@@ -298,9 +308,9 @@ private fun InboxCard(
                 onClick = {
                     val a = evalExpr(amountText)
                     val acc = account; val cat = category
-                    if (a != null && a > 0 && acc != null && cat != null) onSave(type, a, acc, cat, rememberAcc && rule?.accountId == null)
+                    if (a != null && a > 0 && acc != null && cat != null) onSave(type, a, acc, cat, rememberAcc && rule?.accountId == null, tripId)
                 },
-                enabled = account != null && category != null,
+                enabled = account != null && category != null && (item.currency.isEmpty() || account?.currency == item.currency),
                 shape = RoundedCornerShape(12.dp)
             ) { Text("Записать") }
         }
