@@ -277,8 +277,15 @@ fun AppRoot() {
                     onCategories = { nav.navigate("categories/EXPENSE") }, onTrip = { nav.navigate("trip") },
                     onAppearance = { nav.navigate("appearance") }, onBudgets = { nav.navigate("budgets") }, onCandles = { nav.navigate("candles") },
                     onRecurring = { nav.navigate("recurring") },
-                    onAnalytics = { nav.navigate("analytics") }, onStatus = { nav.navigate("status") })
+                    onAnalytics = { nav.navigate("analytics") }, onStatus = { nav.navigate("status") },
+                    onDaily = { nav.navigate("daily/0") }, onCalendar = { nav.navigate("calendar") })
             }
+            composable("daily/{day}", arguments = listOf(navArgument("day") { type = NavType.LongType })) {
+                val d = it.arguments?.getLong("day") ?: 0L
+                DailyScreen(if (d == 0L) System.currentTimeMillis() else d, onBack = { nav.popBackStack() },
+                    onCalendar = { nav.navigate("calendar") }, onOpen = { id -> nav.navigate("edit/$id") })
+            }
+            composable("calendar") { FinCalendarScreen(onBack = { nav.popBackStack() }, onDay = { d -> nav.navigate("daily/$d") }) }
             composable("analytics") { AnalyticsScreen { nav.popBackStack() } }
             composable("status") { StatusScreen { nav.popBackStack() }
             }
