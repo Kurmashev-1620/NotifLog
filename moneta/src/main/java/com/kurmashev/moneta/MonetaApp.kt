@@ -28,6 +28,7 @@ class MonetaApp : Application() {
         // 1.7: показатели после миграции v10 (сравнение с «до») и встроенное товарное дерево
         com.kurmashev.moneta.receipt.ReceiptQueue.scope.launch {
             try { com.kurmashev.moneta.data.MigrationGuard.afterOpen(this@MonetaApp, db) } catch (_: Exception) {}
+            try { com.kurmashev.moneta.data.MigrationGuard.afterOpen(this@MonetaApp, db, gen = com.kurmashev.moneta.data.MigrationGuard.GEN11) } catch (_: Exception) {}
             try { com.kurmashev.moneta.knowledge.Knowledge.onStart(db) } catch (_: Exception) {}
         }
         // Любое изменение счетов, категорий, операций или переводов → синхронизация через 3 секунды

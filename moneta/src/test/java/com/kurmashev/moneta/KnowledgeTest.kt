@@ -101,7 +101,7 @@ class KnowledgeTest {
         assertEquals(sizeBefore, ctx.getDatabasePath(name).length())
         // миграция Room (проверяет схему kn_* целиком)
         val m = Room.databaseBuilder(ctx, AppDb::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
             .allowMainThreadQueries().build()
         MigrationGuard.afterOpen(ctx, m, name)
         val r = MigrationGuard.report(ctx, name)!!
@@ -439,7 +439,7 @@ class KnowledgeTest {
         assertFalse("незавершённое — нет", "o-uncommitted" in ids)
         // копия пригодна для восстановления: открывается Room и проходит миграцию с теми же данными
         val m = Room.databaseBuilder(ctx, AppDb::class.java, dst.path)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
             .allowMainThreadQueries().build()
         runBlocking { assertTrue(m.dao().operationsOnce().any { it.id == "o-wal" }) }
         m.close()
@@ -454,7 +454,7 @@ class KnowledgeTest {
         MigrationGuard.beforeOpen(ctx, name)
         assertEquals("ok", MigrationGuard.report(ctx, name)?.snapshotCheck ?: p.getString(MigrationGuard.key(MigrationGuard.SNAPSHOT_OK, name), null))
         val m = Room.databaseBuilder(ctx, AppDb::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
             .allowMainThreadQueries().build()
         // имитация порчи при обновлении: изменились сумма одной операции и курс
         m.openHelper.writableDatabase.execSQL("UPDATE operations SET amount = 650.26 WHERE id = 'o1'")

@@ -136,7 +136,15 @@ object MigrationGuard {
     const val ROWS = "kn10.rows"
     const val ALLOW = "kn10.allowSync"
 
+    /** Поколение миграции: свои ключи настроек и версия «до». kn10 — v9 → v10 (1.7), mig11 — v10 → v11 (журнал уведомлений). */
+    data class Gen(val tag: String, val from: Int)
+    val GEN10 = Gen("kn10", 9)
+    val GEN11 = Gen("mig11", 10)
+    private val GENS = listOf(GEN11, GEN10)
+
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("moneta", Context.MODE_PRIVATE)
+    /** Ключ настройки для поколения: kn10.* остаются как были, у v11 — mig11.* */
+    private fun gk(base: String, gen: Gen, dbName: String) = key(base.replaceFirst("kn10", gen.tag), dbName)
     /** Ключи настроек — свои для каждой базы (рабочая moneta.db — без суффикса) */
     fun key(base: String, dbName: String) = if (dbName == "moneta.db") base else "$base.$dbName"
 
@@ -163,62 +171,66 @@ object MigrationGuard {
     }
 
     /** До открытия Room. Только если на телефоне база v9 (будет миграция) и снимок ещё не сделан. Рабочий файл не меняется. */
-    fun beforeOpen(ctx: Context, dbName: String = "moneta.db") {
+    fun beforeOpen(ctx: Context, dbName: String = "moneta.db", gen: Gen = GEN10) {
         val p = prefs(ctx)
-        val kDone = key(DONE, dbName); val kBefore = key(BEFORE, dbName)
+        val kDone = gk(DONE, gen, dbName); val kBefore = gk(BEFORE, gen, dbName)
         if (p.getBoolean(kDone, false) || p.contains(kBefore)) return
         val main = ctx.getDatabasePath(dbName)
         if (!main.exists()) { p.edit().putBoolean(kDone, true).apply(); return }   // новая установка — мигрировать нечего
         // версия — из заголовка файла (байты 60–63, user_version), без открытия рабочей базы
         val version = try { java.io.RandomAccessFile(main, "r").use { it.seek(60); it.readInt() } } catch (_: Exception) { -1 }
         // заголовок может отставать от WAL — точная версия проверяется по копии после применения журнала
-        if (version >= 10) { p.edit().putBoolean(kDone, true).apply(); return }
-        val copy = File(File(ctx.filesDir, "premigration"), dbName.removeSuffix(".db") + "-v9.db")
+        if (version >= gen.from + 1) { p.edit().putBoolean(kDone, true).apply(); return }
+        val copy = File(File(ctx.filesDir, "premigration"), dbName.removeSuffix(".db") + "-v${gen.from}.db")
         val check = try { snapshot(main, copy) } catch (e: Exception) { "ошибка копии: ${e.javaClass.simpleName}" }
         val db = SQLiteDatabase.openDatabase(copy.path, null, SQLiteDatabase.OPEN_READONLY)
         try {
-            if (db.version != 9) { db.close(); listOf("", "-journal").forEach { File(copy.path + it).delete() }; return }
+            if (db.version != gen.from) { db.close(); listOf("", "-journal").forEach { File(copy.path + it).delete() }; return }
             val q: (String) -> Cursor = { sql -> db.rawQuery(sql, null) }
             val totals = ControlTotals.compute(query = q).apply { putAll(ControlTotals.tableHashes(q)) }
-            p.edit().putString(kBefore, ControlTotals.toJson(totals)).putString(key(SNAPSHOT, dbName), copy.path)
-                .putString(key(SNAPSHOT_OK, dbName), check).commit()
+            p.edit().putString(kBefore, ControlTotals.toJson(totals)).putString(gk(SNAPSHOT, gen, dbName), copy.path)
+                .putString(gk(SNAPSHOT_OK, gen, dbName), check).commit()
         } finally { if (db.isOpen) db.close() }
     }
 
     /** После открытия Room (база уже v10): показатели «после», сравнение, при расхождении — какие именно записи */
-    fun afterOpen(ctx: Context, db: AppDb, dbName: String = "moneta.db") = afterOpen(ctx, db.openHelper.readableDatabase, dbName)
+    fun afterOpen(ctx: Context, db: AppDb, dbName: String = "moneta.db", gen: Gen = GEN10) = afterOpen(ctx, db.openHelper.readableDatabase, dbName, gen)
 
-    fun afterOpen(ctx: Context, sdb: androidx.sqlite.db.SupportSQLiteDatabase, dbName: String) {
+    fun afterOpen(ctx: Context, sdb: androidx.sqlite.db.SupportSQLiteDatabase, dbName: String, gen: Gen = GEN10) {
         val p = prefs(ctx)
-        val kDone = key(DONE, dbName)
+        val kDone = gk(DONE, gen, dbName)
         if (p.getBoolean(kDone, false)) return
-        val before = p.getString(key(BEFORE, dbName), null) ?: run { p.edit().putBoolean(kDone, true).apply(); return }
+        val before = p.getString(gk(BEFORE, gen, dbName), null) ?: run { p.edit().putBoolean(kDone, true).apply(); return }
         val q: (String) -> Cursor = { sql -> sdb.query(sql) }
         val after = ControlTotals.compute(query = q).apply { putAll(ControlTotals.tableHashes(q)) }
-        val e = p.edit().putString(key(AFTER, dbName), ControlTotals.toJson(after)).putBoolean(kDone, true)
+        val e = p.edit().putString(gk(AFTER, gen, dbName), ControlTotals.toJson(after)).putBoolean(kDone, true)
         val diff = ControlTotals.diff(ControlTotals.fromJson(before), after)
         if (diff.isNotEmpty()) {
-            val snap = p.getString(key(SNAPSHOT, dbName), null)?.let { File(it) }?.takeIf { it.exists() }
+            val snap = p.getString(gk(SNAPSHOT, gen, dbName), null)?.let { File(it) }?.takeIf { it.exists() }
             val rows = if (snap == null) emptyList() else try {
                 val s = SQLiteDatabase.openDatabase(snap.path, null, SQLiteDatabase.OPEN_READONLY)
                 s.use { ControlTotals.rowDiff({ sql -> it.rawQuery(sql, null) }, q) }
             } catch (_: Exception) { emptyList() }
-            e.putString(key(ROWS, dbName), org.json.JSONArray(rows).toString())
+            e.putString(gk(ROWS, gen, dbName), org.json.JSONArray(rows).toString())
         }
         e.apply()
     }
 
     data class Report(val before: Map<String, String>, val after: Map<String, String>, val diff: List<String>, val snapshot: String?,
-                      val snapshotCheck: String?, val rows: List<String>)
+                      val snapshotCheck: String?, val rows: List<String>, val toVersion: Int = 10)
 
-    fun report(ctx: Context, dbName: String = "moneta.db"): Report? {
+    fun report(ctx: Context, dbName: String = "moneta.db", gen: Gen = GEN10): Report? {
         val p = prefs(ctx)
-        val b = p.getString(key(BEFORE, dbName), null) ?: return null
-        val a = p.getString(key(AFTER, dbName), null) ?: return null
+        val b = p.getString(gk(BEFORE, gen, dbName), null) ?: return null
+        val a = p.getString(gk(AFTER, gen, dbName), null) ?: return null
         val bm = ControlTotals.fromJson(b); val am = ControlTotals.fromJson(a)
-        val rows = try { org.json.JSONArray(p.getString(key(ROWS, dbName), "[]")).let { j -> (0 until j.length()).map { j.getString(it) } } } catch (_: Exception) { emptyList() }
-        return Report(bm, am, ControlTotals.diff(bm, am), p.getString(key(SNAPSHOT, dbName), null)?.takeIf { File(it).exists() },
-            p.getString(key(SNAPSHOT_OK, dbName), null), rows)
+        val rows = try { org.json.JSONArray(p.getString(gk(ROWS, gen, dbName), "[]")).let { j -> (0 until j.length()).map { j.getString(it) } } } catch (_: Exception) { emptyList() }
+        return Report(bm, am, ControlTotals.diff(bm, am), p.getString(gk(SNAPSHOT, gen, dbName), null)?.takeIf { File(it).exists() },
+            p.getString(gk(SNAPSHOT_OK, gen, dbName), null), rows, gen.from + 1)
+    }
+
+    /** Отчёт о последней миграции (сначала v11, затем v10) — для «Состояния ZENI» */
+    fun latestReport(ctx: Context, dbName: String = "moneta.db"): Report? = GENS.firstNotNullOfOrNull { report(ctx, dbName, it) }
     }
 
     /**
@@ -226,10 +238,11 @@ object MigrationGuard {
      * возможно повреждёнными данными. Снимает блокировку только владелец («Состояние ZENI»).
      */
     fun syncBlockReason(ctx: Context, dbName: String = "moneta.db"): String? {
-        val r = report(ctx, dbName) ?: return null
-        if (r.diff.isEmpty() || prefs(ctx).getBoolean(key(ALLOW, dbName), false)) return null
+        val r = GENS.mapNotNull { g -> report(ctx, dbName, g)?.takeIf { it.diff.isNotEmpty() && !prefs(ctx).getBoolean(gk(ALLOW, g, dbName), false) } }
+            .firstOrNull() ?: return null
         return "Синхронизация остановлена: после обновления базы расходятся контрольные показатели (${r.diff.size}). Откройте «Состояние ZENI»."
     }
 
-    fun allowSync(ctx: Context, dbName: String = "moneta.db") = prefs(ctx).edit().putBoolean(key(ALLOW, dbName), true).commit()
+    fun allowSync(ctx: Context, dbName: String = "moneta.db") =
+        prefs(ctx).edit().apply { GENS.forEach { putBoolean(gk(ALLOW, it, dbName), true) } }.commit()
 }

@@ -59,6 +59,7 @@ fun AddScreen(
     initialType: String, editId: String?, onTransfer: () -> Unit = {}, onCategories: () -> Unit = {},
     presetCategory: String? = null, presetAccount: String? = null, viewFrom: Long = 0L, viewTo: Long = 0L,
     onReceipt: (String) -> Unit = {},
+    onPushLog: (String) -> Unit = {},
     onDone: () -> Unit
 ) {
     val dao = MonetaApp.dao
@@ -450,6 +451,11 @@ fun AddScreen(
                             Icon(Icons.Filled.ChevronRight, "Открыть чек", tint = C.Dim)
                         }
                     }
+                }
+                // BANK-002: операция записана по уведомлению банка — переход к нему в журнале
+                editing?.let { e ->
+                    val pushLogs by remember(e.id) { dao.logsOfRef(e.id) }.collectAsState(emptyList())
+                    pushLogs.forEach { pl -> PushLogLink(pl) { onPushLog(pl.id) } }
                 }
                 // BANK-001: покупка в другой валюте — исходная стоимость и фактический курс банка из уведомления
                 editing?.let { e -> com.kurmashev.moneta.push.Fx.parse(e.tags)?.let { fx ->

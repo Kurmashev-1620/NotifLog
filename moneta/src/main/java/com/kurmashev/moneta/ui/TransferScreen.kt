@@ -38,7 +38,8 @@ fun feeKey(transferId: String) = "fee:$transferId"
  * Комиссия (необязательно) — отдельный расход в категорию «Комиссии» с того же счёта.
  */
 @Composable
-fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String? = null, onDone: () -> Unit) {
+fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String? = null,
+                   onPushLog: (String) -> Unit = {}, onDone: () -> Unit) {
     val dao = MonetaApp.dao
     val prefs = MonetaApp.instance.prefs
     val base = prefs.baseCurrency
@@ -206,6 +207,11 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String
                     label = { Text(dayTitle(date).substringBefore(","), color = C.Text) },
                     leadingIcon = { Icon(Icons.Filled.CalendarMonth, null, tint = C.Mint) }
                 )
+            }
+            // BANK-002: перевод записан по уведомлению банка
+            editing?.let { e ->
+                val pushLogs by remember(e.id) { dao.logsOfRef(e.id) }.collectAsState(emptyList())
+                pushLogs.forEach { pl -> PushLogLink(pl) { onPushLog(pl.id) } }
             }
             if (!showFee) Text(
                 "+ комиссия", color = C.Dim, fontSize = 13.sp,

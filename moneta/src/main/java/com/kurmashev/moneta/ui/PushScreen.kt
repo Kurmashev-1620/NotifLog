@@ -36,7 +36,7 @@ fun hasPushAccess(ctx: Context): Boolean =
 
 /** Ещё → Пуш-уведомления банков: доступ, «Входящие» на проверку, источники */
 @Composable
-fun PushScreen(onBack: () -> Unit) {
+fun PushScreen(onBack: () -> Unit, onJournal: () -> Unit = {}) {
     val ctx = LocalContext.current
     val dao = MonetaApp.dao
     val base = MonetaApp.instance.prefs.baseCurrency
@@ -60,6 +60,8 @@ fun PushScreen(onBack: () -> Unit) {
     val accounts by Store.accounts.collectAsState()
     val cats by Store.categories.collectAsState()
     var editRule by remember { mutableStateOf<SourceRuleEntity?>(null) }
+    var showSources by remember { mutableStateOf(false) }
+    val logCount by remember { dao.pushLogCount() }.collectAsState(0)
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -102,6 +104,23 @@ fun PushScreen(onBack: () -> Unit) {
                 }
             }
 
+            // BANK-002: журнал — что пришло, как распознано и что записано
+            item {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).clickable(onClick = onJournal).padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.History, null, tint = C.Gold)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Журнал уведомлений", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (logCount > 0) "Записей: $logCount" else "Банковские уведомления и что из них записано",
+                            color = C.Dim, fontSize = 13.sp)
+                    }
+                    Icon(Icons.Filled.ChevronRight, "Открыть журнал", tint = C.Dim)
+                }
+            }
+
             if (inbox.isNotEmpty()) {
                 item { Text("Проверить (${inbox.size})", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
                 items(inbox, key = { it.id }) { item ->
@@ -117,8 +136,14 @@ fun PushScreen(onBack: () -> Unit) {
             }
 
             if (rules.isNotEmpty()) {
-                item { Text("Источники", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
-                items(rules, key = { it.sourceKey }) { r ->
+                item {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { showSources = !showSources }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("Источники (${rules.size})", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Icon(if (showSources) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (showSources) "Свернуть" else "Показать", tint = C.Dim)
+                    }
+                }
+                if (showSources) items(rules, key = { it.sourceKey }) { r ->
                     val acc = accounts.firstOrNull { it.id == r.accountId }
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card)

@@ -304,6 +304,60 @@ interface MonetaDao {
 
     @Query("SELECT id FROM trips WHERE deleted = 1")
     suspend fun deletedTripIds(): List<String>
+
+    // ---- BANK-002: журнал банковских уведомлений (v11) ----
+    @Upsert
+    suspend fun upsertLog(l: PushLogEntity)
+
+    @Upsert
+    suspend fun upsertLogs(list: List<PushLogEntity>)
+
+    @Upsert
+    suspend fun upsertLinks(list: List<PushLinkEntity>)
+
+    @Query("SELECT * FROM push_log ORDER BY postedAt DESC")
+    fun pushLog(): Flow<List<PushLogEntity>>
+
+    @Query("SELECT * FROM push_log ORDER BY postedAt DESC")
+    suspend fun pushLogOnce(): List<PushLogEntity>
+
+    @Query("SELECT * FROM push_link")
+    fun pushLinks(): Flow<List<PushLinkEntity>>
+
+    @Query("SELECT COUNT(*) FROM push_log")
+    fun pushLogCount(): Flow<Int>
+
+    @Query("SELECT * FROM push_link")
+    suspend fun pushLinksOnce(): List<PushLinkEntity>
+
+    @Query("SELECT * FROM push_log WHERE id = :id")
+    fun logFlow(id: String): Flow<PushLogEntity?>
+
+    @Query("SELECT * FROM push_log WHERE id = :id")
+    suspend fun logById(id: String): PushLogEntity?
+
+    @Query("SELECT * FROM push_log WHERE inboxId = :inboxId LIMIT 1")
+    suspend fun logByInbox(inboxId: String): PushLogEntity?
+
+    @Query("SELECT * FROM push_log WHERE notifKey = :key AND text = :text LIMIT 1")
+    suspend fun logByKey(key: String, text: String): PushLogEntity?
+
+    @Query("SELECT * FROM push_link WHERE logId = :logId")
+    suspend fun linksOfLog(logId: String): List<PushLinkEntity>
+
+    /** Уведомления, связанные с операцией или переводом */
+    @Query("SELECT l.* FROM push_log l JOIN push_link k ON k.logId = l.id WHERE k.refId = :refId ORDER BY l.postedAt")
+    fun logsOfRef(refId: String): Flow<List<PushLogEntity>>
+
+    @Query("SELECT l.* FROM push_log l JOIN push_link k ON k.logId = l.id WHERE k.refId = :refId ORDER BY l.postedAt")
+    suspend fun logsOfRefOnce(refId: String): List<PushLogEntity>
+
+    // ---- BANK-003: маршруты переводов (v11) ----
+    @Upsert
+    suspend fun upsertRoute(r: TransferRouteEntity)
+
+    @Query("SELECT * FROM transfer_routes ORDER BY uses DESC, lastUsed DESC")
+    suspend fun routesOnce(): List<TransferRouteEntity>
 }
 
 /** v5 → v6: бюджеты */
@@ -381,8 +435,10 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         // v10 (1.7): база знаний — только новые таблицы
         com.kurmashev.moneta.knowledge.KnMerchant::class, com.kurmashev.moneta.knowledge.KnMerchantAlias::class,
         com.kurmashev.moneta.knowledge.KnProduct::class, com.kurmashev.moneta.knowledge.KnProductAlias::class,
-        com.kurmashev.moneta.knowledge.KnTaxon::class, com.kurmashev.moneta.knowledge.KnRule::class, com.kurmashev.moneta.knowledge.KnLog::class],
-    version = 10,
+        com.kurmashev.moneta.knowledge.KnTaxon::class, com.kurmashev.moneta.knowledge.KnRule::class, com.kurmashev.moneta.knowledge.KnLog::class,
+        // v11 (ТЗ 11.12): журнал уведомлений, связи с операциями, маршруты переводов — только новые таблицы
+        PushLogEntity::class, PushLinkEntity::class, TransferRouteEntity::class],
+    version = 11,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -393,8 +449,10 @@ abstract class AppDb : RoomDatabase() {
         fun build(ctx: Context): AppDb {
             // 1.7: перед миграцией v9 → v10 — снимок файла базы и контрольные показатели (рабочая база не трогается)
             try { MigrationGuard.beforeOpen(ctx) } catch (_: Exception) {}
+            // v10 → v11: такая же точка восстановления и сверка показателей
+            try { MigrationGuard.beforeOpen(ctx, gen = MigrationGuard.GEN11) } catch (_: Exception) {}
             return Room.databaseBuilder(ctx, AppDb::class.java, "moneta.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                 .build()
         }
     }
@@ -408,6 +466,16 @@ abstract class AppDb : RoomDatabase() {
 val MIGRATION_9_10 = object : Migration(9, 10) {
     override fun migrate(db: SupportSQLiteDatabase) {
         KN_SCHEMA.forEach { db.execSQL(it) }
+    }
+}
+
+/**
+ * v10 → v11 (ТЗ 11.12, согласовано владельцем 11.12.2026): журнал банковских уведомлений, связи уведомление ↔ операция,
+ * маршруты переводов. Только CREATE TABLE / CREATE INDEX — существующие таблицы и данные не затрагиваются.
+ */
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        PUSH_LOG_SCHEMA.forEach { db.execSQL(it) }
     }
 }
 

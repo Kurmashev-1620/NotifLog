@@ -289,18 +289,18 @@ private fun RuleIssuesBlock() {
 private fun MigrationBlock() {
     val ctx = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
-    val r = remember(tick) { com.kurmashev.moneta.data.MigrationGuard.report(ctx) } ?: return
+    val r = remember(tick) { com.kurmashev.moneta.data.MigrationGuard.latestReport(ctx) } ?: return
     val blocked = remember(tick) { com.kurmashev.moneta.data.MigrationGuard.syncBlockReason(ctx) }
     var ask by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
     val snap = when {
         r.snapshot == null -> ""
-        r.snapshotCheck == "ok" -> " · копия базы v9 сохранена на телефоне и проверена"
-        else -> " · копия базы v9 сохранена, проверка: ${r.snapshotCheck}"
+        r.snapshotCheck == "ok" -> " · копия базы v${r.toVersion - 1} сохранена на телефоне и проверена"
+        else -> " · копия базы v${r.toVersion - 1} сохранена, проверка: ${r.snapshotCheck}"
     }
-    if (r.diff.isEmpty()) Line(Lvl.OK, "Обновление базы до v10", "все записи и показатели совпали. Проверено всего в базе, включая удалённые и закрытые: операций ${r.after["operations"]}, счетов ${r.after["accounts"]}, чеков ${r.after["receipts"]}$snap")
+    if (r.diff.isEmpty()) Line(Lvl.OK, "Обновление базы до v${r.toVersion}", "все записи и показатели совпали. Проверено всего в базе, включая удалённые и закрытые: операций ${r.after["operations"]}, счетов ${r.after["accounts"]}, чеков ${r.after["receipts"]}$snap")
     else {
-        Line(Lvl.BAD, "Обновление базы до v10", "расходятся показатели: ${r.diff.size}$snap", "Подробнее") { details = true }
+        Line(Lvl.BAD, "Обновление базы до v${r.toVersion}", "расходятся показатели: ${r.diff.size}$snap", "Подробнее") { details = true }
         if (blocked != null) Line(Lvl.BAD, "Синхронизация и облачная копия", "остановлены, чтобы не перезаписать облако", "Разрешить") { ask = true }
     }
     if (details) ZeniSheet({ details = false }) {
@@ -310,11 +310,11 @@ private fun MigrationBlock() {
             Text("Записи:", color = C.Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
             r.rows.forEach { Text(it, color = C.Text, fontSize = 12.sp) }
         }
-        Text("Данные не исправлялись. Копия базы v9 на телефоне: ${r.snapshot ?: "нет"}.", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp))
+        Text("Данные не исправлялись. Копия базы v${r.toVersion - 1} на телефоне: ${r.snapshot ?: "нет"}.", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp))
     }
     if (ask) AlertDialog(onDismissRequest = { ask = false }, containerColor = C.Card,
         title = { Text("Разрешить синхронизацию?", color = C.Text) },
-        text = { Text("Таблица и облачная копия будут обновлены текущими данными телефона. Последняя копия v9 на Диске и копия базы v9 на телефоне сохраняются отдельно и не перезаписываются. Разрешайте, только если проверили расхождения.", color = C.Text) },
+        text = { Text("Таблица и облачная копия будут обновлены текущими данными телефона. Последняя копия v${r.toVersion - 1} на Диске и копия базы v${r.toVersion - 1} на телефоне сохраняются отдельно и не перезаписываются. Разрешайте, только если проверили расхождения.", color = C.Text) },
         confirmButton = { TextButton({ com.kurmashev.moneta.data.MigrationGuard.allowSync(ctx); ask = false; tick++ }) { Text("Разрешить", color = C.Expense) } },
         dismissButton = { TextButton({ ask = false }) { Text("Отмена", color = C.Dim) } })
 }

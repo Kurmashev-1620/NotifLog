@@ -249,7 +249,12 @@ fun AppRoot() {
             }
             composable("import") { ImportScreen(onBack = { nav.popBackStack() }) }
             composable("google") { GoogleScreen(onBack = { nav.popBackStack() }) }
-            composable("push") { PushScreen(onBack = { nav.popBackStack() }) }
+            composable("push") { PushScreen(onBack = { nav.popBackStack() }, onJournal = { nav.navigate("push-log") }) }
+            composable("push-log") { PushLogScreen(onBack = { nav.popBackStack() }, onOpen = { id -> nav.navigate("push-log/$id") }) }
+            composable("push-log/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
+                PushLogCardScreen(it.arguments?.getString("id") ?: "", onBack = { nav.popBackStack() },
+                    onOp = { id -> nav.navigate("edit/$id") }, onTransfer = { id -> nav.navigate("transfer/$id") })
+            }
             composable("ops") {
                 OperationsScreen(onEdit = { id -> nav.navigate("edit/$id") }, onTransfer = { id -> nav.navigate("transfer/$id") })
             }
@@ -306,12 +311,13 @@ fun AppRoot() {
                 val raw = it.arguments?.getString("id")
                 val id = raw?.takeIf { x -> !x.startsWith("new") }
                 TransferScreen(id, onType = { ty -> nav.navigate("add/$ty") { popUpTo("transfer/{id}") { inclusive = true } } },
-                    presetFrom = raw?.takeIf { x -> x.startsWith("new:") }?.removePrefix("new:")) { nav.popBackStack() }
+                    presetFrom = raw?.takeIf { x -> x.startsWith("new:") }?.removePrefix("new:"),
+                    onPushLog = { l -> nav.navigate("push-log/$l") }) { nav.popBackStack() }
             }
             composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
                 AddScreen(initialType = "EXPENSE", editId = it.arguments?.getString("id"),
                     onCategories = { nav.navigate("categories/EXPENSE") }, onReceipt = { r -> nav.navigate("receipt/$r") },
-                    onDone = { nav.popBackStack() })
+                    onPushLog = { l -> nav.navigate("push-log/$l") }, onDone = { nav.popBackStack() })
             }
         }
     }
