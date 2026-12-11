@@ -129,12 +129,12 @@ fun PushScreen(onBack: () -> Unit, onJournal: () -> Unit = {}) {
                 item { Text("Проверить (${inbox.size})", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
                 items(inbox, key = { it.id }) { item ->
                     InboxCard(item, accounts, cats, rules.firstOrNull { it.sourceKey == item.sourceKey }, routes,
-                        onSave = { type, amount, acc, cat, remember ->
-                            scope.launch { PushProcessor.confirm(dao, base, item, type, amount, acc, cat, remember) }
+                        onSave = { type, amount, acc, cat, remember, trip ->
+                            scope.launch { PushProcessor.confirm(dao, base, item, type, amount, acc, cat, remember, trip) }
                         },
                         onTransfer = { from, to, fa, ta, fee -> scope.launch { PushProcessor.confirmTransfer(dao, item, from, to, fa, ta, fee) } },
                         onCash = { acc, a -> scope.launch { PushProcessor.confirmCashDeposit(dao, item, acc, a) } },
-                        onRefund = { a, acc, cat -> scope.launch { PushProcessor.confirmRefund(dao, base, item, a, acc, cat) } },
+                        onRefund = { a, acc, cat, trip -> scope.launch { PushProcessor.confirmRefund(dao, base, item, a, acc, cat, trip) } },
                         onDismiss = { ignore -> scope.launch { PushProcessor.dismiss(dao, item, ignore) } })
                 }
             } else if (access) {
@@ -203,10 +203,10 @@ internal fun rateText(fromAmt: Double, fromCur: String, toAmt: Double, toCur: St
 private fun InboxCard(
     item: PushItemEntity, accounts: List<AccountEntity>, cats: List<CategoryEntity>, rule: SourceRuleEntity?,
     routes: List<TransferRouteEntity>,
-    onSave: (String, Double, AccountEntity, CategoryEntity, Boolean) -> Unit,
+    onSave: (String, Double, AccountEntity, CategoryEntity, Boolean, PushProcessor.TripChoice) -> Unit,
     onTransfer: (AccountEntity, AccountEntity, Double, Double, Double) -> Unit,
     onCash: (AccountEntity, Double) -> Unit,
-    onRefund: (Double, AccountEntity, CategoryEntity) -> Unit,
+    onRefund: (Double, AccountEntity, CategoryEntity, PushProcessor.TripChoice) -> Unit,
     onDismiss: (Boolean) -> Unit
 ) {
     val TRANSFER = "TRANSFER"; val CASH = "CASH"; val REFUND = "REFUND"
@@ -236,6 +236,38 @@ private fun InboxCard(
     var accMenu by remember { mutableStateOf(false) }
     var catMenu by remember { mutableStateOf(false) }
     var dismissMenu by remember { mutableStateOf(false) }
+
+    // TRAVEL-003: путешествие прямо в карточке. По умолчанию — только уверенное предложение (как при автозаписи);
+    // явный выбор владельца главнее и сохраняется ровно таким, как показан
+    val trips by Store.trips.collectAsState()
+    var tripPicked by remember { mutableStateOf(false) }
+    var pickedTrip by remember { mutableStateOf<String?>(null) }
+    var tripSheet by remember { mutableStateOf(false) }
+    val sug = remember(trips, account?.id, category?.id, type) {
+        if (trips.isEmpty()) null else TripRules.suggest(item.time, account, category?.id, false, trips, Store.ops.value, item.merchant, cats)
+    }
+    val shownTrip = if (tripPicked) pickedTrip else sug?.takeIf { it.confident }?.trip?.id
+    val tripChoice = PushProcessor.TripChoice.Picked(shownTrip)
+    if (tripSheet) TripSheet("Путешествие", shownTrip, onDismiss = { tripSheet = false }) { p ->
+        pickedTrip = p; tripPicked = true; tripSheet = false
+    }
+
+    @Composable
+    fun TripLine() {
+        if (trips.isEmpty() && shownTrip == null) return
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp)).clickable { tripSheet = true }.padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.FlightTakeoff, null, tint = if (shownTrip != null) C.Gold else C.Dim, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Путешествие: " + tripTitle(shownTrip, trips), color = C.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val s0 = sug
+                if (!tripPicked && shownTrip == null && s0 != null) Text("Возможно, «${s0.trip.name}» (${s0.why}) — выберите, если это так",
+                    color = C.Dim, fontSize = 12.sp)
+            }
+            Text("Изменить", color = C.Gold, fontSize = 13.sp)
+        }
+    }
 
     @Composable
     fun DismissButton() = Box {
@@ -383,6 +415,7 @@ private fun InboxCard(
                 }
             }
         }
+        TripLine()
         if (type == REFUND) {
             Text("Уменьшит расходы выбранной категории, доходом не считается", color = C.Dim, fontSize = 12.sp,
                 modifier = Modifier.padding(top = 4.dp))
@@ -391,7 +424,7 @@ private fun InboxCard(
                 Spacer(Modifier.weight(1f))
                 Button(onClick = {
                     val a = evalExpr(amountText); val acc = account; val cat = category
-                    if (a != null && a > 0 && acc != null && cat != null) onRefund(a, acc, cat)
+                    if (a != null && a > 0 && acc != null && cat != null) onRefund(a, acc, cat, tripChoice)
                 }, enabled = account != null && category != null, shape = RoundedCornerShape(12.dp)) { Text("Записать возврат") }
             }
             return@Column
@@ -407,7 +440,7 @@ private fun InboxCard(
                 onClick = {
                     val a = evalExpr(amountText)
                     val acc = account; val cat = category
-                    if (a != null && a > 0 && acc != null && cat != null) onSave(type, a, acc, cat, rememberAcc && rule?.accountId == null)
+                    if (a != null && a > 0 && acc != null && cat != null) onSave(type, a, acc, cat, rememberAcc && rule?.accountId == null, tripChoice)
                 },
                 enabled = account != null && category != null,
                 shape = RoundedCornerShape(12.dp)

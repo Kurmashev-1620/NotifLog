@@ -155,7 +155,7 @@ object PushProcessor {
         if (p.origAmount != null) t.rules += "Две суммы: списание в валюте счёта"
         // Travel Engine 2.0: поездка — по её датам и режиму привязки (уверенное предложение), а не «всё в активную поездку»
         suspend fun tripFor(acc: AccountEntity?, cat: String?): String? =
-            TripRules.suggest(time, acc, cat, false, dao.tripsOnce(), dao.operationsOnce())?.takeIf { it.confident }?.trip?.id
+            TripRules.suggest(time, acc, cat, false, dao.tripsOnce(), dao.operationsOnce(), p.merchant, dao.categoriesOnce())?.takeIf { it.confident }?.trip?.id
         val name = sourceName(pkg, app, title)
 
         // Вторая половина перевода между своими счетами: списание с одного и зачисление на другой пришли
@@ -403,10 +403,23 @@ object PushProcessor {
                 .filter { it.isNotBlank() }.joinToString("; "), updatedAt = now))
     }
 
+    /** TRAVEL-003: путешествие при подтверждении. Явный выбор пользователя — главный; Auto — только уверенное предложение */
+    sealed class TripChoice {
+        object Auto : TripChoice()
+        data class Picked(val tripId: String?) : TripChoice()      // null — «Без путешествия»
+    }
+
+    private suspend fun tripOf(dao: MonetaDao, c: TripChoice, item: PushItemEntity, account: AccountEntity, categoryId: String): String? = when (c) {
+        is TripChoice.Picked -> c.tripId
+        TripChoice.Auto -> TripRules.suggest(item.time, account, categoryId, false, dao.tripsOnce(), dao.operationsOnce(), item.merchant,
+            dao.categoriesOnce())?.takeIf { it.confident }?.trip?.id
+    }
+
     /** Пользователь подтвердил уведомление во «Входящих» */
     suspend fun confirm(
         dao: MonetaDao, base: String, item: PushItemEntity, type: String, amount: Double,
-        account: AccountEntity, category: CategoryEntity, rememberAccount: Boolean
+        account: AccountEntity, category: CategoryEntity, rememberAccount: Boolean,
+        trip: TripChoice = TripChoice.Auto
     ) {
         val cur = if (item.currency.isEmpty()) account.currency else item.currency
         val rate = Rates.rate(dao, item.time, cur, base) ?: 1.0
@@ -417,7 +430,7 @@ object PushProcessor {
             OperationEntity(
                 type = type, amount = amount, currency = cur, amountBase = r2(amount * rate), rate = rate, tags = fx,
                 accountId = account.id, categoryId = category.id, date = item.time, comment = item.merchant,
-                source = Source.PUSH, tripId = TripRules.suggest(item.time, account, category.id, false, dao.tripsOnce(), dao.operationsOnce())?.takeIf { it.confident }?.trip?.id
+                source = Source.PUSH, tripId = tripOf(dao, trip, item, account, category.id)
             )
         )
         dao.upsertOperation(o)
@@ -504,10 +517,11 @@ object PushProcessor {
     }
 
     /** BANK-003: «Возврат покупки» — уменьшает расход категории (отрицательный расход), доходом не считается */
-    suspend fun confirmRefund(dao: MonetaDao, base: String, item: PushItemEntity, amount: Double, account: AccountEntity, category: CategoryEntity) {
+    suspend fun confirmRefund(dao: MonetaDao, base: String, item: PushItemEntity, amount: Double, account: AccountEntity, category: CategoryEntity,
+                              trip: TripChoice = TripChoice.Auto) {
         val cur = account.currency
         val rate = Rates.rate(dao, item.time, cur, base) ?: 1.0
-        val tripId = TripRules.suggest(item.time, account, category.id, false, dao.tripsOnce(), dao.operationsOnce())?.takeIf { it.confident }?.trip?.id
+        val tripId = tripOf(dao, trip, item, account, category.id)
         MonetaApp.instance.db.withTransaction {
             val o = OperationEntity(
                 type = OpType.EXPENSE, amount = -amount, currency = cur, amountBase = r2(-amount * rate), rate = rate,

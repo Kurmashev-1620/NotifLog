@@ -40,6 +40,26 @@ private val DM = SimpleDateFormat("d MMM", Locale("ru"))
 fun flagOf(t: TripEntity) = COUNTRIES.firstOrNull { it.name == t.country }?.flag ?: "✈"
 fun tripDays(t: TripEntity) = TripStatus.days(t)
 
+/** ISO-код страны по флагу-эмодзи («🇹🇭» → «TH»); для своей страны без флага — null */
+internal fun isoOfFlag(flag: String): String? {
+    val cps = flag.codePoints().toArray().filter { it in 0x1F1E6..0x1F1FF }
+    return if (cps.size == 2) cps.joinToString("") { (it - 0x1F1E6 + 'A'.code).toChar().toString() } else null
+}
+
+/** Часовые пояса страны поездки (TRAVEL-002) */
+internal fun zonesOf(t: TripEntity): List<String> {
+    val iso = COUNTRIES.firstOrNull { it.name == t.country }?.flag?.let { isoOfFlag(it) } ?: return emptyList()
+    return try { android.icu.util.TimeZone.getAvailableIDs(iso).toList() } catch (_: Exception) { emptyList() }
+}
+
+/** «Asia/Bangkok (UTC+7)» */
+internal fun tzLabel(id: String?): String {
+    val tz = id?.let { java.util.TimeZone.getTimeZone(it) } ?: java.util.TimeZone.getDefault()
+    val m = tz.getOffset(System.currentTimeMillis()) / 60_000
+    val off = "UTC" + (if (m >= 0) "+" else "−") + (kotlin.math.abs(m) / 60) + (if (m % 60 != 0) ":%02d".format(kotlin.math.abs(m) % 60) else "")
+    return if (id == null) "как на телефоне ($off)" else "${id.substringAfterLast('/').replace('_', ' ')} ($off)"
+}
+
 /*
  * Travel Engine 2.0. Путешествие — одна финансовая сущность с одним ID: создаётся заранее, этап («Подготовка»,
  * «В путешествии», «Завершено») определяется по датам при открытии экрана. Полная стоимость — все привязанные
@@ -141,6 +161,10 @@ private fun TripDetail(t: TripEntity, onBack: () -> Unit, onEdit: (String) -> Un
     val sel = remember { mutableStateListOf<String>() }
     var moveSheet by remember { mutableStateOf(false) }
     var mode by remember(t.id) { mutableStateOf(TripRules.modeOf(t.id)) }
+    var tz by remember(t.id) { mutableStateOf(TripRules.tzId(t.id)) }
+    var tzEdit by remember { mutableStateOf(false) }
+    var exclEdit by remember { mutableStateOf(false) }
+    var excl by remember { mutableStateOf(TripRules.exclusions()) }
 
     if (attach) { AttachOps(t, onClose = { attach = false }); return }
 
@@ -194,6 +218,10 @@ private fun TripDetail(t: TripEntity, onBack: () -> Unit, onEdit: (String) -> Un
                     ActionRow(Icons.Filled.Link, "Добавить существующие операции", "поиск по категориям, счетам, датам") { attach = true }
                     ActionRow(Icons.Filled.CalendarMonth, "Даты путешествия", tripDates(t)) { datesEdit = true }
                     ActionRow(Icons.Filled.AutoAwesome, "Привязка новых операций", mode.title) { modeEdit = true }
+                    ActionRow(Icons.Filled.Schedule, "Часовой пояс поездки", tzLabel(tz)) { tzEdit = true }
+                    ActionRow(Icons.Filled.Block, "Не относить к поездкам",
+                        if (excl.categories.isEmpty() && excl.merchants.isEmpty()) "категории и продавцы — для всех поездок"
+                        else "категорий: ${excl.categories.size} · продавцов: ${excl.merchants.size}") { exclEdit = true }
                 }
             }
             if (s.byCategory.isNotEmpty()) item { Text("Все расходы", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
@@ -250,6 +278,8 @@ private fun TripDetail(t: TripEntity, onBack: () -> Unit, onEdit: (String) -> Un
         BudgetEntity(tripId = t.id, amount = v, currency = base) }
     if (datesEdit) TripDatesDialog(t, onClose = { datesEdit = false })
     if (modeEdit) ModeDialog(mode, onClose = { modeEdit = false }) { m -> TripRules.setMode(t.id, m); mode = m; modeEdit = false }
+    if (tzEdit) TzDialog(t, tz, onClose = { tzEdit = false }) { id -> TripRules.setTz(t.id, id); tz = id; tzEdit = false }
+    if (exclEdit) ExclusionsDialog(excl, cats, onClose = { exclEdit = false }) { e -> TripRules.setExclusions(e); excl = TripRules.exclusions() }
     if (moveSheet) TripSheet("Перенести ${sel.size} в поездку", null, onDismiss = { moveSheet = false }) { picked ->
         moveSheet = false
         val ids = sel.toList()
@@ -314,6 +344,76 @@ private fun TripDatesDialog(t: TripEntity, onClose: () -> Unit) {
             scope.launch { MonetaApp.dao.upsertTrip(t.copy(start = start, end = end?.let { TripStatus.dayEnd(it) }, updatedAt = System.currentTimeMillis())); onClose() }
         }) { Text("Сохранить", color = C.Gold) } },
         dismissButton = { TextButton(onClose) { Text("Отмена", color = C.Dim) } })
+}
+
+/** TRAVEL-002: часовой пояс, по которому считаются дни поездки. Привязка уже записанных операций не меняется */
+@Composable
+private fun TzDialog(t: TripEntity, current: String?, onClose: () -> Unit, onPick: (String?) -> Unit) {
+    val zones = remember(t.id) { (zonesOf(t) + listOfNotNull(current)).distinct() }
+    AlertDialog(onDismissRequest = onClose, containerColor = C.Card,
+        title = { Text("Часовой пояс поездки", color = C.Text) },
+        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+            (listOf<String?>(null) + zones).forEach { z ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPick(z) }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(z == current, { onPick(z) }, colors = RadioButtonDefaults.colors(selectedColor = C.Gold))
+                    Text(tzLabel(z), color = C.Text, fontSize = 15.sp)
+                }
+            }
+            Text("Дни начала и завершения считаются по этому времени. Уже привязанные операции не меняются.",
+                color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        } },
+        confirmButton = { TextButton(onClose) { Text("Готово", color = C.Gold) } })
+}
+
+/**
+ * TRAVEL-005: исключения для всех поездок. Такие траты сами в поездку не попадают (в любом режиме);
+ * привязать вручную можно всегда. Сохраняется сразу.
+ */
+@Composable
+private fun ExclusionsDialog(e: TripRules.Exclusions, cats: List<CategoryEntity>, onClose: () -> Unit, onChange: (TripRules.Exclusions) -> Unit) {
+    var catMenu by remember { mutableStateOf(false) }
+    var merchant by remember { mutableStateOf("") }
+    val byId = cats.associateBy { it.id }
+    AlertDialog(onDismissRequest = onClose, containerColor = C.Card,
+        title = { Text("Не относить к поездкам", color = C.Text) },
+        text = { Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Например: рассрочки, коммунальные, подписки, AliExpress. Действует для всех поездок и в любом режиме привязки.",
+                color = C.Dim, fontSize = 12.sp)
+            Text("Категории", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            e.categories.forEach { id ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(byId[id]?.name ?: "Удалённая категория", color = C.Text, modifier = Modifier.weight(1f))
+                    IconButton({ onChange(e.copy(categories = e.categories - id)) }) { Icon(Icons.Filled.Close, "Убрать", tint = C.Dim) }
+                }
+            }
+            Box {
+                Text("+ Категория", color = C.Mint, modifier = Modifier.clip(RoundedCornerShape(50)).clickable { catMenu = true }.padding(6.dp))
+                DropdownMenu(catMenu, { catMenu = false }) {
+                    cats.filter { it.type == OpType.EXPENSE && it.id !in e.categories }.sortedBy { it.parentId != null }.forEach { c ->
+                        DropdownMenuItem(text = { Text((c.parentId?.let { p -> (byId[p]?.name ?: "") + " → " } ?: "") + c.name) },
+                            onClick = { catMenu = false; onChange(e.copy(categories = e.categories + c.id)) })
+                    }
+                }
+            }
+            Text("Продавцы", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            e.merchants.forEach { m ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(m, color = C.Text, modifier = Modifier.weight(1f))
+                    IconButton({ onChange(e.copy(merchants = e.merchants - m)) }) { Icon(Icons.Filled.Close, "Убрать", tint = C.Dim) }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicField(merchant, { merchant = it }, "название продавца (от 3 букв)", Modifier.weight(1f))
+                TextButton({
+                    val m = merchant.trim().lowercase()
+                    if (m.length >= 3) { onChange(e.copy(merchants = e.merchants + m)); merchant = "" }
+                }) { Text("Добавить", color = C.Gold) }
+            }
+            Text("Подкатегории исключённой категории тоже не попадают. Продавец сравнивается по вхождению названия.",
+                color = C.Dim, fontSize = 12.sp)
+        } },
+        confirmButton = { TextButton(onClose) { Text("Готово", color = C.Gold) } })
 }
 
 @Composable
@@ -493,7 +593,7 @@ private fun NewTripDialog(onClose: () -> Unit, onCreated: (String) -> Unit) {
                         }
                     }
                 }
-            } else Column(Modifier.heightIn(max = 520.dp).verticalScrollCompat(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            } else Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 BasicField(name, { name = it }, "Название путешествия", Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ pickDay(ctx, start) { start = it; if (end < it) end = it } }, Modifier.weight(1f)) { Text(fmt.format(Date(start)), color = C.Text, maxLines = 1) }
@@ -537,6 +637,8 @@ private fun NewTripDialog(onClose: () -> Unit, onCreated: (String) -> Unit) {
                         val t = TripEntity(name = name.trim().ifEmpty { c.name }, country = c.name, currency = c.currency, start = start, end = TripStatus.dayEnd(end))
                         dao.upsertTrip(t)
                         TripRules.setMode(t.id, mode)
+                        // часовой пояс — если у страны он один (Таиланд → Bangkok); иначе как на телефоне, можно выбрать позже
+                        zonesOf(t).singleOrNull()?.let { TripRules.setTz(t.id, it) }
                         evalExpr(budget)?.takeIf { it > 0 }?.let { dao.upsertBudget(BudgetEntity(tripId = t.id, amount = it, currency = base)) }
                         try { Rates.refreshToday(dao) } catch (_: Exception) {}
                         Toast.makeText(ctx, "Путешествие создано ${COUNTRIES.firstOrNull { it.name == c.name }?.flag ?: "✈"}", Toast.LENGTH_SHORT).show()
@@ -550,4 +652,4 @@ private fun NewTripDialog(onClose: () -> Unit, onCreated: (String) -> Unit) {
 }
 
 @Composable
-private fun Modifier.verticalScrollCompat(): Modifier = this.then(Modifier.verticalScroll(rememberScrollState()))
+private fun Modifier.verticalScroll(rememberScrollState()): Modifier = this.then(Modifier.verticalScroll(rememberScrollState()))

@@ -15,11 +15,37 @@ object TripStatus {
         set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
     fun dayEnd(ms: Long): Long = dayStart(ms) + 86_400_000L - 1
 
-    /** Этап по календарным датам: день начала и день завершения входят в путешествие */
-    fun of(t: TripEntity, at: Long = System.currentTimeMillis()): State = when {
-        at < dayStart(t.start) -> State.PLANNED
-        t.end != null && at > dayEnd(t.end) -> State.FINISHED
-        else -> State.ACTIVE
+    /**
+     * Начало календарного дня `ms` (дата — как её выбрали на телефоне) по часовому поясу поездки.
+     * tz = null — как на телефоне (поездки без пояса работают как раньше).
+     */
+    fun dayStartIn(ms: Long, tz: java.util.TimeZone?): Long {
+        if (tz == null) return dayStart(ms)
+        val local = Calendar.getInstance().apply { timeInMillis = ms }
+        return Calendar.getInstance(tz).apply {
+            clear(); set(local.get(Calendar.YEAR), local.get(Calendar.MONTH), local.get(Calendar.DAY_OF_MONTH))
+        }.timeInMillis
+    }
+    fun dayEndIn(ms: Long, tz: java.util.TimeZone?): Long {
+        if (tz == null) return dayEnd(ms)
+        val local = Calendar.getInstance().apply { timeInMillis = ms }
+        return Calendar.getInstance(tz).apply {
+            clear(); set(local.get(Calendar.YEAR), local.get(Calendar.MONTH), local.get(Calendar.DAY_OF_MONTH)); add(Calendar.DAY_OF_MONTH, 1)
+        }.timeInMillis - 1
+    }
+
+    /** Первый и последний момент поездки с учётом её часового пояса (TRAVEL-002) */
+    fun startOf(t: TripEntity): Long = dayStartIn(t.start, TripRules.tzOf(t.id))
+    fun endOf(t: TripEntity): Long? = t.end?.let { dayEndIn(it, TripRules.tzOf(t.id)) }
+
+    /** Этап по календарным датам: день начала и день завершения входят в путешествие (по часовому поясу поездки) */
+    fun of(t: TripEntity, at: Long = System.currentTimeMillis()): State {
+        val tz = TripRules.tzOf(t.id)
+        return when {
+            at < dayStartIn(t.start, tz) -> State.PLANNED
+            t.end != null && at > dayEndIn(t.end, tz) -> State.FINISHED
+            else -> State.ACTIVE
+        }
     }
 
     /** Совместимость со старыми вызовами */
@@ -67,6 +93,49 @@ object TripRules {
 
     fun setMode(tripId: String, mode: Mode) { val j = json(); j.put(tripId, (j.optJSONObject(tripId) ?: JSONObject()).put("mode", mode.name)); save(j.toString()) }
 
+    /** TRAVEL-002: часовой пояс поездки (ID вроде «Asia/Bangkok»); нет записи — как на телефоне */
+    fun tzId(tripId: String): String? = json().optJSONObject(tripId)?.optString("tz")?.takeIf { it.isNotBlank() }
+    fun tzOf(tripId: String): java.util.TimeZone? = tzId(tripId)?.let { id ->
+        java.util.TimeZone.getTimeZone(id).takeIf { it.id == id }      // неизвестный ID Java заменяет на GMT — такой не берём
+    }
+    fun setTz(tripId: String, tz: String?) {
+        val j = json(); val o = j.optJSONObject(tripId) ?: JSONObject()
+        if (tz.isNullOrBlank()) o.remove("tz") else o.put("tz", tz)
+        j.put(tripId, o); save(j.toString())
+    }
+
+    /**
+     * TRAVEL-005: исключения для всех поездок — категории (с подкатегориями) и продавцы, траты которых сами
+     * в поездку не попадают (рассрочки, коммунальные, AliExpress…). Вручную привязать их можно всегда.
+     * Хранятся в тех же настройках под ключом «*» (не ID поездки), попадают в резервную копию вместе с режимами.
+     */
+    data class Exclusions(val categories: List<String> = emptyList(), val merchants: List<String> = emptyList())
+    private const val EXCL = "*"
+
+    fun exclusions(): Exclusions {
+        val o = json().optJSONObject(EXCL) ?: return Exclusions()
+        fun list(k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } } ?: emptyList()
+        return Exclusions(list("cats"), list("merchants"))
+    }
+
+    fun setExclusions(e: Exclusions) {
+        val j = json()
+        j.put(EXCL, JSONObject().put("cats", org.json.JSONArray(e.categories.distinct()))
+            .put("merchants", org.json.JSONArray(e.merchants.map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct())))
+        save(j.toString())
+    }
+
+    /** Трата исключена: её категория или родительская категория в списке, либо продавец содержит исключённое название */
+    fun excluded(categoryId: String?, merchant: String, cats: List<CategoryEntity> = emptyList(), e: Exclusions = exclusions()): Boolean {
+        if (categoryId != null) {
+            if (categoryId in e.categories) return true
+            val parent = cats.firstOrNull { it.id == categoryId }?.parentId
+            if (parent != null && parent in e.categories) return true
+        }
+        val m = merchant.trim().lowercase()
+        return m.isNotEmpty() && e.merchants.any { it.length >= 3 && m.contains(it) }
+    }
+
     /** Восстановление из копии: записи, которых нет на телефоне, добавляются; свои настройки не перезаписываются */
     fun merge(fromBackup: String) {
         val add = try { JSONObject(fromBackup) } catch (_: Exception) { return }
@@ -83,10 +152,12 @@ object TripRules {
 
     fun suggest(
         date: Long, account: AccountEntity?, categoryId: String?, recurring: Boolean,
-        trips: List<TripEntity>, history: List<OperationEntity>
+        trips: List<TripEntity>, history: List<OperationEntity>,
+        merchant: String = "", cats: List<CategoryEntity> = emptyList()
     ): Suggestion? {
         val trip = TripStatus.singleAt(trips, date) ?: return null         // нет поездки или их несколько — не выбираем произвольно
         if (recurring) return null
+        if (excluded(categoryId, merchant, cats)) return null               // исключения владельца — никогда сами
         return when (modeOf(trip.id)) {
             Mode.MANUAL -> null
             Mode.AUTO -> Suggestion(trip, true, "автоматически: даты поездки")
@@ -120,7 +191,7 @@ object TripStats {
         val mine = ops.filter { it.tripId == t.id && !it.deleted }
         val exp = mine.filter { it.type == OpType.EXPENSE }
         val ref = mine.filter { it.type == OpType.INCOME }
-        val s = TripStatus.dayStart(t.start); val e = t.end?.let { TripStatus.dayEnd(it) } ?: Long.MAX_VALUE
+        val s = TripStatus.startOf(t); val e = TripStatus.endOf(t) ?: Long.MAX_VALUE
         val before = exp.filter { it.date < s }.sumOf { it.amountBase }
         val during = exp.filter { it.date in s..e }.sumOf { it.amountBase }
         val after = exp.filter { it.date > e }.sumOf { it.amountBase }

@@ -122,9 +122,9 @@ fun AddScreen(
 
     val account = accounts.firstOrNull { it.id == accountId } ?: accounts.firstOrNull()
     // предложение поездки для новой операции: пересчитывается при смене даты, счёта и категории, пока владелец не выбрал сам
-    LaunchedEffect(date, account?.id, categoryId, trips) {
+    LaunchedEffect(date, account?.id, categoryId, trips, comment) {
         if (editId == null && !tripTouched) {
-            val s = TripRules.suggest(date, account, categoryId, false, trips, Store.ops.value)
+            val s = TripRules.suggest(date, account, categoryId, false, trips, Store.ops.value, comment, cats)
             tripId = s?.takeIf { it.confident }?.trip?.id; tripOffer = s?.trip?.id
         }
     }
