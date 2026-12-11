@@ -109,9 +109,12 @@ fun CategoryScreen(
             // UI-010: количество операций и сортировка
             if (list.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${list.size} ${plural(list.size, "операция", "операции", "операций")}", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                Chip("По дате", !byAmount) { byAmount = false }
+                // смена сортировки: сначала список встаёт в начало, потом меняется порядок —
+                // иначе LazyColumn держится за первую видимую операцию, прыгает к ней и прячет заголовок «Сегодня»
+                fun sortBy(v: Boolean) { if (byAmount != v) scope.launch { list2.scrollToItem(0); byAmount = v } }
+                Chip("По дате", !byAmount) { sortBy(false) }
                 Spacer(Modifier.width(6.dp))
-                Chip("По сумме", byAmount) { byAmount = true }
+                Chip("По сумме", byAmount) { sortBy(true) }
             }
         }
         if (list.isEmpty()) {
@@ -143,7 +146,7 @@ fun CategoryScreen(
             }
             if (byAmount) {
                 // по сумме: от крупной к мелкой (без фильтра валюты — в основной валюте), с датой в подписи
-                items(list.sortedByDescending { kotlin.math.abs(if (filter == null) it.amountBase else it.amount) }, key = { it.id }) { o ->
+                items(list.sortedByDescending { kotlin.math.abs(if (filter == null) it.amountBase else it.amount) }, key = { "a${it.id}" }) { o ->   // свои ключи: режимы не «узнают» друг в друге первую строку
                     OpRow(o, catMap[o.categoryId] ?: cat, dayTitle(startOfDay(o.date)) + " · " + subtitle(o)) { onEdit(o.id) }
                 }
             } else days.forEach { (day, l) ->
