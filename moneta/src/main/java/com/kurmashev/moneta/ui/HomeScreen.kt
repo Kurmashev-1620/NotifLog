@@ -80,7 +80,9 @@ fun rememberTotal(): Pair<Double, List<String>> {
 
 @Composable
 fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, String?) -> Unit, onInbox: () -> Unit, onTrip: () -> Unit = {}, onCandles: () -> Unit = {}, onRecurring: () -> Unit = {},
-               onSync: () -> Unit = {}) {
+               onSync: () -> Unit = {},
+               /** UI-010: «Без подкатегории» — только операции, записанные прямо в категорию */
+               onCategoryDirect: (String, PeriodType, Int, String?) -> Unit = onCategory) {
     val dao = MonetaApp.dao
     val base = MonetaApp.instance.prefs.baseCurrency
 
@@ -113,7 +115,9 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
             .map { (cid, l) -> cid to l.sumOf { if (filter == null) it.amountBase else it.amount } }
             .sortedWith(compareBy<Pair<String?, Double>> { it.first == null }.thenByDescending { it.second })
     }
-    val expanded = remember { mutableStateListOf<String>() }
+    // UI-010: раскрытые категории переживают переход на экран категории и обратно
+    var expandedCsv by rememberSaveable { mutableStateOf("") }
+    val expanded = expandedCsv.split(',').filter { it.isNotEmpty() }.toSet()
     // Бюджеты показываем для текущего месяца без фильтра валюты
     val allBudgets by Store.budgets.collectAsState()
     val mb = if (expense && ptype == PeriodType.MONTH && offset == 0 && filter == null) allBudgets.filter { it.tripId == null } else emptyList()
@@ -283,9 +287,11 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                 Column(Modifier.padding(horizontal = 16.dp).clip(shape).background(C.Card)) {
                     if (i > 0) HorizontalDivider(Modifier.padding(start = 58.dp), color = ZC.Divider, thickness = 1.dp)
                     CategoryRow(s, shownCur, maxShare, canExpand, open, catBudget[s.category.id]?.amount,
-                        onToggle = { if (open) expanded.remove(s.category.id) else expanded.add(s.category.id) },
-                        subs = parts.filter { canExpand }.map { (cid, sum) -> (cid?.let { id -> cats.firstOrNull { it.id == id }?.name } ?: "Без подкатегории") to sum },
-                        slot = anySubs
+                        onToggle = { expandedCsv = (if (open) expanded - s.category.id else expanded + s.category.id).joinToString(",") },
+                        subs = parts.filter { canExpand }.map { (cid, sum) -> SubRow(cid, cid?.let { id -> cats.firstOrNull { it.id == id }?.name } ?: "Без подкатегории", sum) },
+                        slot = anySubs,
+                        // UI-010: строка подкатегории открывает только её операции (по ID, одноимённые в других категориях не смешиваются)
+                        onSub = { sid -> if (sid != null) onCategory(sid, ptype, offset, filter) else onCategoryDirect(s.category.id, ptype, offset, filter) }
                     ) { onCategory(s.category.id, ptype, offset, filter) }
                 }
             }
@@ -605,10 +611,13 @@ fun DistributionBar(slices: List<CatSlice>, cur: String, key: String, hint: Bool
 /** Доля в процентах: меньше 1% — «<1%», чтобы не было «0%» у ненулевой категории */
 fun pct(share: Double): String = if (Privacy.hide) "•••" else if (share > 0 && share < 0.01) "<1%" else "${Math.round(share * 100)}%"
 
+/** Строка подкатегории в раскрытой категории: id = null — «Без подкатегории» */
+private data class SubRow(val id: String?, val name: String, val sum: Double)
+
 @Composable
 private fun CategoryRow(
     s: CatSlice, cur: String, maxShare: Double, canExpand: Boolean, open: Boolean, budget: Double?, onToggle: () -> Unit,
-    subs: List<Pair<String, Double>>, slot: Boolean = canExpand, onClick: () -> Unit
+    subs: List<SubRow>, slot: Boolean = canExpand, onSub: (String?) -> Unit = {}, onClick: () -> Unit
 ) {
     val col = C.cat(s.category.color)
     Column(Modifier.fillMaxWidth()) {
@@ -652,13 +661,16 @@ private fun CategoryRow(
         }
         AnimatedVisibility(open && subs.isNotEmpty(), enter = Motion.expandIn, exit = Motion.collapseOut) {
         Column(Modifier.fillMaxWidth().padding(start = 58.dp, end = 12.dp, bottom = 6.dp)) {
-            subs.forEach { (name, sum) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(if (name == "Без подкатегории") C.Dim else col))
+            subs.forEach { sub ->
+                val none = sub.id == null
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onSub(sub.id) }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(if (none) C.Dim else col))
                     Spacer(Modifier.width(10.dp))
-                    Text(name, color = if (name == "Без подкатегории") C.Dim else C.Text, fontSize = 14.sp,
+                    Text(sub.name, color = if (none) C.Dim else C.Text, fontSize = 14.sp,
                         modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(money(sum, cur), color = C.Text, fontSize = 14.sp, style = Tnum)
+                    Text(money(sub.sum, cur), color = C.Text, fontSize = 14.sp, style = Tnum)
+                    Icon(Icons.Filled.ChevronRight, "Операции: ${sub.name}", tint = C.Dim.copy(alpha = 0.6f), modifier = Modifier.padding(start = 2.dp).size(16.dp))
                 }
             }
         }

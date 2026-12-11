@@ -83,8 +83,11 @@ object PushProcessor {
         val p0 = Classifier.classify(pkg, app, title, text, if (rule?.trust == 1) 1 else 0) ?: return false
         val type = opType(p0.type)
         val accounts = dao.accountsOnce()
-        val p = p0.copy(merchant = PushRouting.cleanMerchant(p0.merchant, accounts))
         val full = Classifier.spaces("$title\n$text")
+        // BANK-001: из двух сумм «23,20 $ (11 001,44 ₸)» списанием считается сумма в валюте счёта
+        val p1 = p0.resolve(PushRouting.accountHint(full, accounts, rule?.accountId)?.currency)
+        val p = p1.copy(merchant = PushRouting.cleanMerchant(p1.merchant, accounts))
+        val fx = Fx.tag(p)
         val d = PushRouting.decide(full, p, accounts, rule?.accountId)
         // Travel Engine 2.0: поездка — по её датам и режиму привязки (уверенное предложение), а не «всё в активную поездку»
         suspend fun tripFor(acc: AccountEntity?, cat: String?): String? =
@@ -131,10 +134,18 @@ object PushProcessor {
         when (p.kind) {
             // Снятие наличных — не расход, а перевод с карты в «Наличные»
             TxKind.WITHDRAWAL -> {
-                val cash = Special.cash(dao, cur)
+                // Снятие за границей «1 000 ฿ (14 000 ₸)»: есть кошелёк в валюте снятия — перевод с фактическими суммами;
+                // нет — как раньше, на наличные в валюте счёта (новые счета сами не создаём)
+                val origCur = p.origCurrency
+                val foreignCash = if (p.origAmount != null && origCur.isNotEmpty()) dao.accountsOnce().firstOrNull {
+                    it.currency == origCur && !it.deleted && (it.icon == "wallet" || it.name.lowercase().let { n -> "налич" in n || "кошел" in n || "cash" in n })
+                } else null
+                val cash = foreignCash ?: Special.cash(dao, cur)
                 if (cash.id != account.id) {
                     dao.upsertTransfer(TransferEntity(fromAccountId = account.id, toAccountId = cash.id, fromAmount = p.amount,
-                        toAmount = p.amount, date = time, comment = "Снятие наличных" + if (p.merchant.isNotBlank()) ": ${p.merchant}" else ""))
+                        toAmount = if (foreignCash != null) p.origAmount!! else p.amount, date = time,
+                        comment = "Снятие наличных" + (if (p.merchant.isNotBlank()) ": ${p.merchant}" else "") +
+                            (if (foreignCash == null && fx.isNotEmpty()) " ($fx)" else "")))
                     return true
                 }
             }
@@ -151,7 +162,7 @@ object PushProcessor {
                     dao.upsertOperation(OperationEntity(
                         type = OpType.EXPENSE, amount = -p.amount, currency = cur, amountBase = r2(-p.amount * rate), rate = rate,
                         accountId = account.id, categoryId = cat, date = time, comment = "Возврат: ${p.merchant.ifBlank { orig?.comment ?: "" }}".trimEnd(' ', ':'),
-                        tags = "возврат", source = Source.PUSH, tripId = orig?.tripId ?: tripFor(account, cat)
+                        tags = Fx.join("возврат", fx), source = Source.PUSH, tripId = orig?.tripId ?: tripFor(account, cat)
                     ))
                     return true
                 }
@@ -163,7 +174,7 @@ object PushProcessor {
                     type = c.type, amount = p.amount, currency = cur, amountBase = r2(p.amount * rate), rate = rate,
                     accountId = account.id, categoryId = c.id, date = time,
                     comment = (if (p.kind == TxKind.CASHBACK) "Кешбэк" else "Комиссия") + if (p.merchant.isNotBlank()) ": ${p.merchant}" else "",
-                    source = Source.PUSH, tripId = if (p.kind == TxKind.CASHBACK) null else tripFor(account, c.id)
+                    tags = fx, source = Source.PUSH, tripId = if (p.kind == TxKind.CASHBACK) null else tripFor(account, c.id)
                 ))
                 return true
             }
@@ -192,7 +203,7 @@ object PushProcessor {
         dao.upsertOperation(TagsToSubs.place(dao,
             OperationEntity(
                 type = type, amount = p.amount, currency = cur, amountBase = r2(p.amount * rate), rate = rate,
-                accountId = account.id, categoryId = cat.id, date = time, comment = p.merchant,
+                accountId = account.id, categoryId = cat.id, date = time, comment = p.merchant, tags = fx,
                 source = Source.PUSH, tripId = tripFor(account, cat.id)
             )
         ))
@@ -222,6 +233,34 @@ object PushProcessor {
         return true
     }
 
+    /** Заново разобрать текст сохранённого уведомления текущим парсером (ничего не записывает) */
+    fun reparse(item: PushItemEntity): Parsed? {
+        val pkg = if (item.sourceKey.startsWith("sms:")) "sms" else item.sourceKey
+        return Classifier.classify(pkg, item.app, item.title, item.text, 1)
+    }
+
+    /**
+     * BANK-001: уведомления, которые уже ждут проверки из-за «валюта не совпадает со счётом», разбираются заново.
+     * Если банк указал списание в валюте счёта, у записи во «Входящих» меняются сумма и валюта на списание —
+     * операция не создаётся (её по-прежнему создаёт только подтверждение пользователя), поэтому дублей нет.
+     * @return сколько записей обновлено
+     */
+    suspend fun reparsePending(dao: MonetaDao): Int {
+        val accounts = dao.accountsOnce().associateBy { it.id }
+        var n = 0
+        for (item in dao.pendingPush(0L, Long.MAX_VALUE)) {
+            val acc = item.accountId?.let { accounts[it] } ?: continue
+            if (item.currency.isEmpty() || item.currency == acc.currency) continue
+            val p = reparse(item)?.resolve(acc.currency) ?: continue
+            if (p.origAmount == null || p.currency != acc.currency) continue
+            val orig = String.format(java.util.Locale("ru"), "%.2f", p.origAmount) + " " + p.origCurrency
+            dao.upsertPush(item.copy(amount = p.amount, currency = p.currency, merchant = item.merchant.ifBlank { p.merchant },
+                reason = "Покупка $orig, списано в валюте счёта — распознано заново, проверьте и подтвердите"))
+            n++
+        }
+        return n
+    }
+
     /** Пользователь подтвердил уведомление во «Входящих» */
     suspend fun confirm(
         dao: MonetaDao, base: String, item: PushItemEntity, type: String, amount: Double,
@@ -229,9 +268,12 @@ object PushProcessor {
     ) {
         val cur = if (item.currency.isEmpty()) account.currency else item.currency
         val rate = Rates.rate(dao, item.time, cur, base) ?: 1.0
+        // BANK-001: исходная сумма покупки в другой валюте — пометкой, если подтверждённая сумма = списание из уведомления
+        val fx = reparse(item)?.resolve(account.currency)
+            ?.takeIf { it.currency == cur && kotlin.math.abs(it.amount - amount) < 0.011 }?.let { Fx.tag(it) } ?: ""
         dao.upsertOperation(TagsToSubs.place(dao,
             OperationEntity(
-                type = type, amount = amount, currency = cur, amountBase = r2(amount * rate), rate = rate,
+                type = type, amount = amount, currency = cur, amountBase = r2(amount * rate), rate = rate, tags = fx,
                 accountId = account.id, categoryId = category.id, date = item.time, comment = item.merchant,
                 source = Source.PUSH, tripId = TripRules.suggest(item.time, account, category.id, false, dao.tripsOnce(), dao.operationsOnce())?.takeIf { it.confident }?.trip?.id
             )

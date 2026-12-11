@@ -212,6 +212,7 @@ fun AppRoot() {
                 HomeScreen(
                     onAdd = { type -> nav.navigate("add/$type") },
                     onCategory = { id, p, off, cur -> nav.navigate("cat/$id/${p.name}/$off/${cur ?: "ALL"}") },
+                    onCategoryDirect = { id, p, off, cur -> nav.navigate("cat/$id/${p.name}/$off/${cur ?: "ALL"}?direct=true") },
                     onInbox = { nav.navigate("push") },
                     onTrip = { nav.navigate("trip") },
                     onCandles = { nav.navigate("candles") },
@@ -227,10 +228,11 @@ fun AppRoot() {
                 TripScreen(onBack = { nav.popBackStack() }, onEdit = { id -> nav.navigate("edit/$id") })
             }
             composable(
-                "cat/{id}/{p}/{off}/{cur}",
+                "cat/{id}/{p}/{off}/{cur}?direct={direct}",
                 arguments = listOf(
                     navArgument("id") { type = NavType.StringType }, navArgument("p") { type = NavType.StringType },
-                    navArgument("off") { type = NavType.IntType }, navArgument("cur") { type = NavType.StringType }
+                    navArgument("off") { type = NavType.IntType }, navArgument("cur") { type = NavType.StringType },
+                    navArgument("direct") { type = NavType.BoolType; defaultValue = false }
                 )
             ) {
                 val a = it.arguments!!
@@ -241,7 +243,8 @@ fun AppRoot() {
                     initialCur = a.getString("cur")!!.takeIf { c -> c != "ALL" },
                     onBack = { nav.popBackStack() },
                     onEdit = { id -> nav.navigate("edit/$id") },
-                    onAdd = { type, cat, from, to -> nav.navigate("add/$type?cat=$cat&from=$from&to=$to") }
+                    onAdd = { type, cat, from, to -> nav.navigate("add/$type?cat=$cat&from=$from&to=$to") },
+                    direct = a.getBoolean("direct")
                 )
             }
             composable("import") { ImportScreen(onBack = { nav.popBackStack() }) }

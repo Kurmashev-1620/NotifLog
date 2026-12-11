@@ -53,6 +53,8 @@ fun PushScreen(onBack: () -> Unit) {
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
 
+    // BANK-001: ждущие проверки уведомления в другой валюте — разобрать заново новым парсером (операций не создаёт)
+    LaunchedEffect(Unit) { com.kurmashev.moneta.push.PushProcessor.reparsePending(dao) }
     val inbox by remember { dao.pushInbox() }.collectAsState(emptyList())
     val rules by remember { dao.sourceRules() }.collectAsState(emptyList())
     val accounts by Store.accounts.collectAsState()

@@ -26,7 +26,9 @@ import kotlinx.coroutines.launch
 fun CategoryScreen(
     categoryId: String, initialType: PeriodType, initialOffset: Int, initialCur: String?,
     onBack: () -> Unit, onEdit: (String) -> Unit,
-    onAdd: (type: String, categoryId: String, from: Long, to: Long) -> Unit = { _, _, _, _ -> }
+    onAdd: (type: String, categoryId: String, from: Long, to: Long) -> Unit = { _, _, _, _ -> },
+    /** UI-010: только операции, записанные прямо в категорию («Без подкатегории») */
+    direct: Boolean = false
 ) {
     val dao = MonetaApp.dao
     val base = MonetaApp.instance.prefs.baseCurrency
@@ -34,6 +36,7 @@ fun CategoryScreen(
     var offset by rememberSaveable { mutableIntStateOf(initialOffset) }
     var cur by rememberSaveable { mutableStateOf(initialCur) }
     var periodVer by remember { mutableIntStateOf(0) }
+    var byAmount by rememberSaveable { mutableStateOf(false) }   // UI-010: сортировка по сумме вместо даты
     val r = remember(ptype, offset, periodVer) { range(ptype, offset) }
 
     val allOpsInMem by Store.ops.collectAsState()
@@ -51,7 +54,7 @@ fun CategoryScreen(
     val root = rootMap(cats)
     // корневая категория — со всеми подкатегориями; подкатегория — только свои операции
     val isSub = cat?.parentId != null
-    val catOps = ops.filter { if (isSub) it.categoryId == categoryId else (root[it.categoryId] ?: it.categoryId) == categoryId }
+    val catOps = ops.filter { if (isSub || direct) it.categoryId == categoryId else (root[it.categoryId] ?: it.categoryId) == categoryId }
     val catMap = cats.associateBy { it.id }
     val children = cats.filter { it.parentId == categoryId }
     val perCur = catOps.groupBy { it.currency }.mapValues { e -> e.value.sumOf { it.amount } }
@@ -71,7 +74,8 @@ fun CategoryScreen(
                 IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
                 if (cat != null) CatIcon(cat.icon, cat.color, 34)
                 Spacer(Modifier.width(10.dp))
-                Text(cat?.let { fullName(it, cats) } ?: "", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text((cat?.let { fullName(it, cats) } ?: "") + if (direct) " · без подкатегории" else "", color = C.Text, fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             Text(
                 money(if (filter == null) totalBase else perCur[filter] ?: 0.0, filter ?: base),
@@ -87,7 +91,7 @@ fun CategoryScreen(
             )
         }
         // Разбивка по подкатегориям
-        if (children.isNotEmpty() && catOps.isNotEmpty()) {
+        if (!direct && children.isNotEmpty() && catOps.isNotEmpty()) {
             val byChild = catOps.groupBy { it.categoryId }.mapValues { e -> e.value.sumOf { it.amountBase } }
                 .entries.sortedByDescending { it.value }
             Text(
@@ -102,6 +106,13 @@ fun CategoryScreen(
             else PeriodArrows(r.label, offset) { offset = it }
             if (present.size > 1 || present.any { it != base })
                 CurrencyChips(present, filter, base, Modifier.padding(horizontal = 12.dp)) { cur = it }
+            // UI-010: количество операций и сортировка
+            if (list.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${list.size} ${plural(list.size, "операция", "операции", "операций")}", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Chip("По дате", !byAmount) { byAmount = false }
+                Spacer(Modifier.width(6.dp))
+                Chip("По сумме", byAmount) { byAmount = true }
+            }
         }
         if (list.isEmpty()) {
             Empty("Нет операций", "За этот период в категории ничего нет")
@@ -121,19 +132,27 @@ fun CategoryScreen(
                     } }) { Text("Разложить", color = C.Gold) }
                 }
             }
-            days.forEach { (day, l) ->
+            fun subtitle(o: OperationEntity): String {
+                // тег не дублируется, если операция уже в подкатегории с тем же названием
+                val inSub = catMap[o.categoryId]?.takeIf { it.parentId != null }?.name
+                return listOfNotNull(
+                    o.comment.ifBlank { null }, com.kurmashev.moneta.push.Fx.strip(o.tags).ifBlank { null }?.takeIf { !it.trim('#', ' ').equals(inSub, true) }?.let { "#$it" },
+                    com.kurmashev.moneta.push.Fx.parse(o.tags)?.let { money(it.amount, it.currency) },
+                    accMap[o.accountId]?.name
+                ).joinToString(" · ")
+            }
+            if (byAmount) {
+                // по сумме: от крупной к мелкой (без фильтра валюты — в основной валюте), с датой в подписи
+                items(list.sortedByDescending { kotlin.math.abs(if (filter == null) it.amountBase else it.amount) }, key = { it.id }) { o ->
+                    OpRow(o, catMap[o.categoryId] ?: cat, dayTitle(startOfDay(o.date)) + " · " + subtitle(o)) { onEdit(o.id) }
+                }
+            } else days.forEach { (day, l) ->
                 item(key = "d$day") {
                     Text(dayTitle(day), color = C.Dim, fontSize = 14.sp,
                         modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 4.dp))
                 }
                 items(l, key = { it.id }) { o ->
-                    // тег не дублируется, если операция уже в подкатегории с тем же названием
-                    val inSub = catMap[o.categoryId]?.takeIf { it.parentId != null }?.name
-                    val sub = listOfNotNull(
-                        o.comment.ifBlank { null }, o.tags.ifBlank { null }?.takeIf { !it.trim('#', ' ').equals(inSub, true) }?.let { "#$it" },
-                        accMap[o.accountId]?.name
-                    ).joinToString(" · ")
-                    OpRow(o, catMap[o.categoryId] ?: cat, sub) { onEdit(o.id) }
+                    OpRow(o, catMap[o.categoryId] ?: cat, subtitle(o)) { onEdit(o.id) }
                 }
             }
         }

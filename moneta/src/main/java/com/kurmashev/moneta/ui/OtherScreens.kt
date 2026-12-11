@@ -127,7 +127,11 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
                 Chip(l, fType == k) { fType = k }
             }
             FilterMenu("Счёт", fAcc?.let { accMap[it]?.name }, accounts.map { it.id to it.name }) { fAcc = it }
-            FilterMenu("Категория", fCat?.let { catMap[it]?.name }, cats.filter { it.parentId == null }.sortedBy { it.name }.map { it.id to it.name }) { fCat = it }
+            // UI-010: в фильтре и подкатегории (по ID — одноимённые подкатегории разных категорий не смешиваются)
+            FilterMenu("Категория", fCat?.let { id -> catMap[id]?.let { fullName(it, cats) } },
+                cats.filter { it.parentId == null }.sortedBy { it.name }.flatMap { c ->
+                    listOf(c.id to c.name) + cats.filter { it.parentId == c.id }.sortedBy { it.name }.map { it.id to "    ${c.name} › ${it.name}" }
+                }) { fCat = it }
             FilterMenu("Источник", fSrc?.let { SOURCES[it] }, SOURCES.toList()) { fSrc = it }
             Chip("📷 с чеком", fReceipt) { fReceipt = !fReceipt }
             if (trips.any { !it.deleted }) FilterMenu("Путешествие", fTrip?.let { if (it == "none") "Без поездки" else tripTitle(it, trips) },

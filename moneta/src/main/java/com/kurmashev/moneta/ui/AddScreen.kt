@@ -451,6 +451,20 @@ fun AddScreen(
                         }
                     }
                 }
+                // BANK-001: покупка в другой валюте — исходная стоимость и фактический курс банка из уведомления
+                editing?.let { e -> com.kurmashev.moneta.push.Fx.parse(e.tags)?.let { fx ->
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card)
+                        .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.CurrencyExchange, null, tint = C.Gold)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Покупка: ${money(fx.amount, fx.currency)}", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, style = Tnum)
+                            Text("Списано ${money(e.amount, e.currency)} · курс банка ${String.format(java.util.Locale("ru"), "%.2f", fx.rate)} ${symbol(e.currency)} за 1 ${symbol(fx.currency)}",
+                                color = C.Dim, fontSize = 12.sp, style = Tnum)
+                        }
+                    }
+                } }
                 Spacer(Modifier.height(8.dp))
             }
 

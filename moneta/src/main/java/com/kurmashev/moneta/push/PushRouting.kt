@@ -46,9 +46,21 @@ object PushRouting {
             account, pairable = account != null)
         if (account == null) return Decision.Review("Новый источник уведомлений — выберите счёт (запомню)")
         if (!p.confident || PushRouting.opType(p.type) == null) return Decision.Review("Не уверен, что это операция — проверьте", account)
-        val cur = p.currency.ifEmpty { account.currency }
+        // BANK-001: «23,20 $ (11 001,44 ₸)» — списание в валюте счёта уже указано банком, на проверку не отправляем
+        val r = p.resolve(account.currency)
+        val cur = r.currency.ifEmpty { account.currency }
         if (cur != account.currency) return Decision.Review("Валюта ${cur} не совпадает со счётом «${account.name}» (${account.currency})", account)
         return Decision.Op(account)
+    }
+
+    /**
+     * Счёт, на который, скорее всего, пришло уведомление: единственный свой счёт в тексте или закреплённый за источником.
+     * Нужен до решения, чтобы выбрать сумму в валюте счёта (BANK-001). Несколько своих счетов — null.
+     */
+    fun accountHint(text: String, accounts: List<AccountEntity>, ruleAccountId: String?): AccountEntity? {
+        val found = AccountMatch.find(text, accounts).distinctBy { it.account.id }
+        if (found.size >= 2) return null
+        return found.singleOrNull()?.account ?: ruleAccountId?.let { id -> accounts.firstOrNull { it.id == id } }
     }
 
     /** Название продавца не должно быть названием своего счёта («Kaspi Gold» — счёт, а не магазин) */
