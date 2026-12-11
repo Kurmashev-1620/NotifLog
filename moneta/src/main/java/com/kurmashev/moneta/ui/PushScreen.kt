@@ -5,6 +5,8 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +28,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import com.kurmashev.moneta.MonetaApp
 import com.kurmashev.moneta.data.*
 import com.kurmashev.moneta.push.PushProcessor
+import com.kurmashev.moneta.push.PushRouting
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -57,6 +60,7 @@ fun PushScreen(onBack: () -> Unit, onJournal: () -> Unit = {}) {
     LaunchedEffect(Unit) { com.kurmashev.moneta.push.PushProcessor.reparsePending(dao) }
     val inbox by remember { dao.pushInbox() }.collectAsState(emptyList())
     val rules by remember { dao.sourceRules() }.collectAsState(emptyList())
+    val routes by remember { dao.routes() }.collectAsState(emptyList())
     val accounts by Store.accounts.collectAsState()
     val cats by Store.categories.collectAsState()
     var editRule by remember { mutableStateOf<SourceRuleEntity?>(null) }
@@ -124,11 +128,13 @@ fun PushScreen(onBack: () -> Unit, onJournal: () -> Unit = {}) {
             if (inbox.isNotEmpty()) {
                 item { Text("Проверить (${inbox.size})", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
                 items(inbox, key = { it.id }) { item ->
-                    InboxCard(item, accounts, cats, rules.firstOrNull { it.sourceKey == item.sourceKey },
+                    InboxCard(item, accounts, cats, rules.firstOrNull { it.sourceKey == item.sourceKey }, routes,
                         onSave = { type, amount, acc, cat, remember ->
                             scope.launch { PushProcessor.confirm(dao, base, item, type, amount, acc, cat, remember) }
                         },
-                        onTransfer = { from, to, fa, ta -> scope.launch { PushProcessor.confirmTransfer(dao, item, from, to, fa, ta) } },
+                        onTransfer = { from, to, fa, ta, fee -> scope.launch { PushProcessor.confirmTransfer(dao, item, from, to, fa, ta, fee) } },
+                        onCash = { acc, a -> scope.launch { PushProcessor.confirmCashDeposit(dao, item, acc, a) } },
+                        onRefund = { a, acc, cat -> scope.launch { PushProcessor.confirmRefund(dao, base, item, a, acc, cat) } },
                         onDismiss = { ignore -> scope.launch { PushProcessor.dismiss(dao, item, ignore) } })
                 }
             } else if (access) {
@@ -186,16 +192,29 @@ fun PushScreen(onBack: () -> Unit, onJournal: () -> Unit = {}) {
     }
 }
 
+/** Курс по фактическим суммам: «1 ₽ = 0,5 ₸» (без рыночного курса) */
+internal fun rateText(fromAmt: Double, fromCur: String, toAmt: Double, toCur: String): String {
+    fun f(v: Double) = String.format(Locale("ru"), "%.4f", v).trimEnd('0').trimEnd(',', '.')
+    val r = toAmt / fromAmt
+    return if (r >= 1) "1 ${symbol(fromCur)} = ${f(r)} ${symbol(toCur)}" else "1 ${symbol(toCur)} = ${f(1 / r)} ${symbol(fromCur)}"
+}
+
 @Composable
 private fun InboxCard(
     item: PushItemEntity, accounts: List<AccountEntity>, cats: List<CategoryEntity>, rule: SourceRuleEntity?,
+    routes: List<TransferRouteEntity>,
     onSave: (String, Double, AccountEntity, CategoryEntity, Boolean) -> Unit,
-    onTransfer: (AccountEntity, AccountEntity, Double, Double) -> Unit,
+    onTransfer: (AccountEntity, AccountEntity, Double, Double, Double) -> Unit,
+    onCash: (AccountEntity, Double) -> Unit,
+    onRefund: (Double, AccountEntity, CategoryEntity) -> Unit,
     onDismiss: (Boolean) -> Unit
 ) {
-    val TRANSFER = "TRANSFER"
+    val TRANSFER = "TRANSFER"; val CASH = "CASH"; val REFUND = "REFUND"
+    val incoming = item.type == OpType.INCOME
+    // BANK-003: пополнение без источника — назначение выбирает пользователь, по умолчанию ничего не выбрано
+    val topUp = item.reason == PushRouting.TOPUP_REASON
     // Перевод между своими: оба счёта нашлись в тексте — сразу предлагаем перевод
-    var type by remember { mutableStateOf(if (item.toAccountId != null) TRANSFER else item.type ?: OpType.EXPENSE) }
+    var type by remember { mutableStateOf(if (item.toAccountId != null) TRANSFER else if (topUp) "" else item.type ?: OpType.EXPENSE) }
     var amountText by remember { mutableStateOf(money(item.amount).replace(" ", "")) }
     var account by remember(accounts) {
         mutableStateOf(
@@ -206,15 +225,36 @@ private fun InboxCard(
     }
     var other by remember(accounts) { mutableStateOf(accounts.firstOrNull { it.id == item.toAccountId }) }
     var otherAmountText by remember { mutableStateOf("") }
+    var feeText by remember { mutableStateOf("") }
     var otherMenu by remember { mutableStateOf(false) }
-    val guess = remember(type, cats) {
-        PushProcessor.pickCategory(cats, type, PushProcessor.guessKey("${item.title} ${item.text} ${item.merchant}", type))
+    val catType = if (type == REFUND) OpType.EXPENSE else type
+    val guess = remember(catType, cats) {
+        PushProcessor.pickCategory(cats, catType, PushProcessor.guessKey("${item.title} ${item.text} ${item.merchant}", catType))
     }
-    var category by remember(type, cats) { mutableStateOf(guess) }
+    var category by remember(catType, cats) { mutableStateOf(guess) }
     var rememberAcc by remember { mutableStateOf(true) }
     var accMenu by remember { mutableStateOf(false) }
     var catMenu by remember { mutableStateOf(false) }
     var dismissMenu by remember { mutableStateOf(false) }
+
+    @Composable
+    fun DismissButton() = Box {
+        TextButton({ dismissMenu = true }) { Text("Не финансовое", color = C.Dim) }
+        DropdownMenu(dismissMenu, { dismissMenu = false }) {
+            DropdownMenuItem(text = { Text("Только это уведомление") }, onClick = { dismissMenu = false; onDismiss(false) })
+            DropdownMenuItem(text = { Text("Больше не читать «${item.app}»") }, onClick = { dismissMenu = false; onDismiss(true) })
+        }
+    }
+
+    @Composable
+    fun AccountButton(label: String, modifier: Modifier) = Box(modifier) {
+        OutlinedButton({ accMenu = true }, Modifier.fillMaxWidth()) {
+            Text(label + (account?.name ?: "?"), color = if (account == null) C.Gold else C.Text, maxLines = 1)
+        }
+        DropdownMenu(accMenu, { accMenu = false }) {
+            accounts.forEach { a -> DropdownMenuItem(text = { Text("${a.name} · ${symbol(a.currency)}") }, onClick = { account = a; accMenu = false }) }
+        }
+    }
 
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -226,29 +266,38 @@ private fun InboxCard(
         if (item.reason.isNotBlank()) Text(item.reason, color = C.Gold, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
         Text("В баланс не входит, пока вы не подтвердите", color = C.Dim, fontSize = 12.sp)
         Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (incoming) {
+            // BANK-003: не каждое пополнение — доход
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip("Доход", type == OpType.INCOME) { type = OpType.INCOME }
+                Chip("Перевод с моего счёта", type == TRANSFER) { type = TRANSFER }
+            }
+            Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip("Свои наличные", type == CASH) { type = CASH }
+                Chip("Возврат покупки", type == REFUND) { type = REFUND }
+                Chip("Расход", type == OpType.EXPENSE) { type = OpType.EXPENSE }
+            }
+        } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Chip("Расход", type == OpType.EXPENSE) { type = OpType.EXPENSE }
             Chip("Доход", type == OpType.INCOME) { type = OpType.INCOME }
             Chip("Перевод", type == TRANSFER) { type = TRANSFER }
         }
+        if (type.isEmpty()) {
+            Text("Выберите, что это за поступление. Пока не выберете, ничего не записывается.",
+                color = C.Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            Row(Modifier.padding(top = 4.dp)) { DismissButton() }
+            return@Column
+        }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicField(amountText, { amountText = it }, "сумма", Modifier.weight(1f))
+            BasicField(amountText, { amountText = it }, if (type == TRANSFER && incoming) "сколько пришло" else "сумма", Modifier.weight(1f))
             Text(" " + symbol(item.currency.ifEmpty { account?.currency ?: "" }), color = C.Text)
         }
         Spacer(Modifier.height(8.dp))
         if (type == TRANSFER) {
             // Направление: расход по уведомлению — со счёта account на other; доход — с other на account
-            val incoming = item.type == OpType.INCOME
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    OutlinedButton({ accMenu = true }, Modifier.fillMaxWidth()) {
-                        Text((if (incoming) "На: " else "С: ") + (account?.name ?: "?"), color = if (account == null) C.Gold else C.Text, maxLines = 1)
-                    }
-                    DropdownMenu(accMenu, { accMenu = false }) {
-                        accounts.forEach { a -> DropdownMenuItem(text = { Text("${a.name} · ${symbol(a.currency)}") }, onClick = { account = a; accMenu = false }) }
-                    }
-                }
+                AccountButton(if (incoming) "На: " else "С: ", Modifier.weight(1f))
                 Box(Modifier.weight(1f)) {
                     OutlinedButton({ otherMenu = true }, Modifier.fillMaxWidth()) {
                         Text((if (incoming) "С: " else "На: ") + (other?.name ?: "?"), color = if (other == null) C.Gold else C.Text, maxLines = 1)
@@ -260,66 +309,99 @@ private fun InboxCard(
                     }
                 }
             }
+            // BANK-003: ранее подтверждённые маршруты — только подсказка, сами не выбираются
             val a0 = account; val o0 = other
-            if (a0 != null && o0 != null && a0.currency != o0.currency) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                BasicField(otherAmountText, { otherAmountText = it }, "сколько пришло на «${(if (incoming) a0 else o0).name}»", Modifier.weight(1f))
-                Text(" " + symbol((if (incoming) a0 else o0).currency), color = C.Text)
+            val suggested = if (a0 == null) emptyList() else routes
+                .filter { if (incoming) it.toAccountId == a0.id else it.fromAccountId == a0.id }
+                .mapNotNull { r -> accounts.firstOrNull { it.id == (if (incoming) r.fromAccountId else r.toAccountId) } }
+                .filter { it.id != a0.id }.distinctBy { it.id }.take(3)
+            if (suggested.isNotEmpty()) Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Раньше:", color = C.Dim, fontSize = 12.sp)
+                suggested.forEach { a -> Chip(a.name, o0?.id == a.id) { other = a } }
+            }
+            if (a0 != null && o0 != null && a0.currency != o0.currency) {
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // сторона, о которой уведомления нет: входящее — сколько списано с other; исходящее — сколько пришло на other
+                    BasicField(otherAmountText, { otherAmountText = it },
+                        if (incoming) "сколько списано с «${o0.name}»" else "сколько пришло на «${o0.name}»", Modifier.weight(1f))
+                    Text(" " + symbol(o0.currency), color = C.Text)
+                }
+                val amt = evalExpr(amountText); val second = evalExpr(otherAmountText)
+                if (amt != null && amt > 0 && second != null && second > 0) {
+                    val rt = if (incoming) rateText(second, o0.currency, amt, a0.currency) else rateText(amt, a0.currency, second, o0.currency)
+                    Text("Курс по вашим суммам: $rt", color = C.Dim, fontSize = 12.sp)
+                } else Text("Введите фактическую сумму — курс сам не подставляю", color = C.Dim, fontSize = 12.sp)
+            }
+            if (o0 != null && a0 != null) {
+                val fromAcc = if (incoming) o0 else a0
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicField(feeText, { feeText = it }, "комиссия, если была (с «${fromAcc.name}»)", Modifier.weight(1f))
+                    Text(" " + symbol(fromAcc.currency), color = C.Text)
+                }
             }
             Row(Modifier.padding(top = 8.dp)) {
-                Box {
-                    TextButton({ dismissMenu = true }) { Text("Не финансовое", color = C.Dim) }
-                    DropdownMenu(dismissMenu, { dismissMenu = false }) {
-                        DropdownMenuItem(text = { Text("Только это уведомление") }, onClick = { dismissMenu = false; onDismiss(false) })
-                        DropdownMenuItem(text = { Text("Больше не читать «${item.app}»") }, onClick = { dismissMenu = false; onDismiss(true) })
-                    }
-                }
+                DismissButton()
                 Spacer(Modifier.weight(1f))
                 Button(onClick = {
                     val acc = account ?: return@Button; val oth = other ?: return@Button
                     val (from, to) = if (incoming) oth to acc else acc to oth
                     val amt = evalExpr(amountText) ?: return@Button
                     val second = if (from.currency == to.currency) amt else evalExpr(otherAmountText) ?: return@Button
+                    val fee = if (feeText.isBlank()) 0.0 else evalExpr(feeText) ?: return@Button
                     // сумма из уведомления — со стороны того счёта, о котором уведомление
                     val (fromAmt, toAmt) = if (incoming) second to amt else amt to second
-                    if (fromAmt > 0 && toAmt > 0) onTransfer(from, to, fromAmt, toAmt)
+                    if (fromAmt > 0 && toAmt > 0 && fee >= 0) onTransfer(from, to, fromAmt, toAmt, fee)
                 }, enabled = account != null && other != null, shape = RoundedCornerShape(12.dp)) { Text("Записать перевод") }
             }
             return@Column
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) {
-                OutlinedButton({ accMenu = true }, Modifier.fillMaxWidth()) {
-                    Text(account?.name ?: "Счёт?", color = if (account == null) C.Gold else C.Text, maxLines = 1)
-                }
-                DropdownMenu(accMenu, { accMenu = false }) {
-                    accounts.forEach { a ->
-                        DropdownMenuItem(text = { Text("${a.name} · ${symbol(a.currency)}") }, onClick = { account = a; accMenu = false })
-                    }
-                }
+        if (type == CASH) {
+            AccountButton("На: ", Modifier.fillMaxWidth())
+            Text("Запишется переводом из наличных в той же валюте — не доход", color = C.Dim, fontSize = 12.sp,
+                modifier = Modifier.padding(top = 4.dp))
+            Row(Modifier.padding(top = 8.dp)) {
+                DismissButton()
+                Spacer(Modifier.weight(1f))
+                Button(onClick = {
+                    val a = evalExpr(amountText); val acc = account
+                    if (a != null && a > 0 && acc != null) onCash(acc, a)
+                }, enabled = account != null, shape = RoundedCornerShape(12.dp)) { Text("Записать внесение") }
             }
+            return@Column
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AccountButton("", Modifier.weight(1f))
             Box(Modifier.weight(1f)) {
                 OutlinedButton({ catMenu = true }, Modifier.fillMaxWidth()) {
                     Text(category?.name ?: "Категория?", color = if (category == null) C.Gold else C.Text, maxLines = 1)
                 }
                 DropdownMenu(catMenu, { catMenu = false }) {
-                    cats.filter { it.type == type }.forEach { c ->
+                    cats.filter { it.type == catType }.forEach { c ->
                         DropdownMenuItem(text = { Text(c.name) }, onClick = { category = c; catMenu = false })
                     }
                 }
             }
+        }
+        if (type == REFUND) {
+            Text("Уменьшит расходы выбранной категории, доходом не считается", color = C.Dim, fontSize = 12.sp,
+                modifier = Modifier.padding(top = 4.dp))
+            Row(Modifier.padding(top = 8.dp)) {
+                DismissButton()
+                Spacer(Modifier.weight(1f))
+                Button(onClick = {
+                    val a = evalExpr(amountText); val acc = account; val cat = category
+                    if (a != null && a > 0 && acc != null && cat != null) onRefund(a, acc, cat)
+                }, enabled = account != null && category != null, shape = RoundedCornerShape(12.dp)) { Text("Записать возврат") }
+            }
+            return@Column
         }
         if (rule?.accountId == null) Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(rememberAcc, { rememberAcc = it })
             Text("Дальше записывать «${item.app}» на этот счёт сами", color = C.Dim, fontSize = 13.sp)
         }
         Row {
-            Box {
-                TextButton({ dismissMenu = true }) { Text("Не финансовое", color = C.Dim) }
-                DropdownMenu(dismissMenu, { dismissMenu = false }) {
-                    DropdownMenuItem(text = { Text("Только это уведомление") }, onClick = { dismissMenu = false; onDismiss(false) })
-                    DropdownMenuItem(text = { Text("Больше не читать «${item.app}»") }, onClick = { dismissMenu = false; onDismiss(true) })
-                }
-            }
+            DismissButton()
             Spacer(Modifier.weight(1f))
             Button(
                 onClick = {

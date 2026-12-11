@@ -2,6 +2,8 @@ package com.kurmashev.moneta.push
 
 import com.kurmashev.moneta.data.*
 import com.kurmashev.moneta.MonetaApp
+import androidx.room.withTransaction
+import com.kurmashev.moneta.ui.feeKey
 import kotlinx.coroutines.flow.first
 
 /*
@@ -147,7 +149,7 @@ object PushProcessor {
         val p1 = p0.resolve(PushRouting.accountHint(full, accounts, rule?.accountId)?.currency)
         val p = p1.copy(merchant = PushRouting.cleanMerchant(p1.merchant, accounts))
         val fx = Fx.tag(p)
-        val d = PushRouting.decide(full, p, accounts, rule?.accountId)
+        val d = PushRouting.decide(full, p, accounts, rule?.accountId, incomeKnown(dao, type, p.merchant))
         t.parsed = p; t.type = type
         if (rule?.accountId != null) t.rules += "Источник → счёт"
         if (p.origAmount != null) t.rules += "Две суммы: списание в валюте счёта"
@@ -176,6 +178,20 @@ object PushProcessor {
                 journalUpdate(dao, other.id, PushStatus.AUTO, listOf(link), rule = "Склеено со вторым уведомлением в перевод")
                 t.accountId = fromId; t.toAccountId = toId; t.transfer(tr)
                 t.rules += "Склеено со вторым уведомлением в перевод"; t.done(PushStatus.AUTO)
+                return true
+            }
+        }
+
+        // BANK-003: позже пришла вторая половина перевода, который уже записан (вручную или по первому уведомлению):
+        // тот же свой счёт, то же направление, точная сумма в валюте счёта, слова перевода/пополнения и ровно один
+        // такой перевод, у которого эта сторона ещё без уведомления — связываем, второй перевод не создаём
+        if (d is PushRouting.Decision.Review && type != null && d.account != null && d.to == null &&
+            (d.pairable || d.reason == PushRouting.TOPUP_REASON) && p.currency.ifEmpty { d.account.currency } == d.account.currency) {
+            val tr = laterHalf(dao, d.account.id, type, p.amount, time)
+            if (tr != null) {
+                t.accountId = d.account.id
+                t.toAccountId = if (type == OpType.EXPENSE) tr.toAccountId else tr.fromAccountId
+                t.transfer(tr); t.rules += "Вторая половина уже записанного перевода"; t.done(PushStatus.AUTO)
                 return true
             }
         }
@@ -366,7 +382,7 @@ object PushProcessor {
         val full = Classifier.spaces("${log.title}\n${log.text}")
         val p1 = p0.resolve(PushRouting.accountHint(full, accounts, rule?.accountId)?.currency)
         val p = p1.copy(merchant = PushRouting.cleanMerchant(p1.merchant, accounts))
-        return when (val d = PushRouting.decide(full, p, accounts, rule?.accountId)) {
+        return when (val d = PushRouting.decide(full, p, accounts, rule?.accountId, incomeKnown(dao, opType(p.type), p.merchant))) {
             is PushRouting.Decision.Op -> Reparsed(p, d.account.id, null, "Операция")
             is PushRouting.Decision.Transfer -> Reparsed(p, d.from.id, d.to.id, "Перевод между своими счетами")
             is PushRouting.Decision.Review -> Reparsed(p, d.account?.id, d.to?.id, "На проверку: ${d.reason}")
@@ -411,13 +427,99 @@ object PushProcessor {
         dao.setPushStatus(item.id, 1)
     }
 
-    /** Пользователь решил: это перевод между своими счетами */
-    suspend fun confirmTransfer(dao: MonetaDao, item: PushItemEntity, from: AccountEntity, to: AccountEntity, fromAmount: Double, toAmount: Double) {
-        val tr = TransferEntity(fromAccountId = from.id, toAccountId = to.id, fromAmount = fromAmount, toAmount = toAmount,
-            date = item.time, comment = "Перевод между своими счетами")
-        dao.upsertTransfer(tr)
-        dao.setPushStatus(item.id, 1)
-        journalUpdate(dao, item.id, PushStatus.MANUAL, listOf(PushLinkEntity("", tr.id, PushLinkEntity.TRANSFER)), rule = "Перевод подтверждён вручную")
+    private const val DAY = 86_400_000L
+
+    /** Поступление от продавца, которое пользователь уже подтверждал как доход, — доход (правило магазина) */
+    private suspend fun incomeKnown(dao: MonetaDao, type: String?, merchant: String): Boolean =
+        type == OpType.INCOME && merchant.isNotBlank() && dao.merchantRule(merchantKey(merchant), OpType.INCOME) != null
+
+    /** Сторона перевода уже связана с уведомлением этого счёта (или у перевода обе стороны уже с уведомлениями) */
+    private suspend fun sideLinked(dao: MonetaDao, tr: TransferEntity, accountId: String): Boolean {
+        val logs = dao.logsOfRefOnce(tr.id)
+        return logs.size >= 2 || logs.any { it.accountId == accountId }
+    }
+
+    /**
+     * BANK-003: записанный перевод, второй половиной которого может быть уведомление. Только при надёжном совпадении:
+     * свой счёт и направление, точная сумма этой стороны, не дальше 2 дней и ровно один кандидат. Иначе — null.
+     */
+    internal suspend fun laterHalf(dao: MonetaDao, accountId: String, type: String, amount: Double, time: Long): TransferEntity? =
+        dao.transfersOnce().filter { tr ->
+            !tr.deleted && kotlin.math.abs(tr.date - time) <= 2 * DAY &&
+                (if (type == OpType.EXPENSE) tr.fromAccountId == accountId && kotlin.math.abs(tr.fromAmount - amount) < 0.011
+                 else tr.toAccountId == accountId && kotlin.math.abs(tr.toAmount - amount) < 0.011)
+        }.filter { !sideLinked(dao, it, accountId) }.singleOrNull()
+
+    /**
+     * Пользователь решил: это перевод между своими счетами (BANK-003: в т. ч. односторонний — вторая сумма введена им).
+     * Всё атомарно: перевод, отдельная комиссия (один раз, расход со счёта списания), маршрут, связь с уведомлением.
+     * Если вторая половина уже ждёт проверки (тот же счёт, точная сумма, ровно одна) — она закрывается этим же переводом.
+     */
+    suspend fun confirmTransfer(dao: MonetaDao, item: PushItemEntity, from: AccountEntity, to: AccountEntity,
+                                fromAmount: Double, toAmount: Double, fee: Double = 0.0, comment: String = "Перевод между своими счетами") {
+        // курс для комиссии — до транзакции (может понадобиться загрузка курсов)
+        val base = MonetaApp.instance.prefs.baseCurrency
+        val feeRate = if (fee <= 0 || from.currency == base) 1.0 else Rates.rate(dao, item.time, from.currency, base) ?: 1.0
+        val cat = if (fee > 0) Special.fees(dao) else null
+        MonetaApp.instance.db.withTransaction {
+            val tr = TransferEntity(fromAccountId = from.id, toAccountId = to.id, fromAmount = fromAmount, toAmount = toAmount,
+                date = item.time, comment = comment)
+            dao.upsertTransfer(tr)
+            dao.setPushStatus(item.id, 1)
+            val refs = mutableListOf(PushLinkEntity("", tr.id, PushLinkEntity.TRANSFER))
+            if (fee > 0 && cat != null) {
+                val r = feeRate
+                val fo = OperationEntity(type = OpType.EXPENSE, amount = fee, currency = from.currency, amountBase = r2(fee * r), rate = r,
+                    accountId = from.id, categoryId = cat.id, date = item.time, comment = "Комиссия за перевод → ${to.name}",
+                    source = Source.PUSH, importKey = feeKey(tr.id))
+                dao.upsertOperation(fo)
+                refs += PushLinkEntity("", fo.id, PushLinkEntity.OP)
+            }
+            journalUpdate(dao, item.id, PushStatus.MANUAL, refs, rule = "Перевод подтверждён вручную")
+            // маршрут — только подсказка в следующий раз, не правило
+            val old = dao.route(from.id, to.id)
+            dao.upsertRoute(TransferRouteEntity(from.id, to.id, (old?.uses ?: 0) + 1, System.currentTimeMillis()))
+            // вторая половина, уже ждущая проверки
+            val itemIsFrom = item.type != OpType.INCOME
+            val otherId = if (itemIsFrom) to.id else from.id
+            val otherAmt = if (itemIsFrom) toAmount else fromAmount
+            val otherType = if (itemIsFrom) OpType.INCOME else OpType.EXPENSE
+            val otherCur = if (itemIsFrom) to.currency else from.currency
+            val half = dao.pendingPush(item.time - 2 * DAY, item.time + 2 * DAY).filter {
+                it.id != item.id && it.accountId == otherId && it.toAccountId == null && it.type == otherType &&
+                    it.currency.ifEmpty { otherCur } == otherCur && kotlin.math.abs(it.amount - otherAmt) < 0.011
+            }.singleOrNull()
+            if (half != null) {
+                dao.setPushStatus(half.id, 1)
+                journalUpdate(dao, half.id, PushStatus.AUTO, listOf(PushLinkEntity("", tr.id, PushLinkEntity.TRANSFER)),
+                    rule = "Вторая половина подтверждённого перевода")
+            }
+        }
+    }
+
+    /** BANK-003: «Внесение собственных наличных» — перевод из кошелька наличных в валюте счёта (не доход) */
+    suspend fun confirmCashDeposit(dao: MonetaDao, item: PushItemEntity, account: AccountEntity, amount: Double) {
+        val cash = Special.cash(dao, account.currency)
+        confirmTransfer(dao, item, cash, account, amount, amount, comment = "Внесение наличных")
+    }
+
+    /** BANK-003: «Возврат покупки» — уменьшает расход категории (отрицательный расход), доходом не считается */
+    suspend fun confirmRefund(dao: MonetaDao, base: String, item: PushItemEntity, amount: Double, account: AccountEntity, category: CategoryEntity) {
+        val cur = account.currency
+        val rate = Rates.rate(dao, item.time, cur, base) ?: 1.0
+        val tripId = TripRules.suggest(item.time, account, category.id, false, dao.tripsOnce(), dao.operationsOnce())?.takeIf { it.confident }?.trip?.id
+        MonetaApp.instance.db.withTransaction {
+            val o = OperationEntity(
+                type = OpType.EXPENSE, amount = -amount, currency = cur, amountBase = r2(-amount * rate), rate = rate,
+                accountId = account.id, categoryId = category.id, date = item.time,
+                comment = "Возврат" + if (item.merchant.isNotBlank()) ": ${item.merchant}" else "", tags = "возврат", source = Source.PUSH,
+                tripId = tripId
+            )
+            dao.upsertOperation(o)
+            dao.setPushStatus(item.id, 1)
+            journalUpdate(dao, item.id, PushStatus.MANUAL, listOf(PushLinkEntity("", o.id, PushLinkEntity.OP)), account.id, category.id,
+                rule = "Возврат покупки, подтверждён вручную")
+        }
     }
 
     /** Не финансовое. ignoreSource — больше не читать этот источник */

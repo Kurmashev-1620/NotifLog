@@ -358,6 +358,12 @@ interface MonetaDao {
 
     @Query("SELECT * FROM transfer_routes ORDER BY uses DESC, lastUsed DESC")
     suspend fun routesOnce(): List<TransferRouteEntity>
+
+    @Query("SELECT * FROM transfer_routes ORDER BY uses DESC, lastUsed DESC")
+    fun routes(): Flow<List<TransferRouteEntity>>
+
+    @Query("SELECT * FROM transfer_routes WHERE fromAccountId = :from AND toAccountId = :to")
+    suspend fun route(from: String, to: String): TransferRouteEntity?
 }
 
 /** v5 → v6: бюджеты */
