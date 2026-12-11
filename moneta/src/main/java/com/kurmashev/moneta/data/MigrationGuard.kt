@@ -231,7 +231,6 @@ object MigrationGuard {
 
     /** Отчёт о последней миграции (сначала v11, затем v10) — для «Состояния ZENI» */
     fun latestReport(ctx: Context, dbName: String = "moneta.db"): Report? = GENS.firstNotNullOfOrNull { report(ctx, dbName, it) }
-    }
 
     /**
      * Показатели разошлись — синхронизация с таблицей и облачная копия остановлены, чтобы не перезаписать облако
