@@ -37,9 +37,14 @@ class QuickSaveTest {
         val l = SaveSummary.build(saved, false, cats, ops, listOf(budget), emptyList(), emptyList(), "BDT", now)
         assertEquals("Операция записана", l.title)
         assertEquals("−" + moneyRaw(220.0, "BDT"), l.amount)
-        assertEquals("Кафе → Столовая Роин Ворлд", l.category)
-        assertEquals("сегодня — 220 + 500, вчерашние и удалённые не считаются", "Расходы сегодня: " + moneyRaw(720.0, "BDT"), l.today)
-        assertEquals("Бюджет «Кафе»: осталось " + moneyRaw(4780.0, "BDT"), l.budget)
+        assertEquals("Кафе · Столовая Роин Ворлд", l.category)
+        assertEquals("Расходы сегодня", l.todayLabel)
+        assertEquals("сегодня — 220 + 500, вчерашние и удалённые не считаются", moneyRaw(720.0, "BDT"), l.todayValue)
+        assertEquals("Остаток бюджета «Кафе»", l.budgetLabel)
+        assertEquals(moneyRaw(4780.0, "BDT"), l.budgetValue)
+        assertTrue(!l.budgetOver)
+        // без бюджета строки нет
+        assertNull(SaveSummary.build(saved, false, cats, ops, emptyList(), emptyList(), emptyList(), "BDT", now).budgetLabel)
         assertTrue(l.negative)
     }
 
@@ -47,13 +52,13 @@ class QuickSaveTest {
         val past = op("food", 300.0, t - 5 * DAY)
         val l = SaveSummary.build(past, true, cats, listOf(past), listOf(BudgetEntity(amount = 100.0, currency = "BDT")), emptyList(), emptyList(), "BDT", now)
         assertEquals("Изменения сохранены", l.title)
-        assertNull("запись не на сегодня — итог дня не показываем", l.today)
-        assertTrue(l.budget!!.startsWith("Бюджет «Все расходы за месяц» превышен") || l.budget!!.contains("осталось"))
+        assertNull("запись не на сегодня — итог дня не показываем", l.todayValue)
+        assertTrue(l.budgetLabel!!.contains("Все расходы за месяц"))
         val inc = op("food", 1000.0, t, type = OpType.INCOME)
         val li = SaveSummary.build(inc, false, cats, listOf(inc), listOf(BudgetEntity(amount = 100.0, currency = "BDT")), emptyList(), emptyList(), "BDT", now)
         assertEquals("+" + moneyRaw(1000.0, "BDT"), li.amount)
-        assertNull("у дохода бюджета нет", li.budget)
-        assertEquals("Доходы сегодня: " + moneyRaw(1000.0, "BDT"), li.today)
+        assertNull("у дохода бюджета нет", li.budgetLabel)
+        assertEquals("Доходы сегодня", li.todayLabel); assertEquals(moneyRaw(1000.0, "BDT"), li.todayValue)
     }
 
     @Test fun templates_frequentFirst_onlyRealPurchases() {

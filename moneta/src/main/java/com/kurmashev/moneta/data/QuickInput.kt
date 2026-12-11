@@ -46,7 +46,12 @@ object QuickInput {
  * в основной валюте. Бюджет — самый узкий подходящий: поездки, категории, затем общий месячный.
  */
 object SaveSummary {
-    data class Lines(val title: String, val amount: String, val category: String, val today: String?, val budget: String?, val negative: Boolean)
+    data class Lines(
+        val title: String, val amount: String, val category: String,
+        val todayLabel: String?, val todayValue: String?,
+        val budgetLabel: String?, val budgetValue: String?, val budgetOver: Boolean,
+        val negative: Boolean
+    )
 
     fun build(
         op: OperationEntity, edited: Boolean, cats: List<CategoryEntity>, ops: List<OperationEntity>,
@@ -57,25 +62,29 @@ object SaveSummary {
         val neg = expense && op.amount > 0
         val sign = if (op.amount < 0) "+" else if (expense) "−" else "+"
         val c = cats.firstOrNull { it.id == op.categoryId }
-        val catLine = if (c == null) "Без категории" else c.parentId?.let { p -> cats.firstOrNull { it.id == p }?.let { "${it.name} → ${c.name}" } } ?: c.name
+        val catLine = if (c == null) "Без категории" else c.parentId?.let { p -> cats.firstOrNull { it.id == p }?.let { "${it.name} · ${c.name}" } } ?: c.name
         val d0 = startOfDay(now.timeInMillis); val d1 = d0 + 86_400_000L
+        val isToday = op.date >= d0 && op.date < d1
         val todaySum = ops.filter { !it.deleted && it.type == op.type && it.date >= d0 && it.date < d1 }.sumOf { it.amountBase }
-        val today = if (op.date >= d0 && op.date < d1)
-            (if (expense) "Расходы сегодня: " else "Доходы сегодня: ") + moneyRaw(todaySum, base) else null
-        val budget = if (!expense) null else {
+        var bLabel: String? = null; var bValue: String? = null; var over = false
+        if (expense) {
             val root = rootMap(cats)[op.categoryId] ?: op.categoryId
             val live = budgets.filter { !it.deleted }
             val b = op.tripId?.let { t -> live.firstOrNull { it.tripId == t && (it.categoryId == null || it.categoryId == root) } }
                 ?: live.firstOrNull { it.tripId == null && it.categoryId == root }
                 ?: live.firstOrNull { it.tripId == null && it.categoryId == null }
-            b?.let {
-                val left = it.amount - Budgets.spent(it, ops.filter { o -> !o.deleted }, cats, rates, base, now)
-                val title = Budgets.title(it, cats, trips)
-                if (left >= 0) "Бюджет «$title»: осталось ${moneyRaw(left, it.currency)}"
-                else "Бюджет «$title» превышен на ${moneyRaw(-left, it.currency)}"
+            if (b != null) {
+                val left = b.amount - Budgets.spent(b, ops.filter { o -> !o.deleted }, cats, rates, base, now)
+                val title = Budgets.title(b, cats, trips)
+                over = left < 0
+                bLabel = if (over) "Бюджет «$title» превышен на" else "Остаток бюджета «$title»"
+                bValue = moneyRaw(kotlin.math.abs(left), b.currency)
             }
         }
         return Lines(if (edited) "Изменения сохранены" else "Операция записана",
-            sign + moneyRaw(kotlin.math.abs(op.amount), op.currency), catLine, today, budget, neg)
+            sign + moneyRaw(kotlin.math.abs(op.amount), op.currency), catLine,
+            if (isToday) (if (expense) "Расходы сегодня" else "Доходы сегодня") else null,
+            if (isToday) moneyRaw(todaySum, base) else null,
+            bLabel, bValue, over, neg)
     }
 }

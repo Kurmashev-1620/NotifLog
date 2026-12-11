@@ -4,16 +4,20 @@ import android.provider.Settings
 import android.view.SoundEffectConstants
 import android.view.View
 import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -49,6 +53,11 @@ object SaveFeedback {
         try { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f } catch (_: Exception) { false }
 }
 
+/**
+ * Карточка «Операция записана» по макету владельца: галочка в кольцах с искрами, сумма, «Категория · Подкатегория»,
+ * расходы за сегодня и остаток бюджета (строка — только если бюджет задан). Опыта (XP) пока нет — геймификация позже.
+ * Карточка в центре, касания мимо неё проходят к экрану; нажатие на неё закрывает сразу.
+ */
 @Composable
 fun SaveBanner(modifier: Modifier = Modifier) {
     val ev by SaveFeedback.event.collectAsState()
@@ -56,37 +65,71 @@ fun SaveBanner(modifier: Modifier = Modifier) {
     val still = remember(ev?.id) { SaveFeedback.motionOff(ctx) }
     var shown by remember { mutableStateOf<SaveFeedback.Event?>(null) }
     var visible by remember { mutableStateOf(false) }
+    val draw = remember { Animatable(1f) }
     LaunchedEffect(ev?.id) {
         val e = ev ?: return@LaunchedEffect
         shown = e; visible = true
-        delay(2600)
+        if (still) draw.snapTo(1f) else { draw.snapTo(0f); draw.animateTo(1f, tween(450, easing = Motion.Ease)) }
+        delay(if (still) 2200 else 1750)
         visible = false
         if (SaveFeedback.event.value?.id == e.id) SaveFeedback.event.value = null
     }
-    val ms = 350                      // 300–500 мс по ТЗ
+    val ms = 300
     AnimatedVisibility(visible, modifier,
-        enter = if (still) EnterTransition.None else slideInVertically(tween(ms, easing = Motion.Ease)) { -it / 2 } + fadeIn(tween(ms)) + scaleIn(tween(ms), initialScale = 0.94f),
-        exit = if (still) ExitTransition.None else fadeOut(tween(220)) + slideOutVertically(tween(220)) { -it / 3 }) {
+        enter = if (still) EnterTransition.None else fadeIn(tween(ms)) + scaleIn(tween(ms, easing = Motion.Ease), initialScale = 0.9f),
+        exit = if (still) ExitTransition.None else fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.96f)) {
         val l0 = shown?.lines ?: return@AnimatedVisibility
-        // 👁 скрытые суммы — и на плашке
-        val l = if (com.kurmashev.moneta.data.Privacy.hide) l0.copy(amount = "•••", today = null, budget = null) else l0
-        Row(Modifier.statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp)).background(ZC.Elevated).border(1.dp, C.Gold.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-            .clickable { visible = false }.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(34.dp).clip(CircleShape).background(C.Gold), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Check, null, tint = C.OnAccent, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(l.title, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Text(l.amount, color = if (l.negative) C.Expense else C.Income, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, style = Tnum)
+        // 👁 скрытые суммы — и на карточке
+        val hide = com.kurmashev.moneta.data.Privacy.hide
+        val l = if (hide) l0.copy(amount = "•••", todayValue = null, budgetValue = null) else l0
+        val green = C.Income; val gold = C.Gold
+        Column(Modifier.padding(horizontal = 36.dp).widthIn(max = 380.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp)).background(ZC.Elevated).border(1.dp, ZC.Divider, RoundedCornerShape(28.dp))
+            .clickable { visible = false }.padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            val p = draw.value
+            Canvas(Modifier.size(132.dp)) {
+                val c = center; val r = size.minDimension / 2
+                // искры: расходятся наружу и гаснут к концу
+                val sp = ((p - 0.25f) / 0.75f).coerceIn(0f, 1f)
+                if (sp > 0f && sp < 1f || still) for (k in 0 until 12) {
+                    val a = Math.toRadians(k * 30.0 - 90)
+                    val rr = r * (0.80f + 0.18f * sp)
+                    drawCircle(if (k % 2 == 0) gold.copy(alpha = if (still) 0.8f else 1f - sp * 0.6f) else green.copy(alpha = if (still) 0.8f else 1f - sp * 0.6f),
+                        radius = 2.2.dp.toPx(), center = Offset(c.x + (rr * kotlin.math.cos(a)).toFloat(), c.y + (rr * kotlin.math.sin(a)).toFloat()))
                 }
-                Text(l.category, color = C.Dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                l.today?.let { Text(it, color = C.Dim, fontSize = 12.sp, style = Tnum) }
-                l.budget?.let { Text(it, color = if (it.contains("превышен")) C.Expense else C.Mint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                val ring = (p / 0.5f).coerceIn(0f, 1f)
+                drawCircle(green.copy(alpha = 0.18f * ring), r * 0.66f, c, style = Stroke(1.dp.toPx()))
+                drawCircle(green.copy(alpha = 0.35f * ring), r * 0.56f, c, style = Stroke(1.dp.toPx()))
+                drawCircle(green.copy(alpha = 0.16f), r * 0.48f * (0.85f + 0.15f * ring), c)
+                // галочка рисуется штрихом
+                val ck = ((p - 0.2f) / 0.6f).coerceIn(0f, 1f)
+                if (ck > 0f) {
+                    val path = Path().apply {
+                        moveTo(c.x - r * 0.21f, c.y + r * 0.01f); lineTo(c.x - r * 0.05f, c.y + r * 0.16f); lineTo(c.x + r * 0.23f, c.y - r * 0.14f)
+                    }
+                    val m = PathMeasure().apply { setPath(path, false) }
+                    val part = Path(); m.getSegment(0f, m.length * ck, part, true)
+                    drawPath(part, green, style = Stroke(5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+            }
+            Text(l.title, color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(l.amount, color = if (l.negative) C.Expense else C.Income, fontSize = 30.sp, fontWeight = FontWeight.Bold, style = Tnum,
+                modifier = Modifier.padding(top = 6.dp))
+            Text(l.category, color = C.Dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+            if (l.todayLabel != null || l.budgetLabel != null) {
+                Box(Modifier.padding(top = 14.dp, bottom = 10.dp).fillMaxWidth().height(1.dp).background(ZC.Divider))
+                l.todayLabel?.let { lab -> SummaryRow(lab, l.todayValue, C.Text) }
+                l.budgetLabel?.let { lab -> SummaryRow(lab, l.budgetValue, if (l.budgetOver) C.Expense else C.Income) }
             }
         }
+    }
+}
+
+@Composable
+private fun SummaryRow(label: String, value: String?, color: androidx.compose.ui.graphics.Color) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (value != null) Text(value, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, style = Tnum, modifier = Modifier.padding(start = 10.dp))
     }
 }

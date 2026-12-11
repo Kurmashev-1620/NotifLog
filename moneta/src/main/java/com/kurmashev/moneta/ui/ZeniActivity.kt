@@ -322,7 +322,7 @@ fun AppRoot() {
             }
         }
     }
-    SaveBanner(Modifier.align(Alignment.TopCenter))
+    SaveBanner(Modifier.align(Alignment.Center))
     }
 }
 
