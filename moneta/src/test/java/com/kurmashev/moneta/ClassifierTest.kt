@@ -133,6 +133,32 @@ class ClassifierTest {
         assertEquals(896.0, p.amount, 0.001)
     }
 
+    @Test fun purchaseLayoutDistinguishesDebitBalanceAndReward() {
+        val body = "Покупка: 23,20 $ (11 001,44 ₸)\nOPENAI *CHATGPT SUBSCR\nДоступно: 25 127,40 ₸"
+        val p = Classifier.classify("kz.kaspi.mobile", "Kaspi", "Kaspi Gold", body)!!
+        assertEquals(25127.40, p.balance!!, 0.001)
+        assertEquals(474.20, p.bankPurchase!!.bankRate, 0.001)
+        assertEquals("OPENAI *CHATGPT SUBSCR", p.merchant)
+        val withReward = Classifier.classify("kz.kaspi.mobile", "Kaspi", "Kaspi Gold", body + "\nНачислен кешбэк: 20 ₸")!!
+        assertEquals(TxType.EXPENSE, withReward.type)
+        assertEquals(11001.44, withReward.amount, 0.001)
+        val fee = Classifier.classify("kz.kaspi.mobile", "Kaspi", "Kaspi Gold", body + "\nКомиссия: 1 USD")!!
+        assertFalse(fee.confident)
+        assertEquals(0.0, fee.fee, 0.001)
+    }
+
+    @Test fun onlyAnIdentifiedDebitOverridesThePurchaseAmount() {
+        val unknown = Classifier.classify("other.bank", "Bank", "Card", "Purchase: 20 EUR (80 GBP)")!!
+        assertNull(unknown.bankPurchase)
+        val labelled = Classifier.classify("other.bank", "Bank", "Card", "Purchase: 20 EUR (debited: 80 GBP)")!!
+        assertEquals(80.0, labelled.amount, 0.001)
+        assertEquals("GBP", labelled.currency)
+    }
+
+    @Test fun trustedSourceCannotStoreOtp() {
+        assertNull(Classifier.classify("other.bank", "Bank", "Card", "OTP 123456 for payment of 70 USD. Balance: 120 USD", trust = 1))
+    }
+
     @Test fun numbers() {
         assertEquals(1250.0, Classifier.parseNum("1,250")!!, 0.001)
         assertEquals(12.5, Classifier.parseNum("12,5")!!, 0.001)

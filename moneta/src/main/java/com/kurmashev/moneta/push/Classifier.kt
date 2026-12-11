@@ -262,7 +262,7 @@ object Classifier {
         val kind = when {
             type == TxType.EXPENSE && WITHDRAWAL.containsMatchIn(t) -> TxKind.WITHDRAWAL
             type == TxType.INCOME && REFUND.containsMatchIn(t) -> TxKind.REFUND
-            CASHBACK.containsMatchIn(t) && CASHBACK_IN.containsMatchIn(t) -> TxKind.CASHBACK
+            type != TxType.EXPENSE && CASHBACK.containsMatchIn(t) && CASHBACK_IN.containsMatchIn(t) -> TxKind.CASHBACK
             type == TxType.EXPENSE && FEE.containsMatchIn(t) -> TxKind.FEE
             else -> TxKind.PLAIN
         }
@@ -290,6 +290,9 @@ object Classifier {
                 originalCurrency.isNotEmpty() && debitCurrency.isNotEmpty() && debitCurrency != originalCurrency)
                 BankPurchase(amount, currency, debit, debitCurrency) else null
         }
+        val debitCurrency = fx?.accountCurrency ?: currency
+        val mixedFee = feeHits.any { normCurrency(it.cur) != debitCurrency }
+        if (mixedFee) score = minOf(score, CONFIRM_SCORE - 1)
         val nextLine = if (fx != null && pair != null) orig.substring(pair.range.last + 1)
             .lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } else null
         val seller = nextLine?.takeIf { it.length in 2..80 && it.first().isLetter() &&
@@ -297,7 +300,7 @@ object Classifier {
             !CASHBACK.containsMatchIn(it.lowercase()) && !NUM_CUR.containsMatchIn(it.lowercase()) }
             ?: merchant(orig, finalType, title, app)
         return Parsed(fx?.debit ?: amount, fx?.accountCurrency ?: currency, finalType, balance, seller,
-            score, kind, fee, transfer, fx)
+            score, kind, if (mixedFee) 0.0 else fee, transfer, fx)
     }
 
     private fun firstIndex(t: String, en: Regex, ru: List<String>): Int {

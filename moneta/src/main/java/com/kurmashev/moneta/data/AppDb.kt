@@ -154,9 +154,10 @@ interface MonetaDao {
     suspend fun claimPendingPush(id: String): Int
 
     @androidx.room.Transaction
-    suspend fun confirmInboxTransfer(id: String, transfer: TransferEntity): Boolean {
+    suspend fun confirmInboxTransfer(id: String, transfer: TransferEntity, counterpart: PushItemEntity? = null): Boolean {
         if (claimPendingPush(id) == 0) return false
         upsertTransfer(transfer)
+        counterpart?.let { upsertPush(it) }
         return true
     }
 

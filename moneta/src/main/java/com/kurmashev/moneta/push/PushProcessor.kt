@@ -98,6 +98,8 @@ object PushProcessor {
             TripRules.suggest(time, acc, cat, false, dao.tripsOnce(), dao.operationsOnce())?.takeIf { it.confident }?.trip?.id
         val name = sourceName(pkg, app, title)
 
+        if (dao.hasPush(src, title, text, time)) return false
+
         // Вторая половина перевода между своими счетами: списание с одного и зачисление на другой пришли
         // отдельными уведомлениями — склеиваем в один перевод, а не расход + доход
         if (d is PushRouting.Decision.Review && d.pairable && type != null && d.account != null) {
@@ -112,16 +114,18 @@ object PushProcessor {
             if (other != null) {
                 val fromId = if (type == OpType.EXPENSE) d.account.id else other.accountId!!
                 val toId = if (type == OpType.EXPENSE) other.accountId!! else d.account.id
-                return dao.confirmInboxTransfer(other.id, TransferEntity(fromAccountId = fromId, toAccountId = toId, fromAmount = p.amount, toAmount = p.amount,
-                    date = minOf(time, other.time), comment = "Перевод между своими счетами (по уведомлениям)"))
+                val second = PushItemEntity(time = time, sourceKey = src, app = name, title = title, text = text,
+                    amount = p.amount, currency = cur, type = type, merchant = p.merchant, score = p.score,
+                    accountId = d.account.id, status = 1)
+                return dao.confirmInboxTransfer(other.id, TransferEntity(fromAccountId = fromId, toAccountId = toId,
+                    fromAmount = p.amount, toAmount = p.amount, date = minOf(time, other.time),
+                    comment = "Перевод между своими счетами (по уведомлениям)"), second)
 
             }
         }
 
         // Одна и та же операция часто приходит дважды: пуш банка + SMS
-        if (d is PushRouting.Decision.Review) {
-            if (dao.hasPush(src, title, text, time)) return false
-        } else if (dao.similarPush(p.amount, p.currency, time - 180_000, time + 180_000) > 0) return false
+        if (d !is PushRouting.Decision.Review && dao.similarPush(p.amount, p.currency, time - 180_000, time + 180_000) > 0) return false
 
         when (d) {
             is PushRouting.Decision.Review -> return inbox(dao, src, name, title, text, p, p.currency.ifEmpty { d.account?.currency ?: base },
