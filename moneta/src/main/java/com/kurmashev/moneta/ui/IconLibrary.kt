@@ -59,8 +59,16 @@ object IconLibrary {
         return material(n, outlined) ?: material(n, false) ?: ICONS[glyph]
     }
 
-    private fun g(id: String, title: String, data: String) = Group(id, title, data.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { line ->
+    /** Имена, которых нет в этой версии библиотеки Material, — их просто не показываем */
+    internal val dropped = mutableListOf<String>()
+
+    private fun exists(name: String): Boolean = try {
+        Class.forName("androidx.compose.material.icons.filled.${name}Kt"); true
+    } catch (_: Throwable) { false }
+
+    private fun g(id: String, title: String, data: String) = Group(id, title, data.lines().map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { line ->
         val name = line.substringBefore(' ')
+        if (!exists(name)) { synchronized(dropped) { dropped += name }; return@mapNotNull null }
         Item(keyOf(name), name, line.substringAfter(' ', "").lowercase())
     })
 

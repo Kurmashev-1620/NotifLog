@@ -76,9 +76,10 @@ class IconStudioTest {
     @Test fun library_allIconsExist_inBothVariants() {
         val missing = IconLibrary.ALL.filter { i ->
             val n = IconLibrary.nameOf(i.key)!!
-            IconLibrary.material(n, false) == null || IconLibrary.material(n, true) == null
+            IconLibrary.material(n, false) == null || IconLibrary.vector(i.key, true) == null
         }.map { it.name }
         assertTrue("нет в библиотеке: $missing", missing.isEmpty())
+        assertTrue("нет в этой версии Material: ${IconLibrary.dropped.distinct()}", IconLibrary.dropped.isEmpty())
         assertTrue("иконок: ${IconLibrary.ALL.size}", IconLibrary.ALL.size >= 500)
         assertEquals(32, IconLibrary.GROUPS.size)
         // все прежние иконки есть в студии под старыми ключами

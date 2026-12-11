@@ -76,3 +76,8 @@ dependencies {
     testImplementation("androidx.work:work-testing:2.9.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
 }
+
+// Полный текст ошибки теста в логе сборки (чтобы видеть, что именно не так)
+tasks.withType<Test>().configureEach {
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+}
