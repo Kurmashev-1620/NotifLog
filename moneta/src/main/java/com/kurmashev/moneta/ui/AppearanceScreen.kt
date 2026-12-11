@@ -69,8 +69,8 @@ fun AppearanceScreen(onAppIcon: () -> Unit = {}, onBack: () -> Unit) {
             Segmented(listOf("Цветные: + зелёные, − красные" to true, "Обычные" to false), Appearance.coloredAmounts) { set { Appearance.coloredAmounts = it } }
             Section("Шапка экранов")
             Segmented(listOf("Цветная" to false, "Минимальная" to true), Appearance.flatHeader) { set { Appearance.flatHeader = it } }
-            Section("Иконки категорий")
-            Segmented(listOf("Мягкие" to true, "Яркие круги" to false), Appearance.softIcons) { set { Appearance.softIcons = it } }
+            Section("Иконки")
+            IconStyleSettings { Appearance.save() }
             Section("Цвета категорий")
             Segmented(listOf("Спокойные" to true, "Как есть" to false), Appearance.calmColors) { set { Appearance.calmColors = it } }
             Section("Диаграмма на главной")

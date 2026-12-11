@@ -61,7 +61,7 @@ private fun Color.argb(): Long = toArgb().toLong() and 0xFFFFFFFFL
 private fun Long.color() = Color(this.toInt())
 
 /** Стиль и форма, которые реально применяются (с учётом «как раньше») */
-private fun effStyle(l: IconLook) = l.style ?: if (Appearance.softIcons) IconLook.SOFT else IconLook.SOLID
+private fun effStyle(l: IconLook) = l.style ?: Appearance.iconStyle
 private fun effShape(l: IconLook) = l.shape ?: when (effStyle(l)) {
     IconLook.SOLID, IconLook.OUTLINE -> IconLook.CIRCLE
     else -> IconLook.ROUNDED
@@ -87,13 +87,15 @@ private fun autoGlyph(l: IconLook, base: Long, back: Long): Long =
 @Composable
 fun LookIcon(look: IconLook, color: Long, sizeDp: Int) {
     val base = C.cat(color).argb()
+    // Градиент: второй цвет подбирается сам — соседний оттенок основного
     val c2 = look.color2?.let { C.cat(it).argb() }
+        ?: if (effStyle(look) == IconLook.GRADIENT) Hsl.of(base).let { it.copy(h = (it.h + 35) % 360) }.toArgb() else null
     val c3 = look.color3?.let { C.cat(it).argb() }
     val card = C.Card.argb()
     val style = effStyle(look); val shapeId = effShape(look)
     val shape: Shape = when (shapeId) {
         IconLook.CIRCLE -> CircleShape
-        IconLook.ROUNDED -> RoundedCornerShape((sizeDp * 0.30f).dp)
+        IconLook.ROUNDED -> RoundedCornerShape((sizeDp * 0.32f).dp)
         IconLook.SQUARE -> RoundedCornerShape((sizeDp * 0.08f).dp)
         else -> RectangleShape
     }
@@ -116,9 +118,65 @@ fun LookIcon(look: IconLook, color: Long, sizeDp: Int) {
         }
     }
     Box(Modifier.size(sizeDp.dp).clip(shape).then(bgMod), contentAlignment = Alignment.Center) {
-        val v = IconLibrary.vector(look.glyph, look.outlined) ?: icon(look.glyph)
+        val v = IconLibrary.vector(look.glyph, Appearance.iconOutlined) ?: icon(look.glyph)
         Icon(v, null, tint = glyph, modifier = Modifier.size((sizeDp * if (none) 0.72f else 0.54f).dp))
     }
+}
+
+/** Как символ выглядит сейчас (общий стиль из «Внешнего вида»): цвет символа и подложка под ним */
+private fun shownGlyph(color: Long): Pair<Long, Long> {
+    val base = C.cat(color).argb(); val card = C.Card.argb()
+    val classic = Appearance.iconShape.isEmpty() && !Appearance.iconOutlined
+    return when {
+        classic && Appearance.iconStyle == IconLook.SOFT -> base to Contrast.blend(base, 0.18, card)
+        classic && Appearance.iconStyle == IconLook.SOLID -> Contrast.WHITE to base
+        else -> {
+            val l = IconLook("x", style = Appearance.iconStyle, shape = Appearance.iconShape.ifEmpty { null })
+            val c2 = if (Appearance.iconStyle == IconLook.GRADIENT) Hsl.of(base).let { it.copy(h = (it.h + 35) % 360) }.toArgb() else null
+            val back = backdropOf(l, base, c2, null, card)
+            autoGlyph(l, base, back) to back
+        }
+    }
+}
+
+/** «Подобрать»: ближайший цвет, при котором символ читается */
+private fun readableColor(color: Long): Long =
+    if (Appearance.iconStyle == IconLook.SOLID) Contrast.readable(color or 0xFF000000L, Contrast.WHITE)
+    else Contrast.readable(color or 0xFF000000L, C.Card.argb())
+
+/** Настройки → «Внешний вид» → «Иконки»: оформление сразу всех иконок категорий и счетов */
+@Composable
+fun IconStyleSettings(onChange: () -> Unit) {
+    val samples = listOf("cart" to 0xFF4CC38AL, "cafe" to 0xFFFFBA1AL, "taxi" to 0xFF5B8DEFL, "home" to 0xFFE0607EL, "wallet" to 0xFF9B7BEAL)
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+        samples.forEach { (k, c) -> CatIcon(k, c, 42) }
+    }
+    Text("Стиль", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+    Seg(listOf(IconLook.SOFT to "Мягкие", IconLook.SOLID to "Сплошные", IconLook.GRADIENT to "Градиент",
+        IconLook.OUTLINE to "Контур", IconLook.DUO to "Двухцв."), Appearance.iconStyle) { Appearance.iconStyle = it; onChange() }
+    Text("Форма", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+    val eff = Appearance.iconShape.ifEmpty { effShape(IconLook("x")) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(IconLook.CIRCLE to "Круг", IconLook.ROUNDED to "Скруглённые", IconLook.SQUARE to "Квадрат", IconLook.NONE to "Без фона").forEach { (sh, label) ->
+            val sel = eff == sh
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(ZC.Elevated)
+                .border(if (sel) 2.dp else 0.dp, if (sel) C.Gold else Color.Transparent, RoundedCornerShape(14.dp))
+                .clickable { Appearance.iconShape = sh; onChange() }.padding(vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                LookIcon(IconLook("cafe", style = Appearance.iconStyle, shape = sh, outlined = Appearance.iconOutlined), 0xFFFFBA1AL, 34)
+                Text(label, color = if (sel) C.Gold else C.Dim, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+    Text("Символ", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+    Seg(listOf(false to "Заполненный", true to "Контурный"), Appearance.iconOutlined) { Appearance.iconOutlined = it; onChange() }
+    val classic = Appearance.iconShape.isEmpty() && !Appearance.iconOutlined && Appearance.iconStyle in listOf(IconLook.SOFT, IconLook.SOLID)
+    if (!classic) TextButton({ Appearance.iconShape = ""; Appearance.iconOutlined = false
+        if (Appearance.iconStyle !in listOf(IconLook.SOFT, IconLook.SOLID)) Appearance.iconStyle = IconLook.SOFT; onChange() }) {
+        Text("Вернуть как было", color = C.Dim)
+    }
+    Text("Применяется сразу ко всем иконкам категорий и счетов. У самой категории выбираются только иконка и цвет.",
+        color = C.Dim, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
 }
 
 private fun isCustom(g: String) = g.startsWith("art:") || g.startsWith("img:")
@@ -139,8 +197,8 @@ fun IconStudio(title: String, initialKey: String, initialColor: Long, onDismiss:
     var group by remember {
         mutableStateOf(groups.firstOrNull { g -> g.items.any { it.key == look.glyph } }?.id ?: if (recents.isNotEmpty()) "recent" else groups.first().id)
     }
-    var target by remember { mutableStateOf("main") }
-    val key = look.encode()
+    // У иконки свои только символ и цвет — оформление общее («Внешний вид»)
+    val key = IconLook(look.glyph, role = look.role).encode()
     val custom = isCustom(look.glyph)
 
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -158,13 +216,13 @@ fun IconStudio(title: String, initialKey: String, initialColor: Long, onDismiss:
                         CatIcon(key, color, 84)
                         Spacer(Modifier.height(12.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (!custom) Icon(IconLibrary.vector(look.glyph, look.outlined) ?: icon(look.glyph), null, tint = C.cat(color), modifier = Modifier.size(22.dp))
+                            if (!custom) Icon(IconLibrary.vector(look.glyph, Appearance.iconOutlined) ?: icon(look.glyph), null, tint = C.cat(color), modifier = Modifier.size(22.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(title.ifBlank { "Без названия" }, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Text("#" + IconLook.hex(color).substring(2), color = C.Dim, fontSize = 13.sp)
                     }
-                    if (custom) Text("Это свой рисунок или фото — стили к нему не применяются. Выберите иконку ниже, чтобы настроить оформление.",
+                    if (custom) Text("Это свой рисунок или фото. Чтобы поставить иконку, выберите её ниже.",
                         color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
 
                     // Библиотека
@@ -201,7 +259,7 @@ fun IconStudio(title: String, initialKey: String, initialColor: Long, onDismiss:
                                 Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(ZC.Elevated)
                                     .border(if (sel) 2.dp else 0.dp, if (sel) C.Gold else Color.Transparent, RoundedCornerShape(14.dp))
                                     .clickable { look = look.withGlyph(k) }, contentAlignment = Alignment.Center) {
-                                    Icon(IconLibrary.vector(k, look.outlined) ?: icon(k), null, tint = if (sel) C.Gold else C.Text, modifier = Modifier.size(24.dp))
+                                    Icon(IconLibrary.vector(k, Appearance.iconOutlined) ?: icon(k), null, tint = if (sel) C.Gold else C.Text, modifier = Modifier.size(24.dp))
                                 }
                             }
                             repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -209,86 +267,19 @@ fun IconStudio(title: String, initialKey: String, initialColor: Long, onDismiss:
                     }
 
                     if (!custom) {
-                        // Оформление
-                        Text("Оформление", color = C.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp))
-                        Seg(listOf(IconLook.SOFT to "Мягкий", IconLook.SOLID to "Сплошной", IconLook.GRADIENT to "Градиент",
-                            IconLook.OUTLINE to "Контур", IconLook.DUO to "Двухцв."), effStyle(look)) { st ->
-                            look = look.copy(style = st, color2 = look.color2 ?: if (st == IconLook.GRADIENT) Hsl.of(color).let { it.copy(h = (it.h + 40) % 360) }.toArgb()
-                                else if (st == IconLook.DUO) color else null)
-                            if (target in listOf("c2", "c3") && st != IconLook.GRADIENT && st != IconLook.DUO) target = "main"
-                        }
-                        Text("Форма", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            listOf(IconLook.CIRCLE to "Круг", IconLook.ROUNDED to "Скруглённый", IconLook.SQUARE to "Квадрат", IconLook.NONE to "Без подложки").forEach { (sh, label) ->
-                                val sel = effShape(look) == sh
-                                Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(ZC.Elevated)
-                                    .border(if (sel) 2.dp else 0.dp, if (sel) C.Gold else Color.Transparent, RoundedCornerShape(14.dp))
-                                    .clickable { look = look.copy(shape = sh, style = look.style ?: effStyle(look)) }.padding(vertical = 10.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally) {
-                                    LookIcon(look.copy(shape = sh, style = look.style ?: effStyle(look)), color, 36)
-                                    Text(label, color = if (sel) C.Gold else C.Dim, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
-                                }
-                            }
-                        }
-                        Text("Символ", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
-                        Seg(listOf(false to "Заполненный", true to "Контурный"), look.outlined) { look = look.copy(outlined = it, style = look.style ?: effStyle(look)) }
-                        if (effStyle(look) == IconLook.GRADIENT) {
-                            Text("Направление градиента", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(0 to "→", 45 to "↘", 90 to "↓", 135 to "↘↓", 180 to "←", 225 to "↖", 270 to "↑", 315 to "↗").forEach { (a, t) ->
-                                    ZeniFilterChip(if (a == 135) "↘ диаг." else t, look.angle == a) { look = look.copy(angle = a) }
-                                }
-                            }
-                        }
-
-                        // Цвета
                         Text("Цвет", color = C.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp))
-                        val targets = buildList {
-                            add("main" to (if (effStyle(look) == IconLook.GRADIENT) "Цвет 1" else "Основной"))
-                            if (effStyle(look) == IconLook.GRADIENT) { add("c2" to "Цвет 2"); add("c3" to "Цвет 3") }
-                            if (effStyle(look) == IconLook.DUO) add("c2" to "Подложка")
-                            add("glyph" to "Символ")
-                        }
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            targets.forEach { (t, l) -> ZeniFilterChip(l, target == t) { target = t } }
-                        }
-                        val base = C.cat(color).argb()
-                        val back = backdropOf(look, base, look.color2?.let { C.cat(it).argb() }, look.color3?.let { C.cat(it).argb() }, C.Card.argb())
-                        val auto = autoGlyph(look, base, back)
-                        when (target) {
-                            "glyph" -> {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                                    Text("Подбирать автоматически, чтобы читался", color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                    Switch(look.glyphColor == null, { on -> look = look.copy(glyphColor = if (on) null else auto, style = look.style ?: effStyle(look)) },
-                                        colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold))
-                                }
-                                if (look.glyphColor != null) ColorEditor(look.glyphColor!!, allowAlpha = true, ctx = ctx) { look = look.copy(glyphColor = it) }
-                            }
-                            "c2" -> ColorEditor(look.color2 ?: color, allowAlpha = false, ctx = ctx) { look = look.copy(color2 = it) }
-                            "c3" -> {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                                    Text("Третий цвет", color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                    Switch(look.color3 != null, { on -> look = look.copy(color3 = if (on) Hsl.of(look.color2 ?: color).let { it.copy(h = (it.h + 40) % 360) }.toArgb() else null) },
-                                        colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold))
-                                }
-                                if (look.color3 != null) ColorEditor(look.color3!!, allowAlpha = false, ctx = ctx) { look = look.copy(color3 = it) }
-                            }
-                            else -> {
-                                ColorEditor(color, allowAlpha = false, ctx = ctx) { color = it or 0xFF000000L }
-                                Text("Основной цвет используют и графики с диаграммами.", color = C.Dim, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
-                            }
-                        }
-                        // COLOR-002: нечитаемое сочетание
-                        val g = look.glyphColor ?: auto
+                        ColorEditor(color, allowAlpha = false, ctx = ctx) { color = it or 0xFF000000L }
+                        Text("Этот цвет используют и графики с диаграммами.", color = C.Dim, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                        // COLOR-002: символ должен читаться в выбранном общем стиле
+                        val (g, back) = shownGlyph(color)
                         if (Contrast.ratio(g or 0xFF000000L, back) < 3.0) Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(C.Expense.copy(alpha = 0.12f)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.Warning, null, tint = C.Expense, modifier = Modifier.size(18.dp))
-                            Text("Символ плохо читается на подложке", color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
-                            TextButton({ look = look.copy(glyphColor = null) }) { Text("Подобрать", color = C.Gold) }
+                            Text("Символ плохо читается в этом цвете", color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+                            TextButton({ color = readableColor(color) }) { Text("Подобрать", color = C.Gold) }
                         }
-                        if (!look.plain) TextButton({ look = IconLook(look.glyph, role = look.role) }, Modifier.padding(top = 6.dp)) {
-                            Text("Сбросить оформление (как раньше)", color = C.Dim)
-                        }
+                        Text("Форма, стиль и заливка общие для всех иконок: Ещё → «Внешний вид» → «Иконки». Так иконки не выглядят вразнобой.",
+                            color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
                     }
 
                     // COLOR-002: предпросмотр там, где иконка встречается

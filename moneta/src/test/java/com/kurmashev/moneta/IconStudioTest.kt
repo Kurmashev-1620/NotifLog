@@ -37,14 +37,30 @@ class IconStudioTest {
         assertNull(IconLook.parse("cafe~st=wrong").style)
     }
 
-    @Test fun changingGlyph_keepsStyleAndRole() {
+    @Test fun changingGlyph_keepsRole_dropsPerIconStyle() {
+        // оформление общее («Внешний вид»): у отдельной иконки остаются только символ и роль
         val k = IconLook.withGlyph("cafe~st=solid,sh=square", "m:LocalPizza")
         val l = IconLook.parse(k)
-        assertEquals("m:LocalPizza", l.glyph); assertEquals(IconLook.SOLID, l.style); assertEquals(IconLook.SQUARE, l.shape)
+        assertEquals("m:LocalPizza", l.glyph); assertNull(l.style); assertNull(l.shape)
         assertEquals("роль прежнего ключа сохраняется", "cafe", IconLook.roleOf(k))
+        assertEquals("m:LocalPizza~r=cafe", IconLook.symbolOnly("m:LocalPizza~st=gradient,c2=FFE5534B,r=cafe"))
+        assertEquals("cafe", IconLook.symbolOnly("cafe~st=duo,o=1"))
         // своё фото заменяет всё
         assertEquals("img:x.png", IconLook.pick(k, "img:x.png"))
         assertEquals("wallet", IconLook.pick("img:x.png", "wallet"))
+    }
+
+    @Test fun commonIconStyle_defaultsToOldChoice() {
+        val p = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().getSharedPreferences("appearance", 0)
+        p.edit().clear().putBoolean("zeniBrand", true).putBoolean("design15", true).putBoolean("soft", false).commit()
+        com.kurmashev.moneta.ui.Appearance.load()
+        assertEquals("старый выбор «Яркие круги» сохраняется", IconLook.SOLID, com.kurmashev.moneta.ui.Appearance.iconStyle)
+        assertEquals("", com.kurmashev.moneta.ui.Appearance.iconShape)
+        com.kurmashev.moneta.ui.Appearance.iconStyle = IconLook.GRADIENT; com.kurmashev.moneta.ui.Appearance.iconShape = IconLook.SQUARE
+        com.kurmashev.moneta.ui.Appearance.save(); com.kurmashev.moneta.ui.Appearance.load()
+        assertEquals(IconLook.GRADIENT, com.kurmashev.moneta.ui.Appearance.iconStyle)
+        assertEquals(IconLook.SQUARE, com.kurmashev.moneta.ui.Appearance.iconShape)
+        p.edit().clear().commit(); com.kurmashev.moneta.ui.Appearance.load()
     }
 
     @Test fun pushCategoryGuess_stillFindsRestyledCategory() {

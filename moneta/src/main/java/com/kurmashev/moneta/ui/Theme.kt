@@ -57,7 +57,11 @@ object Appearance {
     var themeId by mutableStateOf("zeni")
     var systemDark by mutableStateOf(true)         // для темы «Как в системе»
     var flatHeader by mutableStateOf(false)        // без цветной шапки — минимализм
-    var softIcons by mutableStateOf(true)          // иконки на мягкой подложке вместо ярких кругов
+    var softIcons by mutableStateOf(true)          // иконки на мягкой подложке вместо ярких кругов (выводится из iconStyle)
+    // Icon Studio: оформление ВСЕХ иконок сразу (у категории и счёта — только символ и цвет)
+    var iconStyle by mutableStateOf("soft")        // soft | solid | gradient | outline | duo
+    var iconShape by mutableStateOf("")            // "" — как раньше (мягкие скруглённые, яркие круглые) | circle | rounded | square | none
+    var iconOutlined by mutableStateOf(false)      // символ контурный
     var calmColors by mutableStateOf(true)         // приглушённые цвета категорий
     var chart by mutableStateOf("bar")             // bar | donut
     var navLabels by mutableStateOf(true)          // подписи у вкладок внизу
@@ -92,6 +96,12 @@ object Appearance {
             themeId = "zeni"; coloredAmounts = true; flatHeader = true; softIcons = true
             s.edit().putBoolean("zeniBrand", true).apply(); save()
         }
+        // Стиль иконок: раньше был только выбор «Мягкие / Яркие круги» — берём его, пока нового выбора нет
+        iconStyle = s.getString("iconStyle", null)?.takeIf { it in com.kurmashev.moneta.data.IconLook.STYLES }
+            ?: if (softIcons) com.kurmashev.moneta.data.IconLook.SOFT else com.kurmashev.moneta.data.IconLook.SOLID
+        iconShape = s.getString("iconShape", "")?.takeIf { it in com.kurmashev.moneta.data.IconLook.SHAPES } ?: ""
+        iconOutlined = s.getBoolean("iconOutlined", false)
+        softIcons = iconStyle !in listOf(com.kurmashev.moneta.data.IconLook.SOLID, com.kurmashev.moneta.data.IconLook.GRADIENT)
         // Дизайн 1.5 (ТЗ 3.7): распределение по категориям по умолчанию — горизонтальная полоса, не кольцо.
         // Один раз; дальше выбор пользователя в «Внешнем виде» сохраняется.
         if (!s.getBoolean("design15", false)) {
@@ -100,7 +110,8 @@ object Appearance {
     }
 
     fun save() {
-        p.edit().putString("theme", themeId).putBoolean("flat", flatHeader).putBoolean("soft", softIcons)
+        softIcons = iconStyle !in listOf(com.kurmashev.moneta.data.IconLook.SOLID, com.kurmashev.moneta.data.IconLook.GRADIENT)
+        p.edit().putString("iconStyle", iconStyle).putString("iconShape", iconShape).putBoolean("iconOutlined", iconOutlined).putString("theme", themeId).putBoolean("flat", flatHeader).putBoolean("soft", softIcons)
             .putBoolean("calm", calmColors).putString("chart", chart).putBoolean("labels", navLabels)
             .putFloat("scale", fontScale).putBoolean("font", brandFont).putBoolean("accGrouped", accountsGrouped).putBoolean("colored", coloredAmounts).putBoolean("hide", hideAmounts).putBoolean("lock", lockEnabled)
             .putBoolean("saveAnim", saveAnim).putBoolean("haptics", haptics).putBoolean("sounds", sounds).apply()

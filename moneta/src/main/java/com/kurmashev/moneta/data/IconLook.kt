@@ -91,10 +91,16 @@ data class IconLook(
 
         private fun custom(g: String) = g.startsWith("art:") || g.startsWith("img:")
 
-        /** Заменить символ, сохранив оформление и прежнюю роль */
-        fun withGlyph(key: String, glyph: String): String = parse(key).withGlyph(glyph).encode()
+        /**
+         * Только символ и роль. Оформление теперь общее для всех иконок («Внешний вид»), поэтому
+         * параметры стиля из ключа отбрасываются (если они остались от тестовой сборки — не мешают).
+         */
+        fun symbolOnly(key: String): String = parse(key).let { IconLook(it.glyph, role = it.role) }.encode()
 
-        /** Выбор в быстрой сетке: свой рисунок или фото заменяют всё, обычная иконка сохраняет оформление */
+        /** Заменить символ, сохранив прежнюю роль */
+        fun withGlyph(key: String, glyph: String): String = IconLook(glyphOf(key), role = parse(key).role).withGlyph(glyph).encode()
+
+        /** Выбор в быстрой сетке: свой рисунок или фото заменяют всё, обычная иконка сохраняет роль */
         fun pick(current: String, glyph: String): String =
             if (custom(glyph) || custom(glyphOf(current))) glyph else withGlyph(current, glyph)
 

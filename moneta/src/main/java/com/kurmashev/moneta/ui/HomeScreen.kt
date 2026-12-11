@@ -523,12 +523,16 @@ fun FitText(text: String, color: Color, maxSize: TextUnit, minSize: TextUnit = 1
 
 @Composable
 fun CatIcon(key: String, color: Long, size: Int = 44) {
-    // Icon Studio: оформление хранится в ключе «символ~параметры»; без него — ровно как раньше
+    // Icon Studio: у иконки свои только символ и цвет; оформление общее — «Внешний вид» (по умолчанию ровно как раньше)
     val look = remember(key) { IconLook.parse(key) }
     if (isCustomIcon(look.glyph)) { CustomIcon(look.glyph, size); return }
-    if (!look.plain) { LookIcon(look, color, size); return }
+    val st = Appearance.iconStyle
+    if (Appearance.iconShape.isNotEmpty() || Appearance.iconOutlined || st !in listOf(IconLook.SOFT, IconLook.SOLID)) {
+        LookIcon(IconLook(look.glyph, style = st, shape = Appearance.iconShape.ifEmpty { null }, outlined = Appearance.iconOutlined), color, size)
+        return
+    }
     val col = C.cat(color)
-    if (Appearance.softIcons) {
+    if (st == IconLook.SOFT) {
         // минимализм: мягкая подложка цвета категории и цветная иконка
         Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.32f).dp)).background(col.copy(alpha = if (C.isLight) 0.16f else 0.18f)),
             contentAlignment = Alignment.Center) {
