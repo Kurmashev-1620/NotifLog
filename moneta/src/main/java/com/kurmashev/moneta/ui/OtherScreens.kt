@@ -474,9 +474,12 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
     var favorite by remember { mutableStateOf(acc?.favorite ?: false) }
     var kindMenu by remember { mutableStateOf(false) }
     var iconKey by remember { mutableStateOf(acc?.icon ?: "card") }
+    var color by remember { mutableStateOf(acc?.color ?: 0xFF5CC8A0) }
+    var studio by remember { mutableStateOf(false) }
     var curMenu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     if (deleting && acc != null) { DeleteAccountFlow(acc, onCancel = { deleting = false }, onDeleted = { deleting = false; onClose() }); return }
+    if (studio) IconStudio(name.trim().ifEmpty { "Счёт" }, iconKey, color, onDismiss = { studio = false }) { k, c -> iconKey = k; color = c; studio = false }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent()
@@ -494,7 +497,7 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
             MonetaApp.dao.upsertAccount(
                 (acc ?: AccountEntity(name = name, currency = cur)).copy(
                     name = name.trim(), currency = cur, initialBalance = v, hidden = hidden,
-                    icon = iconKey, aliases = aliases.trim(), kind = kind, favorite = favorite, updatedAt = System.currentTimeMillis()
+                    icon = iconKey, color = color, aliases = aliases.trim(), kind = kind, favorite = favorite, updatedAt = System.currentTimeMillis()
                 )
             )
             onClose()
@@ -544,15 +547,17 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
                 Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     keys.forEach { k ->
-                        Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable { iconKey = k }
-                            .background(if (k == iconKey) C.Gold else Color.Transparent).padding(3.dp)) {
-                            CatIcon(k, acc?.color ?: 0xFF2C4A3F, 38)
+                        Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable { iconKey = com.kurmashev.moneta.data.IconLook.pick(iconKey, k) }
+                            .background(if (k == com.kurmashev.moneta.data.IconLook.glyphOf(iconKey)) C.Gold else Color.Transparent).padding(3.dp)) {
+                            CatIcon(if (k == com.kurmashev.moneta.data.IconLook.glyphOf(iconKey)) iconKey else k, color, 38)
                         }
                     }
                     // своё фото из галереи
                     Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(C.CardHi).clickable { photoPicker.launch("image/*") },
                         contentAlignment = Alignment.Center) { Icon(Icons.Filled.AddAPhoto, "Своё фото", tint = C.Text, modifier = Modifier.size(20.dp)) }
                 }
+                Spacer(Modifier.height(8.dp))
+                ZeniSecondaryButton("Icon Studio: иконки, стили и цвета", Modifier.fillMaxWidth(), icon = Icons.Filled.Palette) { studio = true }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(hidden, { hidden = it }, colors = CheckboxDefaults.colors(checkedColor = C.Gold, checkmarkColor = C.OnAccent))
                     Text("Не учитывать в «Итого»", color = C.Text)

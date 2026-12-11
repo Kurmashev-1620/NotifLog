@@ -141,6 +141,7 @@ fun CategoryDialog(
     var parentId by remember { mutableStateOf(presetParent) }
     var parentMenu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var studio by remember { mutableStateOf(false) }
     // Подкатегории можно задать сразу при создании категории
     val newSubs = remember { mutableStateListOf<String>() }
     var subText by remember { mutableStateOf("") }
@@ -201,12 +202,16 @@ fun CategoryDialog(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
+                // ZENI Icon Studio: вся библиотека, стили, формы, градиенты и точный цвет
+                ZeniSecondaryButton("Icon Studio: иконки, стили и цвета", Modifier.fillMaxWidth(), icon = Icons.Filled.Palette) { studio = true }
+                Spacer(Modifier.height(10.dp))
                 Text("Иконка", color = C.Dim, fontSize = 12.sp)
                 LazyVerticalGrid(GridCells.Fixed(6), Modifier.height(170.dp)) {
                     gridItems(ICONS.keys.toList()) { k ->
                         Box(
                             Modifier.padding(3.dp).aspectRatio(1f).clip(CircleShape)
-                                .background(if (k == iconKey) color.toColor() else C.CardHi).clickable { iconKey = k },
+                                .background(if (k == com.kurmashev.moneta.data.IconLook.glyphOf(iconKey)) color.toColor() else C.CardHi)
+                                .clickable { iconKey = com.kurmashev.moneta.data.IconLook.pick(iconKey, k) },
                             contentAlignment = Alignment.Center
                         ) { Icon(icon(k), null, tint = Color.White, modifier = Modifier.size(20.dp)) }
                     }
@@ -258,6 +263,8 @@ fun CategoryDialog(
             }
         }
     )
+
+    if (studio) IconStudio(name.trim(), iconKey, color, onDismiss = { studio = false }) { k, c -> iconKey = k; color = c; studio = false }
 
     if (deleting && cat != null) {
         val n = counts[cat.id] ?: 0

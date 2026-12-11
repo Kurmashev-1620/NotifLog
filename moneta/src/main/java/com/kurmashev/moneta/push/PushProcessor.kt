@@ -65,7 +65,7 @@ object PushProcessor {
     /** Подбор категории из категорий пользователя */
     fun pickCategory(cats: List<CategoryEntity>, type: String, key: String?): CategoryEntity? {
         val own = cats.filter { it.type == type && it.parentId == null }
-        if (key != null) own.firstOrNull { it.icon == key }?.let { return it }
+        if (key != null) own.firstOrNull { com.kurmashev.moneta.data.IconLook.roleOf(it.icon) == key }?.let { return it }
         return own.firstOrNull { it.name.equals("Другое", true) } ?: own.firstOrNull()
     }
 
@@ -235,7 +235,7 @@ object PushProcessor {
                 // нет — как раньше, на наличные в валюте счёта (новые счета сами не создаём)
                 val origCur = p.origCurrency
                 val foreignCash = if (p.origAmount != null && origCur.isNotEmpty()) dao.accountsOnce().firstOrNull {
-                    it.currency == origCur && !it.deleted && (it.icon == "wallet" || it.name.lowercase().let { n -> "налич" in n || "кошел" in n || "cash" in n })
+                    it.currency == origCur && !it.deleted && (com.kurmashev.moneta.data.IconLook.roleOf(it.icon) == "wallet" || it.name.lowercase().let { n -> "налич" in n || "кошел" in n || "cash" in n })
                 } else null
                 val cash = foreignCash ?: Special.cash(dao, cur)
                 if (cash.id != account.id) {

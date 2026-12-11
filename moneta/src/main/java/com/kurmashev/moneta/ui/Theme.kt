@@ -233,7 +233,10 @@ val ICONS: Map<String, ImageVector> = linkedMapOf(
     "other" to Icons.Filled.MoreHoriz
 )
 
-fun icon(key: String): ImageVector = ICONS[key] ?: Icons.Filled.MoreHoriz
+fun icon(key: String): ImageVector {
+    val g = com.kurmashev.moneta.data.IconLook.glyphOf(key)
+    return ICONS[g] ?: IconLibrary.vector(g) ?: Icons.Filled.MoreHoriz
+}
 
 val PALETTE = listOf(
     0xFFF2B655, 0xFFE8774A, 0xFFE5534B, 0xFFE96A8D, 0xFFD96BB5, 0xFFC59BE8, 0xFF8C7AE6,

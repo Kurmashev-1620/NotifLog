@@ -204,7 +204,7 @@ object Boards {
         val total = accounts.filter { !it.hidden }.sumOf { inBase(it) ?: 0.0 }
         /** Накопления: по типу счёта, если владелец его назначил; иначе — как раньше, по значку и названию */
         fun isSaving(a: AccountEntity) = if (a.kind.isNotEmpty()) a.kind in setOf("deposit", "savings", "invest", "crypto") else
-            a.icon in setOf("savings", "invest", "crypto") ||
+            com.kurmashev.moneta.data.IconLook.roleOf(a.icon) in setOf("savings", "invest", "crypto") ||
             a.name.lowercase().let { n -> listOf("депозит", "вклад", "накоп", "сбереж", "invest", "deposit").any { n.contains(it) } }
         val savings = accounts.filter { !it.hidden && isSaving(it) }.sumOf { inBase(it) ?: 0.0 }
 
