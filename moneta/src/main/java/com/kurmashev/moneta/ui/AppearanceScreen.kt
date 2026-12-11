@@ -81,6 +81,14 @@ fun AppearanceScreen(onAppIcon: () -> Unit = {}, onBack: () -> Unit) {
             Segmented(listOf("A−" to 0.9f, "A" to 1f, "A+" to 1.12f, "A++" to 1.25f), Appearance.fontScale) { set { Appearance.fontScale = it } }
             Section("Шрифт")
             Segmented(listOf("Manrope" to true, "Системный" to false), Appearance.brandFont) { set { Appearance.brandFont = it } }
+            Section("После записи операции")
+            Segmented(listOf("Плашка с анимацией" to true, "Без анимации" to false), Appearance.saveAnim) { set { Appearance.saveAnim = it } }
+            Section("Виброотклик")
+            Segmented(listOf("Включён" to true, "Выключен" to false), Appearance.haptics) { set { Appearance.haptics = it } }
+            Section("Звук при записи")
+            Segmented(listOf("Выключен" to false, "Щелчок" to true), Appearance.sounds) { set { Appearance.sounds = it } }
+            Text("Если в системе включено «Удалить анимации», плашка появляется без движения. Звук зависит от системных звуков нажатия.",
+                color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(24.dp))
             Text("Настройки сохраняются сразу и действуют на всех экранах.", color = C.Dim, fontSize = 12.sp,
                 modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)

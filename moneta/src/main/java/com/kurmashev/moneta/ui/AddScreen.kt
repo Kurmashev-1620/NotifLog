@@ -187,13 +187,25 @@ fun AddScreen(
         saving = true
         scope.launch {
             val e = editing
-            if (e != null && e.source == Source.PUSH && e.categoryId != op.categoryId && op.comment.isNotBlank()) {
-                dao.upsertMerchantRule(MerchantRuleEntity(op.comment.trim().lowercase(), op.type, op.categoryId))
+            val placed = try {
+                if (e != null && e.source == Source.PUSH && e.categoryId != op.categoryId && op.comment.isNotBlank()) {
+                    dao.upsertMerchantRule(MerchantRuleEntity(op.comment.trim().lowercase(), op.type, op.categoryId))
+                }
+                // «#Проезд» в комментарии (или тег из импорта) → подкатегория «Проезд» выбранной категории,
+                // если подкатегория не выбрана вручную
+                TagsToSubs.place(dao, op).also { dao.upsertOperation(it) }
+            } catch (x: Exception) {
+                // UX-002: при неуспешной записи подтверждения нет
+                saving = false; Haptic.error(hView)
+                Toast.makeText(ctx, "Не удалось сохранить операцию", Toast.LENGTH_LONG).show()
+                return@launch
             }
-            // «#Проезд» в комментарии (или тег из импорта) → подкатегория «Проезд» выбранной категории,
-            // если подкатегория не выбрана вручную
-            dao.upsertOperation(TagsToSubs.place(dao, op))
-            Haptic.success(hView)
+            // UX-002: подтверждение — только после записи; экран закрывается сразу, плашка не задерживает
+            val lines = try {
+                SaveSummary.build(placed, e != null, dao.categoriesOnce(), dao.operationsOnce(), Store.budgets.value,
+                    Store.rates.value, Store.trips.value, base)
+            } catch (_: Exception) { null }
+            if (lines != null) SaveFeedback.post(hView, lines) else Haptic.success(hView)
             prefs.lastAccountId = account.id
             // открыт старый период, а запись — на сегодня: подскажем, где её искать (дату тайно не меняем)
             if (viewTo > 0 && editing == null && (op.date < viewFrom || op.date >= viewTo))
@@ -304,6 +316,28 @@ fun AddScreen(
                         Text(symbol(base) + if (amount != null && rate != null) "  ≈ ${money(amount * rate, base)}" else "",
                             color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
                         IconButton({ rateOpen = false }) { Icon(Icons.Filled.Check, "Готово", tint = C.Gold) }
+                    }
+                }
+
+                // ---- UX-003: быстрый ввод — частые покупки. Нажатие только заполняет форму, записывает «Сохранить» ----
+                if (editId == null) {
+                    val tpl = remember(allOps, type, cats) {
+                        QuickInput.templates(allOps, type).filter { t -> cats.any { it.id == t.categoryId && !it.deleted } }
+                    }
+                    if (tpl.isNotEmpty()) {
+                        Label("Быстро: частые покупки")
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            tpl.forEach { t ->
+                                val name = if (t.comment.length > 18) t.comment.take(17) + "…" else t.comment
+                                ZeniFilterChip("$name · ${money(t.amount, t.currency)}", t.comment == comment.trim() && t.categoryId == categoryId) {
+                                    categoryId = t.categoryId; comment = t.comment; subSearch = null
+                                    val acc = accounts.firstOrNull { it.id == t.accountId }
+                                    if (acc != null && acc.id != account?.id) { accountId = acc.id; rateEdited = false }
+                                    // сумму подставляем, только если её ещё не ввели и валюта та же
+                                    if (expr.isBlank() && (acc ?: account)?.currency == t.currency) expr = money(t.amount).replace(" ", "")
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -433,6 +467,19 @@ fun AddScreen(
                 // ---- Комментарий ----
                 Label("Комментарий")
                 BasicField(comment, { comment = it }, "Магазин, заметка…", Modifier.fillMaxWidth())
+                // UX-003: прежние записи с таким продавцом — категория и подкатегория одним нажатием
+                if (comment.trim().length >= 2) {
+                    val hints = remember(allOps, type, comment, categoryId) {
+                        QuickInput.matches(allOps, type, comment).filter { t -> t.categoryId != categoryId && cats.any { it.id == t.categoryId && !it.deleted } }
+                    }
+                    if (hints.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        hints.forEach { t ->
+                            val c = cats.first { it.id == t.categoryId }
+                            Pill("${t.comment} → ${fullName(c, cats)}", false) { categoryId = t.categoryId; comment = t.comment; subSearch = null }
+                        }
+                    }
+                }
 
                 // UI-006: продавец и связанный чек — если операция пришла из чека
                 val rid = editing?.receiptId

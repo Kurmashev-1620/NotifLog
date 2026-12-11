@@ -66,6 +66,9 @@ object Appearance {
     var accountsGrouped by mutableStateOf(true)
     var coloredAmounts by mutableStateOf(false)    // расходы красным, доходы зелёным
     var hideAmounts by mutableStateOf(false)       // 👁 скрыть суммы
+    var saveAnim by mutableStateOf(true)           // UX-002: плашка «Операция записана» с анимацией
+    var haptics by mutableStateOf(true)            // виброотклик
+    var sounds by mutableStateOf(false)            // звук при записи (системный щелчок)
     var lockEnabled by mutableStateOf(false)       // вход по отпечатку / PIN телефона    // счета по валютам или своим порядком
 
     val palette: Palette get() = when (themeId) {
@@ -83,6 +86,7 @@ object Appearance {
         navLabels = s.getBoolean("labels", true); fontScale = s.getFloat("scale", 1f); brandFont = s.getBoolean("font", true)
         accountsGrouped = s.getBoolean("accGrouped", true); coloredAmounts = s.getBoolean("colored", false)
         hideAmounts = s.getBoolean("hide", false); com.kurmashev.moneta.data.Privacy.hide = hideAmounts; lockEnabled = s.getBoolean("lock", false)
+        saveAnim = s.getBoolean("saveAnim", true); haptics = s.getBoolean("haptics", true); sounds = s.getBoolean("sounds", false)
         // Переход на бренд ZENI: один раз включаем фирменный вид (потом можно поменять в «Внешнем виде»)
         if (!s.getBoolean("zeniBrand", false)) {
             themeId = "zeni"; coloredAmounts = true; flatHeader = true; softIcons = true
@@ -98,7 +102,8 @@ object Appearance {
     fun save() {
         p.edit().putString("theme", themeId).putBoolean("flat", flatHeader).putBoolean("soft", softIcons)
             .putBoolean("calm", calmColors).putString("chart", chart).putBoolean("labels", navLabels)
-            .putFloat("scale", fontScale).putBoolean("font", brandFont).putBoolean("accGrouped", accountsGrouped).putBoolean("colored", coloredAmounts).putBoolean("hide", hideAmounts).putBoolean("lock", lockEnabled).apply()
+            .putFloat("scale", fontScale).putBoolean("font", brandFont).putBoolean("accGrouped", accountsGrouped).putBoolean("colored", coloredAmounts).putBoolean("hide", hideAmounts).putBoolean("lock", lockEnabled)
+            .putBoolean("saveAnim", saveAnim).putBoolean("haptics", haptics).putBoolean("sounds", sounds).apply()
     }
 }
 

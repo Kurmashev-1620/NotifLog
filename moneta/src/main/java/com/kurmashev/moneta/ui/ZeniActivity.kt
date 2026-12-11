@@ -181,6 +181,7 @@ fun AppRoot() {
     val receiptsAll by remember { MonetaApp.dao.receipts() }.collectAsState(emptyList())
     val attention = receiptsAll.count { it.status in com.kurmashev.moneta.data.ReceiptStatus.ATTENTION }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = C.Bg,
         // Отступ под статус-бар каждый экран делает сам — иначе он удваивается
@@ -320,6 +321,8 @@ fun AppRoot() {
                     onPushLog = { l -> nav.navigate("push-log/$l") }, onDone = { nav.popBackStack() })
             }
         }
+    }
+    SaveBanner(Modifier.align(Alignment.TopCenter))
     }
 }
 
