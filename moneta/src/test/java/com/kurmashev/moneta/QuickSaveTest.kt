@@ -85,4 +85,12 @@ class QuickSaveTest {
         assertEquals(2, m.size)
         assertEquals("food", QuickInput.matches(ops, OpType.EXPENSE, "agora").single().categoryId)
     }
+
+    @Test fun saveSound_shortAndNotClipped() {
+        val pcm = com.kurmashev.moneta.ui.SaveSound.samples
+        assertTrue("около 0,2 с", pcm.size in 8000..12000)
+        val peak = pcm.maxOf { kotlin.math.abs(it.toInt()) }
+        assertTrue("слышно", peak > 3000)
+        assertTrue("без перегрузки", peak < Short.MAX_VALUE)
+    }
 }

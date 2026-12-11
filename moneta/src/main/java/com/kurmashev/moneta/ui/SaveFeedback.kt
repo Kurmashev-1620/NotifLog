@@ -1,7 +1,6 @@
 package com.kurmashev.moneta.ui
 
 import android.provider.Settings
-import android.view.SoundEffectConstants
 import android.view.View
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
@@ -30,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kurmashev.moneta.data.SaveSummary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -44,11 +44,60 @@ object SaveFeedback {
     /** Отклик сразу после успешной записи: вибрация и звук — по настройкам, плашка — всегда (без движения, если анимации выключены) */
     fun post(view: View, lines: SaveSummary.Lines) {
         Haptic.success(view)
-        if (Appearance.sounds) view.playSoundEffect(SoundEffectConstants.CLICK)     // учитывает системные «звуки нажатия»
+        if (Appearance.sounds) SaveSound.play()
         event.value = Event(lines)
     }
 
-    /** Системное «Удалить анимации» (масштаб анимаций 0) или выключено в ZENI — без движения */
+    /**
+ * Короткий сигнал «записано»: две мягкие ноты (до и соль), ~0,2 с, синтезируются в коде — без файлов.
+ * Раньше был системный щелчок View.playSoundEffect: он молчит, если в телефоне выключены «Звуки нажатия»,
+ * и идёт по системной громкости. Теперь — громкость мультимедиа, как у видео и музыки.
+ */
+object SaveSound {
+    const val RATE = 44100
+
+    val samples: ShortArray by lazy {
+        val n = RATE * 220 / 1000
+        val out = ShortArray(n)
+        fun note(f: Double, startMs: Int, lenMs: Int, amp: Double, buf: DoubleArray) {
+            val s0 = RATE * startMs / 1000; val len = RATE * lenMs / 1000
+            for (i in 0 until len) {
+                val k = s0 + i; if (k >= buf.size) break
+                val t = i.toDouble() / RATE
+                val env = minOf(1.0, t / 0.004) * kotlin.math.exp(-t * 18.0)      // мягкая атака и затухание
+                buf[k] += amp * env * kotlin.math.sin(2 * Math.PI * f * t)
+            }
+        }
+        val buf = DoubleArray(n)
+        note(1046.5, 0, 150, 0.32, buf)     // до
+        note(1568.0, 70, 150, 0.28, buf)    // соль
+        for (i in 0 until n) out[i] = (buf[i].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        out
+    }
+
+    fun play() {
+        Thread {
+            try {
+                val pcm = samples
+                val t = android.media.AudioTrack.Builder()
+                    .setAudioAttributes(android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    .setAudioFormat(android.media.AudioFormat.Builder()
+                        .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE)
+                        .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                    .setBufferSizeInBytes(pcm.size * 2).build()
+                t.write(pcm, 0, pcm.size)
+                t.play()
+                Thread.sleep(pcm.size * 1000L / RATE + 150)
+                t.release()
+            } catch (_: Throwable) { }
+        }.start()
+    }
+}
+
+/** Системное «Удалить анимации» (масштаб анимаций 0) или выключено в ZENI — без движения */
     fun motionOff(ctx: android.content.Context): Boolean = !Appearance.saveAnim ||
         try { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f } catch (_: Exception) { false }
 }
@@ -69,15 +118,16 @@ fun SaveBanner(modifier: Modifier = Modifier) {
     LaunchedEffect(ev?.id) {
         val e = ev ?: return@LaunchedEffect
         shown = e; visible = true
-        if (still) draw.snapTo(1f) else { draw.snapTo(0f); draw.animateTo(1f, tween(450, easing = Motion.Ease)) }
-        delay(if (still) 2200 else 1750)
+        // всего ~1 с на экране (просьба владельца), галочка дорисовывается за 350 мс внутри этой секунды
+        if (still) draw.snapTo(1f) else { draw.snapTo(0f); launch { draw.animateTo(1f, tween(350, easing = Motion.Ease)) } }
+        delay(1000)
         visible = false
         if (SaveFeedback.event.value?.id == e.id) SaveFeedback.event.value = null
     }
-    val ms = 300
+    val ms = 250
     AnimatedVisibility(visible, modifier,
         enter = if (still) EnterTransition.None else fadeIn(tween(ms)) + scaleIn(tween(ms, easing = Motion.Ease), initialScale = 0.9f),
-        exit = if (still) ExitTransition.None else fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.96f)) {
+        exit = if (still) ExitTransition.None else fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.96f)) {
         val l0 = shown?.lines ?: return@AnimatedVisibility
         // 👁 скрытые суммы — и на карточке
         val hide = com.kurmashev.moneta.data.Privacy.hide

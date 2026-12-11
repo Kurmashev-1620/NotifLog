@@ -86,8 +86,8 @@ fun AppearanceScreen(onAppIcon: () -> Unit = {}, onBack: () -> Unit) {
             Section("Виброотклик")
             Segmented(listOf("Включён" to true, "Выключен" to false), Appearance.haptics) { set { Appearance.haptics = it } }
             Section("Звук при записи")
-            Segmented(listOf("Выключен" to false, "Щелчок" to true), Appearance.sounds) { set { Appearance.sounds = it } }
-            Text("Если в системе включено «Удалить анимации», плашка появляется без движения. Звук зависит от системных звуков нажатия.",
+            Segmented(listOf("Выключен" to false, "Короткий сигнал" to true), Appearance.sounds) { set { Appearance.sounds = it }; if (it) SaveSound.play() }
+            Text("Если в системе включено «Удалить анимации», карточка появляется без движения. Сигнал звучит по громкости мультимедиа.",
                 color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(24.dp))
             Text("Настройки сохраняются сразу и действуют на всех экранах.", color = C.Dim, fontSize = 12.sp,
