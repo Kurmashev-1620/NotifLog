@@ -50,7 +50,8 @@ object SaveSummary {
         val title: String, val amount: String, val category: String,
         val todayLabel: String?, val todayValue: String?,
         val budgetLabel: String?, val budgetValue: String?, val budgetOver: Boolean,
-        val negative: Boolean
+        val negative: Boolean,
+        val xp: Int = 0              // «Мой прогресс»: опыт за новую запись (0 — не показывать)
     )
 
     fun build(

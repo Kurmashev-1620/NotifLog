@@ -55,7 +55,7 @@ object SaveFeedback {
 
 /**
  * Карточка «Операция записана» по макету владельца: галочка в кольцах с искрами, сумма, «Категория · Подкатегория»,
- * расходы за сегодня и остаток бюджета (строка — только если бюджет задан). Опыта (XP) пока нет — геймификация позже.
+ * расходы за сегодня и остаток бюджета (строка — только если бюджет задан). Опыт (+5 XP) — только за новую запись и если «Мой прогресс» включён.
  * Карточка в центре, касания мимо неё проходят к экрану; нажатие на неё закрывает сразу.
  */
 @Composable
@@ -118,6 +118,7 @@ fun SaveBanner(modifier: Modifier = Modifier) {
             Text(l.amount, color = if (l.negative) C.Expense else C.Income, fontSize = 30.sp, fontWeight = FontWeight.Bold, style = Tnum,
                 modifier = Modifier.padding(top = 6.dp))
             Text(l.category, color = C.Dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+            if (l.xp > 0) Text("+${l.xp} XP", color = gold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
             if (l.todayLabel != null || l.budgetLabel != null) {
                 Box(Modifier.padding(top = 14.dp, bottom = 10.dp).fillMaxWidth().height(1.dp).background(ZC.Divider))
                 l.todayLabel?.let { lab -> SummaryRow(lab, l.todayValue, C.Text) }

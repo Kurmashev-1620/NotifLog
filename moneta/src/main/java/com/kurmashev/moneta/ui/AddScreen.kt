@@ -205,6 +205,7 @@ fun AddScreen(
             val lines = try {
                 SaveSummary.build(placed, e != null, dao.categoriesOnce(), dao.operationsOnce(), Store.budgets.value,
                     Store.rates.value, Store.trips.value, base)
+                    .let { l -> if (e == null && Appearance.game && placed.receiptId == null && placed.amount != 0.0) l.copy(xp = Progress.XP_OP) else l }
             } catch (_: Exception) { null }
             if (lines != null) SaveFeedback.post(hView, lines) else Haptic.success(hView)
             prefs.lastAccountId = account.id
