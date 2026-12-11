@@ -31,6 +31,9 @@ import org.robolectric.annotation.Config
  * миграция v7 → v8 на данных, подтверждение чека (идемпотентность, одно списание, привязка к уведомлению, удаление),
  * обработка уведомлений через PushProcessor с базой (счёт из заголовка, перевод из двух уведомлений, чек → уведомление).
  */
+
+/** Таблицы журнала уведомлений появились в v11 — в схемах более ранних версий их нет */
+private val V11_TABLES = listOf("push_log", "push_link", "transfer_routes")
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AcceptanceTest {
@@ -55,7 +58,7 @@ class AcceptanceTest {
         }
         tmp.close()
         val added = listOf("aliases", "accountId`, `toAccountId", "reason", "status", "attempts", "error", "resultJson", "model", "createdAt", "checksum")
-        return sql.map { s ->
+        return sql.filter { s -> V11_TABLES.none { s.contains("`$it`") } }.map { s ->
             var t = s
             if (t.contains("TABLE `accounts`")) t = t.replace(Regex(",\\s*`aliases` TEXT NOT NULL"), "")
                 .replace(Regex(",\\s*`kind` TEXT NOT NULL"), "").replace(Regex(",\\s*`favorite` INTEGER NOT NULL"), "")

@@ -25,6 +25,9 @@ import org.robolectric.annotation.Config
  * старая резервная копия (v3) восстанавливается; новая (v4) сохраняет тип и избранное;
  * строка листа «Счета» — два новых столбца строго в конце; разбор типа из таблицы.
  */
+
+/** Таблицы журнала уведомлений появились в v11 — в схемах более ранних версий их нет */
+private val V11_TABLES = listOf("push_log", "push_link", "transfer_routes")
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AccountsV9Test {
@@ -45,7 +48,7 @@ class AccountsV9Test {
             while (c.moveToNext()) sql += c.getString(0)
         }
         tmp.close()
-        return sql.map { s ->
+        return sql.filter { s -> V11_TABLES.none { s.contains("`$it`") } }.map { s ->
             if (s.contains("TABLE `accounts`")) s.replace(Regex(",\\s*`kind` TEXT NOT NULL"), "").replace(Regex(",\\s*`favorite` INTEGER NOT NULL"), "")
             else s
         }.also { l -> assertTrue(l.none { it.contains("`kind`") || it.contains("`favorite`") }) }

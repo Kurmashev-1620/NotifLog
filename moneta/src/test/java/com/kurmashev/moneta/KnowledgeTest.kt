@@ -30,6 +30,9 @@ import org.robolectric.annotation.Config
  * нормализация и единицы, поиск товаров и продавцов, дерево групп, правила, журнал, копия знаний и манифест.
  * Товары и продавцы в тестах — тестовые (в рабочую базу ничего не добавляется).
  */
+
+/** Таблицы журнала уведомлений появились в v11 — в схемах более ранних версий их нет */
+private val V11_TABLES = listOf("push_log", "push_link", "transfer_routes")
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class KnowledgeTest {
@@ -58,7 +61,7 @@ class KnowledgeTest {
             while (c.moveToNext()) sql += c.getString(0)
         }
         tmp.close()
-        return sql.filter { !it.contains("`kn_") && !it.contains(" kn_") }.also { l -> assertTrue(l.none { it.contains("kn_") }) }
+        return sql.filter { s -> V11_TABLES.none { s.contains("`$it`") } }.filter { !it.contains("`kn_") && !it.contains(" kn_") }.also { l -> assertTrue(l.none { it.contains("kn_") }) }
     }
 
     private fun fillV9(w: SupportSQLiteDatabase) {
