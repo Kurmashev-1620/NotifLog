@@ -652,4 +652,4 @@ private fun NewTripDialog(onClose: () -> Unit, onCreated: (String) -> Unit) {
 }
 
 @Composable
-private fun Modifier.verticalScroll(rememberScrollState()): Modifier = this.then(Modifier.verticalScroll(rememberScrollState()))
+private fun Modifier.verticalScrollCompat(): Modifier = this.then(Modifier.verticalScroll(rememberScrollState()))
