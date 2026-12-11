@@ -48,56 +48,7 @@ object SaveFeedback {
         event.value = Event(lines)
     }
 
-    /**
- * Короткий сигнал «записано»: две мягкие ноты (до и соль), ~0,2 с, синтезируются в коде — без файлов.
- * Раньше был системный щелчок View.playSoundEffect: он молчит, если в телефоне выключены «Звуки нажатия»,
- * и идёт по системной громкости. Теперь — громкость мультимедиа, как у видео и музыки.
- */
-object SaveSound {
-    const val RATE = 44100
-
-    val samples: ShortArray by lazy {
-        val n = RATE * 220 / 1000
-        val out = ShortArray(n)
-        fun note(f: Double, startMs: Int, lenMs: Int, amp: Double, buf: DoubleArray) {
-            val s0 = RATE * startMs / 1000; val len = RATE * lenMs / 1000
-            for (i in 0 until len) {
-                val k = s0 + i; if (k >= buf.size) break
-                val t = i.toDouble() / RATE
-                val env = minOf(1.0, t / 0.004) * kotlin.math.exp(-t * 18.0)      // мягкая атака и затухание
-                buf[k] += amp * env * kotlin.math.sin(2 * Math.PI * f * t)
-            }
-        }
-        val buf = DoubleArray(n)
-        note(1046.5, 0, 150, 0.32, buf)     // до
-        note(1568.0, 70, 150, 0.28, buf)    // соль
-        for (i in 0 until n) out[i] = (buf[i].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
-        out
-    }
-
-    fun play() {
-        Thread {
-            try {
-                val pcm = samples
-                val t = android.media.AudioTrack.Builder()
-                    .setAudioAttributes(android.media.AudioAttributes.Builder()
-                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                    .setAudioFormat(android.media.AudioFormat.Builder()
-                        .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE)
-                        .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
-                    .setTransferMode(android.media.AudioTrack.MODE_STATIC)
-                    .setBufferSizeInBytes(pcm.size * 2).build()
-                t.write(pcm, 0, pcm.size)
-                t.play()
-                Thread.sleep(pcm.size * 1000L / RATE + 150)
-                t.release()
-            } catch (_: Throwable) { }
-        }.start()
-    }
-}
-
-/** Системное «Удалить анимации» (масштаб анимаций 0) или выключено в ZENI — без движения */
+    /** Системное «Удалить анимации» (масштаб анимаций 0) или выключено в ZENI — без движения */
     fun motionOff(ctx: android.content.Context): Boolean = !Appearance.saveAnim ||
         try { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f } catch (_: Exception) { false }
 }
@@ -181,5 +132,54 @@ private fun SummaryRow(label: String, value: String?, color: androidx.compose.ui
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (value != null) Text(value, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, style = Tnum, modifier = Modifier.padding(start = 10.dp))
+    }
+}
+
+/**
+ * Короткий сигнал «записано»: две мягкие ноты (до и соль), ~0,2 с, синтезируются в коде — без файлов.
+ * Раньше был системный щелчок View.playSoundEffect: он молчит, если в телефоне выключены «Звуки нажатия»,
+ * и идёт по системной громкости. Теперь — громкость мультимедиа, как у видео и музыки.
+ */
+object SaveSound {
+    const val RATE = 44100
+
+    val samples: ShortArray by lazy {
+        val n = RATE * 220 / 1000
+        val out = ShortArray(n)
+        fun note(f: Double, startMs: Int, lenMs: Int, amp: Double, buf: DoubleArray) {
+            val s0 = RATE * startMs / 1000; val len = RATE * lenMs / 1000
+            for (i in 0 until len) {
+                val k = s0 + i; if (k >= buf.size) break
+                val t = i.toDouble() / RATE
+                val env = minOf(1.0, t / 0.004) * kotlin.math.exp(-t * 18.0)      // мягкая атака и затухание
+                buf[k] += amp * env * kotlin.math.sin(2 * Math.PI * f * t)
+            }
+        }
+        val buf = DoubleArray(n)
+        note(1046.5, 0, 150, 0.32, buf)     // до
+        note(1568.0, 70, 150, 0.28, buf)    // соль
+        for (i in 0 until n) out[i] = (buf[i].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        out
+    }
+
+    fun play() {
+        Thread {
+            try {
+                val pcm = samples
+                val t = android.media.AudioTrack.Builder()
+                    .setAudioAttributes(android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    .setAudioFormat(android.media.AudioFormat.Builder()
+                        .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE)
+                        .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                    .setBufferSizeInBytes(pcm.size * 2).build()
+                t.write(pcm, 0, pcm.size)
+                t.play()
+                Thread.sleep(pcm.size * 1000L / RATE + 150)
+                t.release()
+            } catch (_: Throwable) { }
+        }.start()
     }
 }
