@@ -214,7 +214,7 @@ private fun InboxCard(
     // BANK-003: пополнение без источника — назначение выбирает пользователь, по умолчанию ничего не выбрано
     val topUp = item.reason == PushRouting.TOPUP_REASON
     // Перевод между своими: оба счёта нашлись в тексте — сразу предлагаем перевод
-    var type by remember { mutableStateOf(if (item.toAccountId != null) TRANSFER else if (topUp) "" else item.type ?: OpType.EXPENSE) }
+    var type by remember { mutableStateOf(if (item.toAccountId != null) TRANSFER else if (topUp) "" else if (item.reason == PushRouting.REFUND_REASON) REFUND else item.type ?: OpType.EXPENSE) }
     var amountText by remember { mutableStateOf(money(item.amount).replace(" ", "")) }
     var account by remember(accounts) {
         mutableStateOf(

@@ -250,10 +250,14 @@ object PushProcessor {
             }
             // Возврат — уменьшает расход в категории исходной покупки (отрицательный расход)
             TxKind.REFUND -> {
+                // Возврат в другой валюте («350 ฿ (5 110 ₸)»): списание в тенге могло быть по другому курсу —
+                // исходную покупку узнаём по сумме в валюте покупки из её пометки, а не только по тенге
+                val origFx = p.origAmount?.takeIf { p.origCurrency.isNotEmpty() && p.origCurrency != cur }
                 val orig = dao.allOperations().first().firstOrNull {
                     it.type == OpType.EXPENSE && it.amount > 0 && it.currency == cur && it.accountId == account.id &&
                         time - it.date in 0..90L * 86_400_000L && (p.merchant.isBlank() || merchantKey(it.comment) == merchantKey(p.merchant)) &&
-                        kotlin.math.abs(it.amount - p.amount) < 0.011
+                        (kotlin.math.abs(it.amount - p.amount) < 0.011 || (origFx != null && Fx.parse(it.tags)?.let { f ->
+                            f.currency == p.origCurrency && kotlin.math.abs(f.amount - origFx) < 0.011 } == true))
                 }
                 val cat = orig?.categoryId ?: (dao.merchantRule(merchantKey(p.merchant), OpType.EXPENSE)?.categoryId)
                 if (cat != null) {
@@ -267,6 +271,8 @@ object PushProcessor {
                     t.op(o); t.rules += if (orig != null) "Возврат к исходной покупке" else "Возврат по правилу магазина"; t.done(PushStatus.AUTO)
                     return true
                 }
+                // Исходная покупка не найдена и правила магазина нет — это не доход: спрашиваем (по умолчанию «Возврат покупки»)
+                return inbox(dao, src, name, title, text, p, cur, type, time, account.id, null, PushRouting.REFUND_REASON, t)
             }
             TxKind.CASHBACK, TxKind.FEE -> {
                 val c = if (p.kind == TxKind.CASHBACK) Special.cashback(dao) else Special.fees(dao)
