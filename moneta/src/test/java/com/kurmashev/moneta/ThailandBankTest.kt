@@ -159,4 +159,31 @@ class ThailandBankTest {
         assertTrue(!ReceiptBankMatch.paidBy(5173.9, "KZT", 350.0, "USD", 5180.0, "KZT", 350.0, "THB"))
         assertTrue(!ReceiptBankMatch.paidBy(5173.9, "KZT", 350.0, "THB", 5180.0, "KZT", null, ""))
     }
+
+    // ---------------- Комиссии ----------------
+
+    @Test fun withdrawalWithFeeInTenge_transferPlusSeparateFee_once() = runBlocking {
+        val gold = setup()
+        val cash = AccountEntity(name = "Наличные ฿", currency = "THB", icon = "wallet"); dao.upsertAccount(cash)
+        val text = "Снятие наличных: 5 000,00 ฿ (74 000,00 ₸)\nКомиссия: 1 110,00 ₸\nATM KRUNGSRI\nДоступно: 24 890,00 ₸"
+        val t = System.currentTimeMillis()
+        push(text, t, "w2")
+        val tr = dao.transfersOnce().single()
+        assertEquals(gold.id, tr.fromAccountId); assertEquals(cash.id, tr.toAccountId)
+        assertEquals(74000.0, tr.fromAmount, 0.001); assertEquals(5000.0, tr.toAmount, 0.001)
+        val fee = dao.operationsOnce().single()
+        assertEquals(OpType.EXPENSE, fee.type); assertEquals(1110.0, fee.amount, 0.001); assertEquals("KZT", fee.currency)
+        assertEquals(gold.id, fee.accountId)
+        // то же уведомление повторно (Android) — ни второго перевода, ни второй комиссии
+        push(text, t + 1000, "w2")
+        assertEquals(1, dao.transfersOnce().size); assertEquals(1, dao.operationsOnce().size)
+    }
+
+    @Test fun feeInOtherCurrency_isNotGuessed_goesToReview() = runBlocking {
+        setup()
+        push("Покупка: 350,00 ฿ (5 180,00 ₸)\nКомиссия: 50,00 ฿\nSUPERMARKET PHUKET\nДоступно: 94 770,00 ₸", System.currentTimeMillis(), "f1")
+        assertTrue(dao.operationsOnce().isEmpty())
+        val item = dao.pendingPush(0, Long.MAX_VALUE).single()
+        assertTrue(item.reason, item.reason.startsWith("Комиссия указана в THB"))
+    }
 }

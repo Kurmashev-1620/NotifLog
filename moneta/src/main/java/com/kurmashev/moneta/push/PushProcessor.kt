@@ -223,6 +223,24 @@ object PushProcessor {
         val account = (d as PushRouting.Decision.Op).account
         val cur = account.currency
         type!!
+        // Комиссия в другой валюте, чем счёт («комиссия 220 ฿» при карте в тенге): сколько списано в тенге — неизвестно,
+        // не выдумываем — на проверку
+        if (p.fee > 0 && p.feeCurrency.isNotEmpty() && p.feeCurrency != cur) {
+            t.accountId = account.id
+            return inbox(dao, src, name, title, text, p, cur, type, time, account.id, null,
+                "Комиссия указана в ${p.feeCurrency}, а счёт в $cur: проверьте суммы", t)
+        }
+        suspend fun feeOp(rate: Double) {
+            if (p.fee <= 0) return
+            val f = Special.fees(dao)
+            val fo = OperationEntity(
+                type = f.type, amount = p.fee, currency = cur, amountBase = r2(p.fee * rate), rate = rate,
+                accountId = account.id, categoryId = f.id, date = time + 1,
+                comment = "Комиссия" + if (p.merchant.isNotBlank()) ": ${p.merchant}" else "", source = Source.PUSH, tripId = tripFor(account, f.id)
+            )
+            dao.upsertOperation(fo)
+            t.op(fo); t.rules += "Комиссия отдельной операцией"
+        }
         t.accountId = account.id
         if (dao.similarOpsAcc(p.amount, type, account.id, time - 180_000, time + 180_000) > 0) {
             t.done(PushStatus.DUPLICATE, "Такая операция уже записана на этот счёт (пуш банка и SMS)"); return false
@@ -244,7 +262,9 @@ object PushProcessor {
                         comment = "Снятие наличных" + (if (p.merchant.isNotBlank()) ": ${p.merchant}" else "") +
                             (if (foreignCash == null && fx.isNotEmpty()) " ($fx)" else ""))
                     dao.upsertTransfer(tr)
-                    t.toAccountId = cash.id; t.transfer(tr); t.rules += "Снятие наличных → перевод"; t.done(PushStatus.AUTO)
+                    t.toAccountId = cash.id; t.transfer(tr); t.rules += "Снятие наличных → перевод"
+                    feeOp(Rates.rate(dao, time, cur, base) ?: 1.0)
+                    t.done(PushStatus.AUTO)
                     return true
                 }
             }
@@ -330,18 +350,10 @@ object PushProcessor {
             )
         )
         dao.upsertOperation(main)
-        t.op(main); t.done(PushStatus.AUTO)
+        t.op(main)
         // Комиссия отдельной строкой в том же уведомлении — отдельная операция (сумма покупки её не включает)
-        if (p.fee > 0) {
-            val f = Special.fees(dao)
-            val fo = OperationEntity(
-                type = f.type, amount = p.fee, currency = cur, amountBase = r2(p.fee * rate), rate = rate,
-                accountId = account.id, categoryId = f.id, date = time + 1,
-                comment = "Комиссия" + if (p.merchant.isNotBlank()) ": ${p.merchant}" else "", source = Source.PUSH, tripId = tripFor(account, f.id)
-            )
-            dao.upsertOperation(fo)
-            t.op(fo); t.rules += "Комиссия отдельной операцией"
-        }
+        feeOp(rate)
+        t.done(PushStatus.AUTO)
         return true
     }
 

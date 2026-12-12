@@ -49,7 +49,9 @@ data class Parsed(
     val balanceCurrency: String = "",
     /** Исходная сумма покупки в другой валюте, когда списание со счёта известно (23,20 USD) */
     val origAmount: Double? = null,
-    val origCurrency: String = ""
+    val origCurrency: String = "",
+    /** Валюта комиссии, если указана рядом с ней («комиссия 1 110 ₸»); пусто — не указана */
+    val feeCurrency: String = ""
 ) {
     /** Фактический курс банка: сколько единиц валюты счёта за единицу валюты покупки (11 001,44 / 23,20 = 474,20) */
     val bankRate: Double?
@@ -313,13 +315,16 @@ object Classifier {
         if (estimated) score -= 3 // посчитанный итог — всегда на проверку
         if (score <= 0) return null
 
-        val fee = if (kind == TxKind.PLAIN && finalType == TxType.EXPENSE && total == null && subtotal == null && hit !in feeHits)
-            feeHits.firstOrNull()?.let { parseNum(it.num) } ?: 0.0 else 0.0
+        // комиссия отдельной суммой — у покупки и у снятия наличных (за границей банк часто берёт её отдельно)
+        val feeHit = if ((kind == TxKind.PLAIN || kind == TxKind.WITHDRAWAL) && finalType == TxType.EXPENSE &&
+            total == null && subtotal == null && hit !in feeHits) feeHits.firstOrNull() else null
+        val fee = feeHit?.let { parseNum(it.num) } ?: 0.0
+        val feeCurrency = feeHit?.let { normCurrency(it.cur) } ?: ""
         val transfer = kind == TxKind.PLAIN && TRANSFER.containsMatchIn(t)
         // продавец после пары сумм: «23,20 $ (11 001,44 ₸)\nOPENAI *CHATGPT SUBSCR» — только если обычным способом не нашли
         val shop = merchant(orig, finalType, title, app).ifEmpty { if (pairEnd in 1..orig.length) afterPair(orig.substring(pairEnd)) else "" }
         return Parsed(amount, currency, finalType, balance, shop, score, kind, fee, transfer,
-            alt = alt, balanceCurrency = balanceCurrency)
+            alt = alt, balanceCurrency = balanceCurrency, feeCurrency = feeCurrency)
     }
 
     private fun firstIndex(t: String, en: Regex, ru: List<String>): Int {
