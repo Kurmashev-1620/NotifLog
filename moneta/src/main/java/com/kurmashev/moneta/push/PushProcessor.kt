@@ -257,6 +257,11 @@ object PushProcessor {
                 } else null
                 val cash = foreignCash ?: Special.cash(dao, cur)
                 if (cash.id != account.id) {
+                    // то же снятие вторым каналом (пуш + SMS) или повтором Android — второго перевода не делаем
+                    if (dao.similarTransfers(account.id, cash.id, p.amount, time - 180_000, time + 180_000) > 0) {
+                        t.accountId = account.id; t.toAccountId = cash.id
+                        t.done(PushStatus.DUPLICATE, "Такое снятие наличных уже записано (пуш банка и SMS)"); return false
+                    }
                     val tr = TransferEntity(fromAccountId = account.id, toAccountId = cash.id, fromAmount = p.amount,
                         toAmount = if (foreignCash != null) p.origAmount!! else p.amount, date = time,
                         comment = "Снятие наличных" + (if (p.merchant.isNotBlank()) ": ${p.merchant}" else "") +
