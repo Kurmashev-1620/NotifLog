@@ -9,6 +9,35 @@ import java.util.Calendar
 object Wrapped {
     data class Card(val id: String, val label: String, val value: String, val title: String, val note: String)
 
+    /** Периоды итогов (WRAPPED-001): день, неделя, месяц, квартал, год, всё время */
+    enum class Span(val title: String) { DAY("День"), WEEK("Неделя"), MONTH("Месяц"), QUARTER("Квартал"), YEAR("Год"), ALL("Всё время") }
+    data class Period(val span: Span, val from: Long, val to: Long, val label: String, val headline: String)
+
+    private val Q = arrayOf("I", "II", "III", "IV")
+
+    /** Период с номером offset (0 — текущий, −1 — предыдущий). Для «всего времени» offset не важен. */
+    fun period(span: Span, offset: Int, ops: List<OperationEntity>, now: Long = System.currentTimeMillis()): Period {
+        val cal = Calendar.getInstance().apply { timeInMillis = now }
+        return when (span) {
+            Span.DAY -> range(PeriodType.DAY, offset, cal).let { Period(span, it.from, it.to, it.label, "Твой день") }
+            Span.WEEK -> range(PeriodType.WEEK, offset, cal).let { Period(span, it.from, it.to, it.label, "Твоя неделя") }
+            Span.MONTH -> range(PeriodType.MONTH, offset, cal).let { Period(span, it.from, it.to, it.label, "Твой месяц") }
+            Span.YEAR -> yearRange(cal.get(Calendar.YEAR) + offset).let { (a, b) ->
+                val y = cal.get(Calendar.YEAR) + offset; Period(span, a, b, "$y", "Твой $y год") }
+            Span.QUARTER -> {
+                val c = Calendar.getInstance().apply { clear(); set(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) / 3 * 3, 1) }
+                c.add(Calendar.MONTH, offset * 3)
+                val a = c.timeInMillis; val q = c.get(Calendar.MONTH) / 3; val y = c.get(Calendar.YEAR)
+                c.add(Calendar.MONTH, 3)
+                Period(span, a, c.timeInMillis, "${Q[q]} квартал $y", "Твой квартал")
+            }
+            Span.ALL -> {
+                val first = ops.filter { !it.deleted }.minOfOrNull { it.date } ?: now
+                Period(span, startOfDay(first), Long.MAX_VALUE, "За всё время", "Вся твоя история")
+            }
+        }
+    }
+
     fun years(ops: List<OperationEntity>): List<Int> =
         ops.filter { !it.deleted }.map { Calendar.getInstance().apply { timeInMillis = it.date }.get(Calendar.YEAR) }.distinct().sortedDescending()
 
@@ -20,11 +49,27 @@ object Wrapped {
 
     private val COFFEE = listOf("кофе", "coffee", "кофейн", "латте", "капучино", "starbucks")
 
+    /** Итоги года (прежний вызов) */
     fun cards(
         year: Int, ops: List<OperationEntity>, cats: List<CategoryEntity>, receipts: List<ReceiptEntity>, trips: List<TripEntity>,
         fmt: (Double) -> String
     ): List<Card> {
-        val (from, to) = yearRange(year)
+        val (a, b) = yearRange(year)
+        return cards(Period(Span.YEAR, a, b, "$year", "Твой $year год"), ops, cats, receipts, trips, fmt)
+    }
+
+    /**
+     * Итоги за любой период. fmt отвечает за все суммы: для экспорта картинкой туда передаётся «скрыто»,
+     * и ни одна сумма не попадает на изображение.
+     */
+    fun cards(
+        p: Period, ops: List<OperationEntity>, cats: List<CategoryEntity>, receipts: List<ReceiptEntity>, trips: List<TripEntity>,
+        fmt: (Double) -> String
+    ): List<Card> {
+        val from = p.from; val to = p.to
+        val long = p.span == Span.QUARTER || p.span == Span.YEAR || p.span == Span.ALL
+        val word = when (p.span) { Span.DAY -> "за день"; Span.WEEK -> "за неделю"; Span.MONTH -> "за месяц"; Span.QUARTER -> "за квартал"
+            Span.YEAR -> "за год"; Span.ALL -> "за всё время" }
         val list = ops.filter { !it.deleted && it.date >= from && it.date < to }
         if (list.isEmpty()) return emptyList()
         val exp = list.filter { it.type == OpType.EXPENSE }
@@ -32,19 +77,20 @@ object Wrapped {
         val out = mutableListOf<Card>()
         val days = list.map { startOfDay(it.date) }.toSet().size
         val spent = exp.sumOf { it.amountBase }; val earned = list.filter { it.type == OpType.INCOME }.sumOf { it.amountBase }
-        out += Card("year", "Твой $year год", "${list.size}", "операций записано",
+        out += Card("year", p.headline, "${list.size}", plural(list.size, "операция записана", "операции записаны", "операций записано"),
             "Записи в $days ${plural(days, "дне", "днях", "днях")}. Расходы: ${fmt(spent)}" + (if (earned > 0) ", доходы: ${fmt(earned)}." else "."))
 
-        // любимое место: продавец из чеков или повторяющийся комментарий, не меньше 5 покупок
+        // самое частое место: продавец из чеков или повторяющийся комментарий (частота — не значит «любимое»)
+        val minPlace = if (long || p.span == Span.MONTH) 5 else 3
         val rec = receipts.filter { !it.deleted && it.status == ReceiptStatus.CONFIRMED && it.date >= from && it.date < to }
         val placeByReceipt = rec.filter { it.store.isNotBlank() }.groupBy { it.store.trim().lowercase() }.maxByOrNull { it.value.size }
         val placeByComment = exp.filter { it.comment.isNotBlank() }.groupBy { it.comment.trim().lowercase() }.maxByOrNull { it.value.size }
         when {
-            placeByReceipt != null && placeByReceipt.value.size >= 5 && placeByReceipt.value.size >= (placeByComment?.value?.size ?: 0) ->
-                out += Card("place", "Любимое место", "${placeByReceipt.value.size}", "чеков из «${placeByReceipt.value.first().store.trim()}»",
-                    "Самое частое место по чекам за год.")
-            placeByComment != null && placeByComment.value.size >= 5 ->
-                out += Card("place", "Любимое место", "${placeByComment.value.size}", "покупок «${placeByComment.value.first().comment.trim()}»",
+            placeByReceipt != null && placeByReceipt.value.size >= minPlace && placeByReceipt.value.size >= (placeByComment?.value?.size ?: 0) ->
+                out += Card("place", "Чаще всего", "${placeByReceipt.value.size}", "чеков из «${placeByReceipt.value.first().store.trim()}»",
+                    "Самое частое место по чекам $word.")
+            placeByComment != null && placeByComment.value.size >= minPlace ->
+                out += Card("place", "Чаще всего", "${placeByComment.value.size}", "покупок «${placeByComment.value.first().comment.trim()}»",
                     "На это ушло ${fmt(placeByComment.value.sumOf { it.amountBase })}.")
         }
 
@@ -53,17 +99,36 @@ object Wrapped {
         if (catSums.size >= 2 && spent > 0) {
             val top = catSums.maxBy { it.value }
             val share = Math.round(top.value / catSums.values.sum() * 100)
-            out += Card("category", "Главная категория", "$share %", "расходов — «${byId[top.key]?.name ?: "Без категории"}»", "Это ${fmt(top.value)} за год.")
+            out += Card("category", "Главная категория", "$share %", "расходов — «${byId[top.key]?.name ?: "Без категории"}»", "Это ${fmt(top.value)} $word.")
         }
 
-        // месяцы: нужно хотя бы 3 месяца с расходами
-        val months = exp.groupBy { Calendar.getInstance().apply { timeInMillis = it.date }.get(Calendar.MONTH) }
+        // месяцы: только для квартала, года и всего времени, нужно хотя бы 3 месяца с расходами
+        val months = exp.groupBy { Calendar.getInstance().apply { timeInMillis = it.date }.let { c -> c.get(Calendar.YEAR) * 12 + c.get(Calendar.MONTH) } }
             .mapValues { e -> e.value.sumOf { it.amountBase } }.filter { it.value > 0 }
-        if (months.size >= 3) {
+        if (long && months.size >= 3) {
             val hi = months.maxBy { it.value }; val lo = months.minBy { it.value }
-            out += Card("months", "Самый дорогой месяц", Daily.monthTitle(year, hi.key).substringBefore(" "), "расходы ${fmt(hi.value)}",
-                "Самый спокойный — ${Daily.monthTitle(year, lo.key).substringBefore(" ").lowercase()}: ${fmt(lo.value)}.")
+            fun name(k: Int) = Daily.monthTitle(k / 12, k % 12).let { if (p.span == Span.ALL) it else it.substringBefore(" ") }
+            out += Card("months", "Самый дорогой месяц", name(hi.key), "расходы ${fmt(hi.value)}",
+                "Самый спокойный — ${name(lo.key).lowercase()}: ${fmt(lo.value)}.")
         }
+
+        // финансовый результат: только если есть и доходы, и расходы
+        if (earned > 0 && spent > 0) {
+            val diff = earned - spent
+            out += Card("result", "Финансовый результат", (if (diff >= 0) "+" else "−") + fmt(kotlin.math.abs(diff)),
+                if (diff >= 0) "доходы больше расходов" else "расходы больше доходов",
+                "Доходы ${fmt(earned)}, расходы ${fmt(spent)} $word. Переводы между своими счетами не входят.")
+        }
+
+        // средняя покупка
+        val buys = exp.filter { it.amount > 0 }
+        if (buys.size >= 5) out += Card("avg", "Средняя покупка", fmt(buys.sumOf { it.amountBase } / buys.size),
+            "за одну операцию расхода", "Посчитано по ${buys.size} ${plural(buys.size, "расходу", "расходам", "расходам")} $word.")
+
+        // валюты
+        val curs = list.map { it.currency }.distinct()
+        if (curs.size >= 2) out += Card("currencies", "Валюты", "${curs.size}", plural(curs.size, "валюта", "валюты", "валют"),
+            "Операции были в ${curs.sorted().joinToString(", ")}.")
 
         // поездки
         val yTrips = trips.filter { !it.deleted && it.start < to && (it.end ?: Long.MAX_VALUE) >= from }
@@ -76,8 +141,12 @@ object Wrapped {
         }
 
         // чеки
-        if (rec.size >= 3) out += Card("receipts", "Чеки", "${rec.size}", plural(rec.size, "чек отсканирован", "чека отсканировано", "чеков отсканировано"),
-            "Каждый чек — точнее учёт по товарам.")
+        if (rec.size >= 3) {
+            val known = rec.flatMap { r -> runCatching { com.kurmashev.moneta.receipt.ReceiptAi.itemsFromJson(r.itemsJson) }.getOrDefault(emptyList()) }
+                .mapNotNull { it.productId }.distinct().size
+            out += Card("receipts", "Чеки", "${rec.size}", plural(rec.size, "чек отсканирован", "чека отсканировано", "чеков отсканировано"),
+                if (known > 0) "В них $known ${plural(known, "известный товар", "известных товара", "известных товаров")}." else "Каждый чек — точнее учёт по товарам.")
+        }
 
         // кофе
         val coffee = exp.filter { o ->

@@ -734,49 +734,7 @@ private fun ReconcileDialog(accounts: List<AccountEntity>, balances: Map<String,
         confirmButton = { TextButton(onClose) { Text("Готово", color = C.Gold) } })
 }
 
-// ======================= ZENI Wrapped =======================
-
-@Composable
-fun WrappedScreen(onBack: () -> Unit) {
-    val ops by Store.ops.collectAsState()
-    val cats by Store.categories.collectAsState()
-    val trips by Store.trips.collectAsState()
-    val base = MonetaApp.instance.prefs.baseCurrency
-    var receipts by remember { mutableStateOf<List<ReceiptEntity>>(emptyList()) }
-    LaunchedEffect(Unit) { receipts = MonetaApp.dao.receiptsOnce() }
-    val years = remember(ops) { Wrapped.years(ops) }
-    var year by remember(years) { mutableStateOf(years.firstOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)) }
-    val cards = remember(ops, cats, receipts, trips, year) { Wrapped.cards(year, ops, cats, receipts, trips) { money(it, base) } }
-    Column(Modifier.fillMaxSize().background(C.Bg)) {
-        ZeniTop("ZENI Wrapped", "итоги года", onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (years.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                years.take(5).forEach { y ->
-                    val on = y == year
-                    Text("$y", color = if (on) C.OnAccent else C.Text, fontSize = 13.sp,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) C.Gold else C.Card)
-                            .clickable { year = y }.padding(horizontal = 14.dp, vertical = 7.dp))
-                }
-            }
-            if (cards.isEmpty()) ZCard { Text("За этот год пока нет записей.", color = C.Dim) }
-            cards.forEachIndexed { i, c ->
-                ZCard {
-                    Text(c.label.uppercase(), color = C.Gold, fontSize = 11.sp, letterSpacing = 0.6.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Text(c.value, color = C.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                    Text(c.title, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(6.dp))
-                    Text(c.note, color = C.Dim, fontSize = 13.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Text("ZENI WRAPPED / %02d".format(i + 1), color = C.Dim, fontSize = 10.sp, letterSpacing = 0.6.sp)
-                }
-            }
-            if (cards.isNotEmpty()) Text("Показаны только карточки, для которых хватает ваших данных за год.", color = C.Dim, fontSize = 12.sp)
-            Spacer(Modifier.navigationBarsPadding().height(16.dp))
-        }
-    }
-}
+// ZENI Wrapped — в WrappedScreen.kt
 
 /** «Проанализировать»: проходит по всем записям из прежнего приложения и показывает опыт и уровень до начисления */
 @Composable
