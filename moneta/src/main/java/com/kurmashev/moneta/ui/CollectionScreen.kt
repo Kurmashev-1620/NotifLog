@@ -1,0 +1,292 @@
+package com.kurmashev.moneta.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kurmashev.moneta.MonetaApp
+import com.kurmashev.moneta.data.*
+import com.kurmashev.moneta.knowledge.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Всё, что нужно каталогу: читается один раз при открытии, ничего не записывается */
+private class CollectionData(
+    val products: List<KnProduct>, val merchants: List<KnMerchant>, val mAliases: List<KnMerchantAlias>,
+    val pAliases: List<KnProductAlias>, val taxa: List<KnTaxon>, val knRules: List<KnRule>,
+    val receipts: List<ReceiptEntity>, val merchantRules: List<MerchantRuleEntity>
+)
+
+/**
+ * ZENI Collection (COLLECTION-001) и Price Tracker (PRICE-001): каталог товаров и магазинов по сохранённым чекам.
+ * Только просмотр; переход к чеку и к операции.
+ */
+@Composable
+fun CollectionScreen(onBack: () -> Unit, onReceipt: (String) -> Unit, onOp: (String) -> Unit) {
+    val ops by Store.ops.collectAsState()
+    val cats by Store.categories.collectAsState()
+    var data by remember { mutableStateOf<CollectionData?>(null) }
+    LaunchedEffect(Unit) {
+        data = try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val db = MonetaApp.instance.db; val kn = db.kn(); val dao = db.dao()
+                CollectionData(kn.productsAll(), kn.merchantsAll(), kn.merchantAliasesAll(), kn.productAliasesAll(), kn.taxaAll(),
+                    kn.rulesAll(), dao.receiptsOnce(), dao.merchantRulesOnce())
+            }
+        } catch (_: Exception) { CollectionData(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList()) }
+    }
+    var product by remember { mutableStateOf<String?>(null) }
+    var store by remember { mutableStateOf<String?>(null) }
+    val d = data
+    when {
+        d != null && product != null -> {
+            androidx.activity.compose.BackHandler { product = null }
+            val p = d.products.firstOrNull { it.id == product }
+            if (p == null) product = null
+            else ProductCardView(remember(p, d, ops, cats) { ZeniCollection.productCard(p, d.products, d.receipts, ops, cats, d.pAliases, d.taxa) },
+                onBack = { product = null }, onReceipt = onReceipt, onOp = onOp, onStore = { product = null; store = it },
+                onProduct = { product = it })
+        }
+        d != null && store != null -> {
+            androidx.activity.compose.BackHandler { store = null }
+            val key = store!!
+            StoreCardView(remember(key, d, ops, cats) {
+                ZeniCollection.storeCard(key, d.receipts, d.merchants, d.mAliases, d.products, ops, cats, d.merchantRules, d.knRules)
+            }, onBack = { store = null }, onReceipt = onReceipt)
+        }
+        else -> CollectionList(d, onBack, onProduct = { product = it }, onStore = { store = it })
+    }
+}
+
+private val DF = SimpleDateFormat("d MMM yyyy", Locale("ru"))
+private fun day(ms: Long) = DF.format(Date(ms))
+
+@Composable
+private fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (String) -> Unit, onStore: (String) -> Unit) {
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var filter by rememberSaveable { mutableStateOf(0) }        // 0 все, 1 новые, 2 подтверждённые, 3 с покупками
+    var query by rememberSaveable { mutableStateOf("") }
+    val now = remember { System.currentTimeMillis() }
+    Column(Modifier.fillMaxSize().background(C.Bg)) {
+        ZeniTop("Коллекция", "товары и магазины", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ColChip("Товары", tab == 0) { tab = 0 }
+                ColChip("Магазины", tab == 1) { tab = 1 }
+            }
+            OutlinedTextField(query, { query = it.take(60) }, Modifier.fillMaxWidth(), singleLine = true,
+                leadingIcon = { Icon(Icons.Filled.Search, null, tint = C.Dim) },
+                placeholder = { Text(if (tab == 0) "Найти товар" else "Найти магазин", color = C.Dim) })
+            if (d == null) { ZCard { Text("Загружаю…", color = C.Dim) }; return@Column }
+            val q = query.trim().lowercase()
+            if (tab == 0) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Все", "Новые", "Подтверждённые", "С покупками").forEachIndexed { i, t -> ColChip(t, filter == i) { filter = i } }
+                }
+                val rows = remember(d) { ZeniCollection.productRows(d.products, d.receipts, now) }
+                val shown = rows.filter { r ->
+                    (q.isEmpty() || r.title.lowercase().contains(q) || r.product.rawName.lowercase().contains(q) ||
+                        (r.product.brand?.lowercase()?.contains(q) == true)) &&
+                        when (filter) { 1 -> r.isNew; 2 -> r.confirmed; 3 -> r.purchases > 0; else -> true }
+                }
+                Text("Товаров: ${shown.size}" + if (shown.size != rows.size) " из ${rows.size}" else "", color = C.Dim, fontSize = 12.sp)
+                if (rows.isEmpty()) ZCard { Text("Товары появятся после сохранения чеков с позициями.", color = C.Dim) }
+                ZCard {
+                    shown.take(300).forEach { r ->
+                        Row(Modifier.fillMaxWidth().clickable { onProduct(r.product.id) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(r.title, color = C.Text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOfNotNull(ZeniCollection.size(r.product), r.product.brand,
+                                    if (r.purchases > 0) "покупок ${r.purchases}" else "покупок пока нет",
+                                    if (r.isNew) "новый" else null, if (r.confirmed) "подтверждён" else null).joinToString(" · "),
+                                    color = C.Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            r.last?.let { Text(money(it.price, it.currency), color = C.Text, fontSize = 14.sp) }
+                        }
+                    }
+                    if (shown.size > 300) Text("Показаны первые 300 — уточните поиск.", color = C.Dim, fontSize = 12.sp)
+                }
+            } else {
+                val rows = remember(d) { ZeniCollection.storeRows(d.receipts, d.merchants, d.mAliases) }
+                val shown = rows.filter { q.isEmpty() || it.name.lowercase().contains(q) || it.key.contains(q) }
+                Text("Магазинов с чеками: ${rows.size}", color = C.Dim, fontSize = 12.sp)
+                if (rows.isEmpty()) ZCard { Text("Магазины появятся после сохранения чеков.", color = C.Dim) }
+                ZCard {
+                    shown.forEach { r ->
+                        Row(Modifier.fillMaxWidth().clickable { onStore(r.key) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(r.name, color = C.Text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("чеков ${r.receipts} · последний ${day(r.last)}", color = C.Dim, fontSize = 12.sp)
+                            }
+                            Text(r.totals.entries.joinToString("\n") { money(it.value, it.key) }, color = C.Text, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.navigationBarsPadding().height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun ColChip(text: String, on: Boolean, onClick: () -> Unit) =
+    Text(text, color = if (on) C.OnAccent else C.Text, fontSize = 13.sp,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) C.Gold else C.Card)
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp))
+
+@Composable
+private fun KV(k: String, v: String) = Row(Modifier.padding(vertical = 2.dp)) {
+    Text(k, color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+    Text(v, color = C.Text, fontSize = 13.sp)
+}
+
+@Composable
+private fun Head(t: String) = Text(t, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+
+@Composable
+private fun ProductCardView(c: ZeniCollection.ProductCard, onBack: () -> Unit, onReceipt: (String) -> Unit, onOp: (String) -> Unit,
+                            onStore: (String) -> Unit, onProduct: (String) -> Unit) {
+    val p = c.product
+    Column(Modifier.fillMaxSize().background(C.Bg)) {
+        ZeniTop(c.title, "товар", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ZCard {
+                if (p.rawName != c.title) KV("На чеке", p.rawName)
+                p.brand?.let { KV("Бренд", it) }
+                p.productType?.let { KV("Тип", it) }
+                c.group?.let { KV("Группа", it) }
+                c.size?.let { KV("Масса, объём", it) }
+                p.barcode?.let { KV("Штрихкод", it) }
+                KV("Покупок", "${c.purchases}")
+                KV("Сведения", c.sources.joinToString(", "))
+            }
+            if (c.stats.isEmpty()) ZCard { Text("Цен пока нет: товар не связан ни с одной позицией сохранённого чека.", color = C.Dim, fontSize = 13.sp) }
+            c.stats.forEach { s ->
+                ZCard {
+                    Text("Цены в ${s.currency}", color = C.Dim, fontSize = 12.sp)
+                    Text(money(s.last, s.currency), color = C.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Text("последняя, ${day(s.lastDate)}", color = C.Dim, fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    KV("Минимальная", money(s.min, s.currency))
+                    KV("Максимальная", money(s.max, s.currency))
+                    KV("Средняя", money(s.avg, s.currency))
+                    KV("Покупок в ${s.currency}", "${s.count}")
+                }
+            }
+            if (c.stats.size > 1) Text("Цены в разных валютах не пересчитываются по сегодняшнему курсу: это фактически уплаченные суммы.",
+                color = C.Dim, fontSize = 12.sp)
+            if (c.stores.size > 1) {
+                Head("Сравнение магазинов")
+                ZCard {
+                    c.stores.forEach { s ->
+                        Row(Modifier.fillMaxWidth().clickable { onStore(s.storeKey) }.padding(vertical = 6.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(s.store, color = C.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("покупок ${s.count} · мин. ${money(s.min, s.currency)}", color = C.Dim, fontSize = 12.sp)
+                            }
+                            Text("в среднем ${money(s.avg, s.currency)}", color = C.Text, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+            if (c.prices.isNotEmpty()) {
+                Head("История цен")
+                ZCard {
+                    c.prices.take(60).forEach { pr ->
+                        Row(Modifier.fillMaxWidth().clickable { onReceipt(pr.receiptId) }.padding(vertical = 6.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text("${day(pr.date)} · ${pr.store}", color = C.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOfNotNull(
+                                    if (pr.qty != 1.0) "кол-во ${fmtQty(pr.qty)}, сумма ${money(pr.sum, pr.currency)}" else null,
+                                    pr.perUnit?.let { "${money(it, pr.currency)} за ${pr.unit}" },
+                                    "открыть чек").joinToString(" · "), color = C.Dim, fontSize = 12.sp)
+                            }
+                            Text(money(pr.price, pr.currency), color = C.Text, fontSize = 14.sp)
+                        }
+                        if (pr.opId != null) Text("Операция", color = C.Gold, fontSize = 12.sp,
+                            modifier = Modifier.clickable { onOp(pr.opId) }.padding(bottom = 4.dp))
+                    }
+                }
+            }
+            if (c.variants.isNotEmpty()) {
+                Head("Другие фасовки")
+                ZCard {
+                    Text("Похожие по названию — это разные товары. Сравнивать удобнее по цене за килограмм или литр.", color = C.Dim, fontSize = 12.sp)
+                    c.variants.forEach { v ->
+                        Row(Modifier.fillMaxWidth().clickable { onProduct(v.product.id) }.padding(vertical = 6.dp)) {
+                            Text("${v.title} ${v.size}".trim(), color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (v.perUnit != null && v.currency != null) "${money(v.perUnit, v.currency)} за ${v.unit}" else "нет цены",
+                                color = C.Dim, fontSize = 13.sp)
+                        }
+                    }
+                    c.prices.firstOrNull()?.perUnit?.let { pu ->
+                        Text("Этот товар: ${money(pu, c.prices.first().currency)} за ${c.prices.first().unit}", color = C.Text, fontSize = 13.sp)
+                    }
+                }
+            }
+            if (c.categories.isNotEmpty()) ZCard { Text("Категории в учёте", color = C.Dim, fontSize = 12.sp); Text(c.categories.joinToString(", "), color = C.Text, fontSize = 14.sp) }
+            if (c.aliases.isNotEmpty()) ZCard { Text("Другие написания", color = C.Dim, fontSize = 12.sp); c.aliases.take(20).forEach { Text(it, color = C.Text, fontSize = 13.sp) } }
+            Spacer(Modifier.navigationBarsPadding().height(16.dp))
+        }
+    }
+}
+
+private fun fmtQty(v: Double) = if (v == Math.floor(v)) v.toLong().toString() else "%.3f".format(v).trimEnd('0').trimEnd('.', ',')
+
+@Composable
+private fun StoreCardView(c: ZeniCollection.StoreCard, onBack: () -> Unit, onReceipt: (String) -> Unit) {
+    Column(Modifier.fillMaxSize().background(C.Bg)) {
+        ZeniTop(c.name, "магазин", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ZCard {
+                c.type?.let { KV("Тип", it) }
+                KV("Чеков", "${c.receipts}")
+                c.totals.forEach { (cur, v) -> KV("Всего по чекам, $cur", money(v, cur)) }
+                c.average.forEach { (cur, v) -> KV("Средний чек, $cur", money(v, cur)) }
+                if (c.first > 0) KV("Первая покупка", day(c.first))
+                if (c.last > 0) KV("Последняя покупка", day(c.last))
+                if (c.merchant == null) Text("Профиля продавца в базе знаний нет или написание относится к нескольким профилям — показаны чеки с этим названием.",
+                    color = C.Dim, fontSize = 12.sp)
+            }
+            if (c.topProducts.isNotEmpty()) {
+                Head("Часто покупаемое")
+                ZCard { c.topProducts.forEach { (n, k) -> KV(n, "× $k") } }
+            }
+            if (c.categories.isNotEmpty()) ZCard { Text("Категории в учёте", color = C.Dim, fontSize = 12.sp); Text(c.categories.joinToString(", "), color = C.Text, fontSize = 14.sp) }
+            if (c.rules.isNotEmpty()) ZCard { Text("Ваши правила", color = C.Dim, fontSize = 12.sp); c.rules.forEach { Text(it, color = C.Text, fontSize = 13.sp) } }
+            if (c.aliases.isNotEmpty()) ZCard { Text("Варианты написания", color = C.Dim, fontSize = 12.sp); c.aliases.take(20).forEach { Text(it, color = C.Text, fontSize = 13.sp) } }
+            if (c.list.isNotEmpty()) {
+                Head("Чеки")
+                ZCard {
+                    c.list.take(40).forEach { r ->
+                        Row(Modifier.fillMaxWidth().clickable { onReceipt(r.id) }.padding(vertical = 6.dp)) {
+                            Text(day(r.date), color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            Text(money(r.total, r.currency), color = C.Text, fontSize = 14.sp)
+                        }
+                    }
+                    if (c.list.size > 40) Text("…и ещё ${c.list.size - 40}", color = C.Dim, fontSize = 12.sp)
+                }
+            }
+            Spacer(Modifier.navigationBarsPadding().height(16.dp))
+        }
+    }
+}

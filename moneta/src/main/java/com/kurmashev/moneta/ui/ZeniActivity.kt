@@ -279,7 +279,8 @@ fun AppRoot() {
                     onRecurring = { nav.navigate("recurring") },
                     onAnalytics = { nav.navigate("analytics") }, onStatus = { nav.navigate("status") },
                     onDaily = { nav.navigate("daily/0") }, onCalendar = { nav.navigate("calendar") },
-                    onProgress = { nav.navigate("progress") }, onWrapped = { nav.navigate("wrapped") })
+                    onProgress = { nav.navigate("progress") }, onWrapped = { nav.navigate("wrapped") },
+                    onCollection = { nav.navigate("collection") })
             }
             composable("daily/{day}", arguments = listOf(navArgument("day") { type = NavType.LongType })) {
                 val d = it.arguments?.getLong("day") ?: 0L
@@ -287,6 +288,9 @@ fun AppRoot() {
                     onCalendar = { nav.navigate("calendar") }, onOpen = { id -> nav.navigate("edit/$id") })
             }
             composable("wrapped") { WrappedScreen(onBack = { nav.popBackStack() }) }
+            composable("collection") {
+                CollectionScreen(onBack = { nav.popBackStack() }, onReceipt = { id -> nav.navigate("receipt/$id") }, onOp = { id -> nav.navigate("edit/$id") })
+            }
             composable("progress") { ProgressScreen(onBack = { nav.popBackStack() }, onAppearance = { nav.navigate("appearance") }) }
             composable("calendar") { FinCalendarScreen(onBack = { nav.popBackStack() }, onDay = { d -> nav.navigate("daily/$d") }) }
             composable("analytics") { AnalyticsScreen { nav.popBackStack() } }
