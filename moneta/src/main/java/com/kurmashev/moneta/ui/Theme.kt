@@ -96,7 +96,7 @@ object Appearance {
         // Переход на бренд ZENI: один раз включаем фирменный вид (потом можно поменять в «Внешнем виде»)
         if (!s.getBoolean("zeniBrand", false)) {
             themeId = "zeni"; coloredAmounts = true; flatHeader = true; softIcons = true
-            s.edit().putBoolean("zeniBrand", true).apply(); save()
+            s.edit().putBoolean("zeniBrand", true).apply(); save(false)
         }
         // Стиль иконок: раньше был только выбор «Мягкие / Яркие круги» — берём его, пока нового выбора нет
         iconStyle = s.getString("iconStyle", null)?.takeIf { it in com.kurmashev.moneta.data.IconLook.STYLES }
@@ -107,11 +107,13 @@ object Appearance {
         // Дизайн 1.5 (ТЗ 3.7): распределение по категориям по умолчанию — горизонтальная полоса, не кольцо.
         // Один раз; дальше выбор пользователя в «Внешнем виде» сохраняется.
         if (!s.getBoolean("design15", false)) {
-            chart = "bar"; s.edit().putBoolean("design15", true).apply(); save()
+            chart = "bar"; s.edit().putBoolean("design15", true).apply(); save(false)
         }
     }
 
-    fun save() {
+    /** user = false — служебное сохранение при запуске; true — владелец поменял оформление (тогда копия его не перезапишет) */
+    fun save(user: Boolean = true) {
+        if (user) p.edit().putBoolean("touched", true).apply()
         softIcons = iconStyle !in listOf(com.kurmashev.moneta.data.IconLook.SOLID, com.kurmashev.moneta.data.IconLook.GRADIENT)
         p.edit().putString("iconStyle", iconStyle).putString("iconShape", iconShape).putBoolean("iconOutlined", iconOutlined).putString("theme", themeId).putBoolean("flat", flatHeader).putBoolean("soft", softIcons)
             .putBoolean("calm", calmColors).putString("chart", chart).putBoolean("labels", navLabels)

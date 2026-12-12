@@ -33,8 +33,17 @@ object Progress {
         val monthReviews: Set<String> = emptySet(),
         val reconciles: Set<String> = emptySet(),     // "<день>|<счёт>|ok" или "|diff"
         val tasks: Map<String, Int> = emptyMap(),     // "<неделя>|<задание>" → начисленный опыт
-        val history: Boolean = false                  // владелец проанализировал историю из импорта и начислил опыт
+        val history: Boolean = false,                 // владелец проанализировал историю из импорта и начислил опыт
+        val noSpend: Set<Long> = emptySet(),          // GAME-004: «Сегодня расходов не было» — начало дня; операции не создаются
+        val seen: Set<String> = emptySet(),           // достижения, анимация получения которых уже показана
+        val settings: Settings = Settings()
     )
+
+    /** GAME-006: тонкие настройки (полностью выключается в «Внешнем виде») */
+    data class Settings(val showXp: Boolean = true, val tasks: Boolean = true, val anim: Boolean = true)
+
+    /** GAME-003: редкость достижения */
+    enum class Rarity(val title: String) { COMMON("Обычное"), RARE("Редкое"), EPIC("Эпическое"), LEGENDARY("Легендарное") }
 
     data class Input(
         val ops: List<OperationEntity>,
@@ -48,17 +57,25 @@ object Progress {
         val now: Long = System.currentTimeMillis()
     )
 
-    data class Achievement(val id: String, val title: String, val hint: String, val done: Boolean, val progress: String? = null)
-    data class Task(val id: String, val title: String, val hint: String, val xp: Int, val have: Int, val need: Int) {
+    data class Achievement(val id: String, val title: String, val hint: String, val done: Boolean, val progress: String? = null,
+                           val rarity: Rarity = Rarity.COMMON, val icon: String = "star")
+    /** Задание: period — «2026-12-12» (день), «2026-W50» (неделя) или «2026-12» (месяц); засчитывается один раз за период */
+    data class Task(val id: String, val title: String, val hint: String, val xp: Int, val have: Int, val need: Int,
+                    val period: String = "", val scope: String = WEEK) {
         val done get() = have >= need
     }
+    const val DAY = "day"; const val WEEK = "week"; const val MONTH = "month"
+
+    /** GAME-004: серия дней учёта. Один пропущенный день серию не обрывает (пауза), опыт и лучший результат не теряются никогда */
+    data class Streak(val current: Int, val best: Int, val days: Int, val today: Boolean)
     data class XpLine(val title: String, val count: Int, val each: Int) { val xp get() = count * each }
 
     data class State(
         val xp: Int, val level: Level, val days: Int, val receipts: Int,
         val achievements: List<Achievement>, val tasks: List<Task>, val lines: List<XpLine>, val week: String,
         val historyDays: Int = 0,                      // дней с записями из импорта
-        val historyOps: Int = 0                        // операций из импорта (опыт по тем же правилам, что и новые)
+        val historyOps: Int = 0,                       // операций из импорта (опыт по тем же правилам, что и новые)
+        val streak: Streak = Streak(0, 0, 0, false)
     )
 
     /** Итог анализа истории — показывается до начисления */
@@ -85,6 +102,40 @@ object Progress {
         val c = Calendar.getInstance().apply { firstDayOfWeek = Calendar.MONDAY; minimalDaysInFirstWeek = 4; timeInMillis = ms }
         return "%d-W%02d".format(c.getWeekYear(), c.get(Calendar.WEEK_OF_YEAR))
     }
+    fun dayKey(ms: Long): String {
+        val c = Calendar.getInstance().apply { timeInMillis = ms }
+        return "%d-%02d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+    }
+    fun monthStart(ms: Long): Long = Calendar.getInstance().apply { timeInMillis = startOfDay(ms); set(Calendar.DAY_OF_MONTH, 1) }.timeInMillis
+
+    /** Дни учёта: есть хоть одна запись или отмечено «расходов не было» */
+    fun recordedDays(ops: List<OperationEntity>, noSpend: Set<Long>): Set<Long> =
+        ops.filter { !it.deleted }.map { startOfDay(it.date) }.toSet() + noSpend.map { startOfDay(it) }
+
+    /** Сколько календарных дней между началами дней (устойчиво к переходу на летнее время) */
+    private fun gap(a: Long, b: Long) = Math.round((b - a) / Daily.DAY.toDouble()).toInt()
+
+    fun streak(days: Set<Long>, now: Long): Streak {
+        val today = startOfDay(now)
+        val list = days.filter { it <= today }.sorted()
+        if (list.isEmpty()) return Streak(0, 0, 0, false)
+        var best = 1; var run = 1
+        for (i in 1 until list.size) {
+            run = if (gap(list[i - 1], list[i]) <= 2) run + 1 else 1
+            best = maxOf(best, run)
+        }
+        // серия жива, если последний день учёта — сегодня, вчера или позавчера (сегодня ещё не закончился + один день паузы)
+        val current = if (gap(list.last(), today) <= 2) run else 0
+        return Streak(current, best, list.size, today in list)
+    }
+
+    /** Отметить день без расходов: только сегодня и 7 прошлых дней и только если расходов в этот день не записано */
+    fun canMarkNoSpend(ops: List<OperationEntity>, day: Long, now: Long = System.currentTimeMillis()): Boolean {
+        val d = startOfDay(day); val today = startOfDay(now)
+        if (d > today || gap(d, today) > 7) return false
+        return ops.none { !it.deleted && it.type == OpType.EXPENSE && it.amount > 0 && startOfDay(it.date) == d }
+    }
+
     fun monthKey(ms: Long): String {
         val c = Calendar.getInstance().apply { timeInMillis = ms }
         return "%d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
@@ -121,7 +172,7 @@ object Progress {
             XpLine("Сверить остаток счёта", reconXp, XP_RECONCILE),
             XpLine("Финансовый обзор недели", log.weekReviews.size, XP_WEEK),
             XpLine("Финансовый обзор месяца", log.monthReviews.size, XP_MONTH),
-            XpLine("Задания недели", log.tasks.values.sum(), 1)
+            XpLine("Задания", log.tasks.values.sum(), 1)
         ) + (if (log.history && hist.isNotEmpty()) listOf(XpLine(HISTORY, hist.size, XP_OP)) else emptyList())
         val xp = lines.sumOf { it.xp }
         val all = i.ops.filter { !it.deleted }
@@ -133,12 +184,24 @@ object Progress {
         val accWithRec = log.reconciles.mapNotNull { r -> r.split("|").takeIf { it.size == 3 && (it[0].toLongOrNull() ?: 0) >= ws }?.get(1) }.toSet()
         val visibleAcc = i.accounts.count { !it.hidden }
         val stillUnsorted = uncategorized(i.ops, i.categories).map { it.id }.toSet()
-        val tasks = buildList {
-            add(Task("full", "Полный учёт", "Записи каждый день недели", 50, weekOps.map { startOfDay(it.date) }.toSet().size, 7))
-            if (visibleAcc > 0) add(Task("balance", "Точный баланс", "Сверьте остатки счетов с банком", 30, accWithRec.size, minOf(3, visibleAcc)))
+        val recorded = recordedDays(i.ops, log.noSpend)
+        val today = startOfDay(i.now); val dk = dayKey(i.now)
+        val mk = monthKey(i.now); val ms = monthStart(i.now)
+        val monthDays = recorded.count { it >= ms && it <= today }
+        val accMonth = log.reconciles.mapNotNull { r -> r.split("|").takeIf { it.size == 3 && (it[0].toLongOrNull() ?: 0) >= ms }?.get(1) }.toSet()
+        // задания не требуют покупок: учитываются записи любого вида и отметка «расходов не было»
+        val tasks = if (!log.settings.tasks) emptyList() else buildList {
+            add(Task("day_log", "Учёт дня", "Запишите операцию или отметьте «Сегодня расходов не было»", 5,
+                if (today in recorded) 1 else 0, 1, dk, DAY))
+            add(Task("full", "Полный учёт", "Записи каждый день недели", 50,
+                recorded.count { it >= ws && it < ws + 7 * Daily.DAY }, 7, wk))
+            if (visibleAcc > 0) add(Task("balance", "Точный баланс", "Сверьте остатки счетов с банком", 30, accWithRec.size, minOf(3, visibleAcc), wk))
             if (sortSnapshot.isNotEmpty()) add(Task("sort", "Порядок в финансах", "Разберите операции без категории", 25,
-                sortSnapshot.count { it !in stillUnsorted }, sortSnapshot.size))
-            add(Task("review", "Финансовый аналитик", "Проведите обзор недели", 40, if (wk in log.weekReviews) 1 else 0, 1))
+                sortSnapshot.count { it !in stillUnsorted }, sortSnapshot.size, wk))
+            add(Task("review", "Финансовый аналитик", "Проведите обзор недели", 40, if (wk in log.weekReviews) 1 else 0, 1, wk))
+            add(Task("m_days", "Месяц под контролем", "Записи или отметки в 20 днях месяца", 60, monthDays, 20, mk, MONTH))
+            if (visibleAcc > 0) add(Task("m_balance", "Сверка месяца", "Сверьте остаток каждого счёта в этом месяце", 40,
+                accMonth.size, minOf(5, visibleAcc), mk, MONTH))
         }.map { it.copy(have = it.have.coerceAtMost(it.need)) }
 
         // ----- достижения -----
@@ -147,18 +210,26 @@ object Progress {
         val tripOps = all.any { it.tripId != null }
         val fullRecDay = log.reconciles.filter { it.endsWith("|ok") }.groupBy { it.substringBefore("|") }
             .any { e -> e.value.map { it.split("|")[1] }.toSet().size >= visibleAcc && visibleAcc > 0 }
+        val streak = streak(recorded, i.now)
         val ach = listOf(
-            Achievement("first", "Первый шаг", "Первая операция", all.isNotEmpty()),
-            Achievement("receipts", "Охотник за чеками", "100 чеков", rec.size >= 100, "${minOf(rec.size, 100)} из 100"),
-            Achievement("products", "Коллекционер", "50 известных товаров", i.products >= 50, "${minOf(i.products, 50)} из 50"),
+            Achievement("first", "Первый шаг", "Первая операция", all.isNotEmpty(), icon = "flag"),
+            Achievement("streak7", "Неделя учёта", "7 дней учёта подряд", streak.best >= 7, "${minOf(streak.best, 7)} из 7", icon = "fire"),
+            Achievement("trip", "Путешественник", "Учёт первой поездки", i.trips.any { !it.deleted } && tripOps, icon = "flight"),
+            Achievement("receipts", "Охотник за чеками", "100 чеков", rec.size >= 100, "${minOf(rec.size, 100)} из 100", Rarity.RARE, "receipt"),
+            Achievement("products", "Коллекционер", "50 известных товаров", i.products >= 50, "${minOf(i.products, 50)} из 50", Rarity.RARE, "box"),
             Achievement("month", "Под контролем", "Записи в 20 днях одного месяца", (byMonth.values.maxOrNull() ?: 0) >= 20,
-                "${minOf(byMonth.values.maxOrNull() ?: 0, 20)} из 20"),
-            Achievement("trip", "Путешественник", "Учёт первой поездки", i.trips.any { !it.deleted } && tripOps),
-            Achievement("analyst", "Аналитик", "12 месячных обзоров", log.monthReviews.size >= 12, "${minOf(log.monthReviews.size, 12)} из 12"),
-            Achievement("exact", "Без ошибок", "Все счета совпали с банком в один день", fullRecDay),
-            Achievement("archive", "Архивариус", "Год финансовой истории", first != null && i.now - first >= 365 * Daily.DAY)
+                "${minOf(byMonth.values.maxOrNull() ?: 0, 20)} из 20", Rarity.RARE, "calendar"),
+            Achievement("shops", "Знаток магазинов", "20 правил для продавцов", i.rules >= 20, "${minOf(i.rules, 20)} из 20", Rarity.RARE, "store"),
+            Achievement("exact", "Без ошибок", "Все счета совпали с банком в один день", fullRecDay, rarity = Rarity.RARE, icon = "verified"),
+            Achievement("explorer", "Финансовый исследователь", "10 обзоров недели", log.weekReviews.size >= 10,
+                "${minOf(log.weekReviews.size, 10)} из 10", Rarity.EPIC, "explore"),
+            Achievement("streak30", "Точный учёт", "30 дней учёта подряд", streak.best >= 30, "${minOf(streak.best, 30)} из 30", Rarity.EPIC, "bolt"),
+            Achievement("analyst", "Аналитик", "12 месячных обзоров", log.monthReviews.size >= 12, "${minOf(log.monthReviews.size, 12)} из 12",
+                Rarity.EPIC, "insights"),
+            Achievement("archive", "Архивариус", "Год финансовой истории", first != null && i.now - first >= 365 * Daily.DAY,
+                rarity = Rarity.LEGENDARY, icon = "archive")
         )
-        return State(xp, level(xp), dayset.size, rec.size, ach, tasks, lines, wk, historyDays, hist.size)
+        return State(xp, level(xp), dayset.size, rec.size, ach, tasks, lines, wk, historyDays, hist.size, streak)
     }
 
     // ----- хранение (настройки «game») -----
@@ -170,8 +241,41 @@ object Progress {
             val i = s.lastIndexOf('='); if (i < 0) null else s.substring(0, i) to (s.substring(i + 1).toIntOrNull() ?: 0)
         }.toMap()
         return Log(p.getStringSet("week", emptySet())!!.toSet(), p.getStringSet("month", emptySet())!!.toSet(),
-            p.getStringSet("rec", emptySet())!!.toSet(), tasks, p.getBoolean("historyOps", false))
+            p.getStringSet("rec", emptySet())!!.toSet(), tasks, p.getBoolean("historyOps", false),
+            p.getStringSet("noSpend", emptySet())!!.mapNotNull { it.toLongOrNull() }.toSet(),
+            p.getStringSet("seen", emptySet())!!.toSet(), settings(ctx))
     }
+
+    fun settings(ctx: Context): Settings {
+        val p = prefs(ctx)
+        return Settings(p.getBoolean("s_showXp", true), p.getBoolean("s_tasks", true), p.getBoolean("s_anim", true))
+    }
+    fun setSettings(ctx: Context, s: Settings) = prefs(ctx).edit()
+        .putBoolean("s_showXp", s.showXp).putBoolean("s_tasks", s.tasks).putBoolean("s_anim", s.anim).apply()
+
+    /** «Сегодня расходов не было»: только отметка в игровых данных, финансовая операция не создаётся */
+    fun markNoSpend(ctx: Context, ops: List<OperationEntity>, day: Long, now: Long = System.currentTimeMillis()): Boolean =
+        canMarkNoSpend(ops, day, now) && add(ctx, "noSpend", startOfDay(day).toString())
+
+    fun unmarkNoSpend(ctx: Context, day: Long) {
+        val p = prefs(ctx); val set = p.getStringSet("noSpend", emptySet())!!.toMutableSet()
+        if (set.remove(startOfDay(day).toString())) p.edit().putStringSet("noSpend", set).apply()
+    }
+
+    /**
+     * Новые достижения для короткой анимации. При первом запуске уже полученные отмечаются без анимации,
+     * чтобы не показывать пачку старых.
+     */
+    fun newlyUnlocked(ctx: Context, s: State): List<Achievement> {
+        val p = prefs(ctx); val done = s.achievements.filter { it.done }
+        if (!p.getBoolean("seenInit", false)) {
+            p.edit().putBoolean("seenInit", true).putStringSet("seen", done.map { it.id }.toSet()).apply()
+            return emptyList()
+        }
+        val seen = p.getStringSet("seen", emptySet())!!
+        return done.filter { it.id !in seen }
+    }
+    fun markSeen(ctx: Context, id: String) = add(ctx, "seen", id)
 
     private fun add(ctx: Context, key: String, value: String): Boolean {
         val p = prefs(ctx); val set = p.getStringSet(key, emptySet())!!.toMutableSet()
@@ -200,7 +304,7 @@ object Progress {
     fun claimTasks(ctx: Context, s: State): Int {
         var got = 0
         s.tasks.filter { it.done }.forEach { t ->
-            val k = "${s.week}|${t.id}"
+            val k = "${t.period.ifEmpty { s.week }}|${t.id}"
             if (load(ctx).tasks.containsKey(k)) return@forEach
             if (add(ctx, "tasks", "$k=${t.xp}")) got += t.xp
         }

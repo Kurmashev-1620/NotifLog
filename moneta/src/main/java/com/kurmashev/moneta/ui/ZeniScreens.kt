@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -13,6 +14,21 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Flight
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -138,89 +154,91 @@ fun DailyScreen(day: Long, onBack: () -> Unit, onCalendar: () -> Unit, onOpen: (
 
 @Composable
 fun FinCalendarScreen(onBack: () -> Unit, onDay: (Long) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val ops by Store.ops.collectAsState()
     val base = MonetaApp.instance.prefs.baseCurrency
     val now = remember { Calendar.getInstance() }
     var year by remember { mutableStateOf(now.get(Calendar.YEAR)) }
     var month by remember { mutableStateOf(now.get(Calendar.MONTH)) }
-    var bySpend by remember { mutableStateOf(false) }
-    var picked by remember(year, month) { mutableStateOf<Daily.Cell?>(null) }
-    val cells = remember(ops, year, month, bySpend) { Daily.month(year, month, ops, bySpend) }
-    val today = startOfDay(System.currentTimeMillis())
-    val isCurrent = year == now.get(Calendar.YEAR) && month == now.get(Calendar.MONTH)
+    var mode by remember { mutableStateOf(Daily.Mode.ACTIVITY) }
+    var yearView by remember { mutableStateOf(false) }
+    var tick by remember { mutableStateOf(0) }
+    val noSpend = remember(tick) { Progress.load(ctx).noSpend }
+    var picked by remember(year, month, yearView) { mutableStateOf<Long?>(null) }
+    val nowMs = System.currentTimeMillis()
+    val cells = remember(ops, year, month, mode, yearView, noSpend) {
+        if (yearView) Daily.year(year, ops, mode, noSpend, nowMs) else Daily.month(year, month, ops, mode, noSpend, nowMs)
+    }
+    val today = startOfDay(nowMs)
+    val isCurrent = if (yearView) year == now.get(Calendar.YEAR) else year == now.get(Calendar.YEAR) && month == now.get(Calendar.MONTH)
     Column(Modifier.fillMaxSize().background(C.Bg)) {
         ZeniTop("Финансовый календарь", null, onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Daily.Mode.values().forEach { m -> Chip(m.title, mode == m) { mode = m } }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(false to "Активность", true to "Расходы").forEach { (v, t) ->
-                    val on = bySpend == v
-                    Text(t, color = if (on) C.OnAccent else C.Text, fontSize = 13.sp,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) C.Gold else C.Card)
-                            .clickable { bySpend = v }.padding(horizontal = 14.dp, vertical = 7.dp))
-                }
+                Chip("Месяц", !yearView) { yearView = false }
+                Chip("Год", yearView) { yearView = true }
             }
             ZCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ if (month == 0) { month = 11; year-- } else month-- }) { Icon(Icons.Filled.ChevronLeft, "Предыдущий месяц", tint = C.Dim) }
-                    Text(Daily.monthTitle(year, month), color = C.Text, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                    IconButton({ if (!isCurrent) { if (month == 11) { month = 0; year++ } else month++ } }, enabled = !isCurrent) {
-                        Icon(Icons.Filled.ChevronRight, "Следующий месяц", tint = if (isCurrent) Color.Transparent else C.Dim)
+                    IconButton({ if (yearView) year-- else if (month == 0) { month = 11; year-- } else month-- }) {
+                        Icon(Icons.Filled.ChevronLeft, if (yearView) "Предыдущий год" else "Предыдущий месяц", tint = C.Dim)
+                    }
+                    Text(if (yearView) "$year" else Daily.monthTitle(year, month), color = C.Text, fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                    IconButton({ if (!isCurrent) { if (yearView) year++ else if (month == 11) { month = 0; year++ } else month++ } }, enabled = !isCurrent) {
+                        Icon(Icons.Filled.ChevronRight, if (yearView) "Следующий год" else "Следующий месяц",
+                            tint = if (isCurrent) Color.Transparent else C.Dim)
                     }
                 }
-                Row { listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach {
-                    Text(it, color = C.Dim, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                } }
-                Spacer(Modifier.height(6.dp))
-                val blanks = Daily.leadingBlanks(year, month)
-                val slots: List<Daily.Cell?> = List(blanks) { null } + cells
-                slots.chunked(7).forEach { week ->
-                    Row(Modifier.fillMaxWidth()) {
-                        for (i in 0 until 7) {
-                            val c = week.getOrNull(i)
-                            Box(Modifier.weight(1f).aspectRatio(1f).padding(3.dp)) {
-                                if (c != null) {
-                                    val future = c.start > today
-                                    val bg = if (c.level == 0) C.CardHi else heat(c.level, bySpend)
-                                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(bg)
-                                        .then(if (picked?.start == c.start) Modifier.border(2.dp, C.Text, RoundedCornerShape(8.dp)) else Modifier)
-                                        .then(if (c.start == today) Modifier.border(1.dp, C.Gold, RoundedCornerShape(8.dp)) else Modifier)
-                                        .clickable(enabled = !future) { picked = c },
-                                        contentAlignment = Alignment.Center) {
-                                        Text("${c.day}", fontSize = 12.sp,
-                                            color = when { future -> C.Dim.copy(alpha = 0.5f); c.level >= 3 -> Color.White; else -> C.Text })
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                if (yearView) YearGrid(year, cells, mode, picked, today) { picked = it.start }
+                else MonthGrid(year, month, cells, mode, picked, today) { picked = it.start }
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("меньше", color = C.Dim, fontSize = 11.sp)
-                    (0..4).forEach { l ->
-                        Box(Modifier.padding(horizontal = 3.dp).size(12.dp).clip(RoundedCornerShape(3.dp))
-                            .background(if (l == 0) C.CardHi else heat(l, bySpend)))
-                    }
-                    Text("больше", color = C.Dim, fontSize = 11.sp)
-                }
+                Legend(mode)
             }
-            val sel = picked
-            if (sel != null) ZCard(Modifier.clickable { onDay(sel.start) }) {
-                Text(Daily.dayMonth(sel.start), color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                Row { Text("Записано операций", color = C.Dim, modifier = Modifier.weight(1f)); Text("${sel.ops}", color = C.Text) }
-                Row { Text("Расходы", color = C.Dim, modifier = Modifier.weight(1f)); Text(money(sel.spent, base), color = C.Expense) }
-                Spacer(Modifier.height(6.dp))
-                Text("Открыть день", color = C.Gold, fontSize = 13.sp)
-            } else {
-                val total = cells.sumOf { it.ops }; val active = cells.count { it.ops > 0 }
+            val sel = cells.firstOrNull { it.start == picked }
+            if (sel != null) {
                 ZCard {
-                    Text(Daily.monthTitle(year, month), color = C.Text, fontWeight = FontWeight.SemiBold)
+                    Text(Daily.fullDate(sel.start), color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(6.dp))
-                    Row { Text("Дней с записями", color = C.Dim, modifier = Modifier.weight(1f)); Text("$active", color = C.Text) }
-                    Row { Text("Операций", color = C.Dim, modifier = Modifier.weight(1f)); Text("$total", color = C.Text) }
-                    Row { Text("Расходы", color = C.Dim, modifier = Modifier.weight(1f)); Text(money(cells.sumOf { it.spent }, base), color = C.Expense) }
+                    when (sel.state) {
+                        Daily.State.EMPTY -> Text("Записей нет. Это не значит, что трат не было.", color = C.Dim, fontSize = 13.sp)
+                        Daily.State.NO_SPEND -> Text("✓ Отмечено: расходов не было", color = C.Income, fontSize = 13.sp)
+                        else -> {}
+                    }
+                    if (sel.state == Daily.State.RECORDED) {
+                        Row { Text("Операций", color = C.Dim, modifier = Modifier.weight(1f)); Text("${sel.ops}", color = C.Text) }
+                        Row { Text("Расходы", color = C.Dim, modifier = Modifier.weight(1f)); Text(money(sel.spent, base), color = C.Text) }
+                        if (sel.earned > 0) Row { Text("Доходы", color = C.Dim, modifier = Modifier.weight(1f)); Text(money(sel.earned, base), color = C.Income) }
+                        if (sel.receipts > 0) Row { Text("Чеков", color = C.Dim, modifier = Modifier.weight(1f)); Text("${sel.receipts}", color = C.Text) }
+                        if (sel.noSpend) Text("✓ Отмечено: расходов не было", color = C.Income, fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton({ onDay(sel.start) }) { Text("Открыть день", color = C.Gold) }
+                        Spacer(Modifier.weight(1f))
+                        if (sel.noSpend || (sel.state == Daily.State.RECORDED && sel.start in noSpend)) TextButton({
+                            Progress.unmarkNoSpend(ctx, sel.start); tick++
+                        }) { Text("Снять отметку", color = C.Dim) }
+                        else if (Progress.canMarkNoSpend(ops, sel.start, nowMs)) TextButton({
+                            Progress.markNoSpend(ctx, ops, sel.start, nowMs); tick++
+                        }) { Text("Расходов не было", color = C.Gold) }
+                    }
+                }
+            } else {
+                val past = cells.filter { it.state != Daily.State.FUTURE }
+                ZCard {
+                    Text(if (yearView) "$year год" else Daily.monthTitle(year, month), color = C.Text, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    Row { Text("Дней с записями", color = C.Dim, modifier = Modifier.weight(1f)); Text("${past.count { it.state == Daily.State.RECORDED }}", color = C.Text) }
+                    Row { Text("Отмечено без расходов", color = C.Dim, modifier = Modifier.weight(1f)); Text("${past.count { it.noSpend }}", color = C.Text) }
+                    Row { Text("Дней без записей", color = C.Dim, modifier = Modifier.weight(1f)); Text("${past.count { it.state == Daily.State.EMPTY }}", color = C.Text) }
+                    Row { Text("Операций", color = C.Dim, modifier = Modifier.weight(1f)); Text("${past.sumOf { it.ops }}", color = C.Text) }
+                    Row { Text("Расходы", color = C.Dim, modifier = Modifier.weight(1f)); Text(money(past.sumOf { it.spent }, base), color = C.Text) }
+                    Row { Text("Доходы", color = C.Dim, modifier = Modifier.weight(1f)); Text(money(past.sumOf { it.earned }, base), color = C.Text) }
                     Spacer(Modifier.height(4.dp))
                     Text("Нажмите на день, чтобы увидеть подробности.", color = C.Dim, fontSize = 12.sp)
                 }
@@ -230,9 +248,109 @@ fun FinCalendarScreen(onBack: () -> Unit, onDay: (Long) -> Unit) {
     }
 }
 
-/** Цвет ячейки: активность — оттенки акцента (зелёный по макету), расходы — оттенки цвета расходов */
-private fun heat(level: Int, bySpend: Boolean): Color {
-    val base = if (bySpend) C.Expense else C.Income
+@Composable
+private fun Chip(text: String, on: Boolean, onClick: () -> Unit) =
+    Text(text, color = if (on) C.OnAccent else C.Text, fontSize = 13.sp,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) C.Gold else C.Card)
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp))
+
+/** Фон ячейки по состоянию: будущие и пустые дни — без цвета, отмеченный день без расходов — с галочкой */
+private fun cellBg(c: Daily.Cell, mode: Daily.Mode): Color = when {
+    c.state == Daily.State.FUTURE -> Color.Transparent
+    c.level == 0 -> C.CardHi
+    else -> heat(c.level, mode)
+}
+
+@Composable
+private fun MonthGrid(year: Int, month: Int, cells: List<Daily.Cell>, mode: Daily.Mode, picked: Long?, today: Long, onPick: (Daily.Cell) -> Unit) {
+    Row { listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach {
+        Text(it, color = C.Dim, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+    } }
+    Spacer(Modifier.height(6.dp))
+    val slots: List<Daily.Cell?> = List(Daily.leadingBlanks(year, month)) { null } + cells
+    slots.chunked(7).forEach { week ->
+        Row(Modifier.fillMaxWidth()) {
+            for (i in 0 until 7) {
+                val c = week.getOrNull(i)
+                Box(Modifier.weight(1f).aspectRatio(1f).padding(3.dp)) {
+                    if (c != null) {
+                        val future = c.state == Daily.State.FUTURE
+                        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(cellBg(c, mode))
+                            .then(if (future) Modifier.border(1.dp, C.CardHi, RoundedCornerShape(8.dp)) else Modifier)
+                            .then(if (picked == c.start) Modifier.border(2.dp, C.Text, RoundedCornerShape(8.dp)) else Modifier)
+                            .then(if (c.start == today) Modifier.border(1.dp, C.Gold, RoundedCornerShape(8.dp)) else Modifier)
+                            .clickable(enabled = !future) { onPick(c) },
+                            contentAlignment = Alignment.Center) {
+                            Text("${c.day}", fontSize = 12.sp,
+                                color = when { future -> C.Dim.copy(alpha = 0.45f); c.level >= 3 -> Color.White; else -> C.Text })
+                            if (c.noSpend) Text("✓", fontSize = 9.sp, color = C.Income,
+                                modifier = Modifier.align(Alignment.TopEnd).padding(top = 1.dp, end = 3.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val MONTH_SHORT = listOf("янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
+
+/** Годовой вид: недели — столбцы, дни недели — строки (как календарь вкладов GitHub); листается вбок */
+@Composable
+private fun YearGrid(year: Int, cells: List<Daily.Cell>, mode: Daily.Mode, picked: Long?, today: Long, onPick: (Daily.Cell) -> Unit) {
+    val slots: List<Daily.Cell?> = List(Daily.leadingBlanks(year, 0)) { null } + cells
+    val weeks = slots.chunked(7)
+    val scroll = rememberScrollState()
+    LaunchedEffect(year, scroll.maxValue) {
+        // текущий год — сразу к сегодняшней неделе
+        if (year == Calendar.getInstance().get(Calendar.YEAR)) scroll.scrollTo(scroll.maxValue * Calendar.getInstance().get(Calendar.DAY_OF_YEAR) / 366)
+    }
+    Row(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(top = 16.dp, end = 4.dp)) {
+            listOf("Пн", "", "Ср", "", "Пт", "", "Вс").forEach { Text(it, color = C.Dim, fontSize = 9.sp, modifier = Modifier.height(15.dp)) }
+        }
+        Row(Modifier.horizontalScroll(scroll)) {
+            weeks.forEach { w ->
+                Column(Modifier.padding(end = 3.dp)) {
+                    val first = w.firstOrNull { it != null && it.day == 1 }
+                    Text(first?.let { MONTH_SHORT[Calendar.getInstance().apply { timeInMillis = it.start }.get(Calendar.MONTH)] } ?: "",
+                        color = C.Dim, fontSize = 9.sp, maxLines = 1, softWrap = false, modifier = Modifier.height(16.dp).width(12.dp))
+                    for (i in 0 until 7) {
+                        val c = w.getOrNull(i)
+                        Box(Modifier.padding(bottom = 3.dp).size(12.dp).clip(RoundedCornerShape(3.dp))
+                            .background(if (c == null) Color.Transparent else cellBg(c, mode))
+                            .then(if (c != null && c.state == Daily.State.FUTURE) Modifier.border(1.dp, C.CardHi, RoundedCornerShape(3.dp)) else Modifier)
+                            .then(if (c != null && c.noSpend) Modifier.border(1.5.dp, C.Income, RoundedCornerShape(3.dp)) else Modifier)
+                            .then(if (c != null && (c.start == picked || c.start == today)) Modifier.border(1.5.dp, if (c.start == picked) C.Text else C.Gold, RoundedCornerShape(3.dp)) else Modifier)
+                            .then(if (c != null && c.state != Daily.State.FUTURE) Modifier.clickable { onPick(c) } else Modifier))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Legend(mode: Daily.Mode) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("меньше", color = C.Dim, fontSize = 11.sp)
+        (0..4).forEach { l ->
+            Box(Modifier.padding(horizontal = 3.dp).size(12.dp).clip(RoundedCornerShape(3.dp))
+                .background(if (l == 0) C.CardHi else heat(l, mode)))
+        }
+        Text("больше", color = C.Dim, fontSize = 11.sp)
+    }
+    Spacer(Modifier.height(4.dp))
+    Text("✓ — вы отметили «расходов не было». Серый день — записей нет: это не значит, что трат не было. " +
+        "Будущие дни — пустые рамки.", color = C.Dim, fontSize = 11.sp)
+}
+
+/**
+ * Цвет интенсивности. Расходы — нейтральным акцентом, а не красным: больше трат — не «плохо», это просто больше записей.
+ * Доходы и учёт — зелёным, как в макете.
+ */
+private fun heat(level: Int, mode: Daily.Mode): Color {
+    val base = when (mode) { Daily.Mode.SPENT -> C.Gold; Daily.Mode.RECEIPTS -> C.Mint; else -> C.Income }
     return base.copy(alpha = listOf(0f, 0.28f, 0.48f, 0.72f, 0.95f)[level.coerceIn(0, 4)])
 }
 
@@ -266,9 +384,16 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
     val st = remember(ops, cats, accounts, trips, receipts, rules, products, log, snapshot) {
         Progress.compute(Progress.Input(ops, receipts, rules, products, accounts, trips, cats, log, now), snapshot)
     }
+    val view = androidx.compose.ui.platform.LocalView.current
+    val set = log.settings
+    var unlocked by remember { mutableStateOf<Progress.Achievement?>(null) }
     LaunchedEffect(st) {
         val got = Progress.claimTasks(ctx, st)
-        if (got > 0) { toast = "Задание недели выполнено: +$got XP"; tick++ }
+        if (got > 0) { toast = if (set.showXp) "Задание выполнено: +$got XP" else "Задание выполнено"; tick++ }
+        if (Appearance.game && unlocked == null) Progress.newlyUnlocked(ctx, st).firstOrNull()?.let { a ->
+            if (set.anim) { unlocked = a; Haptic.success(view) }
+            else { Progress.markSeen(ctx, a.id); toast = "Новое достижение: «${a.title}»" }
+        }
     }
     var reconcile by remember { mutableStateOf(false) }
 
@@ -286,7 +411,7 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
             }
             toast?.let { t -> ZCard { Text(t, color = C.Income, fontWeight = FontWeight.SemiBold) } }
             // уровень
-            ZCard {
+            if (set.showXp) ZCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).border(2.dp, C.Gold, RoundedCornerShape(14.dp)),
                         contentAlignment = Alignment.Center) {
@@ -315,19 +440,25 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
                     }
                 }
             }
-            if (st.historyOps > 0 && !log.history) HistoryCard(ops, st) { r ->
+            StreakCard(st.streak, Progress.canMarkNoSpend(ops, now, now), startOfDay(now) in log.noSpend,
+                onMark = { if (Progress.markNoSpend(ctx, ops, now, now)) { toast = "Отмечено: сегодня расходов не было"; tick++ } },
+                onUnmark = { Progress.unmarkNoSpend(ctx, now); toast = null; tick++ })
+            if (set.showXp && st.historyOps > 0 && !log.history) HistoryCard(ops, st) { r ->
                 Progress.setHistory(ctx, true); toast = "Опыт за историю начислен: +${r.xp} XP"; tick++
             }
-            // задания недели
-            Text("Задания недели", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            st.tasks.forEach { t ->
+            // задания: дня, недели, месяца
+            listOf(Progress.DAY to "Задание дня", Progress.WEEK to "Задания недели", Progress.MONTH to "Задания месяца").forEach { (scope, head) ->
+            val list = st.tasks.filter { it.scope == scope }
+            if (list.isNotEmpty()) Text(head, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            list.forEach { t ->
                 ZCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(t.title, color = C.Text, fontWeight = FontWeight.SemiBold)
                             Text(t.hint, color = C.Dim, fontSize = 12.sp)
                         }
-                        Text(if (t.done) "✓ +${t.xp} XP" else "+${t.xp} XP", color = if (t.done) C.Income else C.Gold, fontSize = 13.sp)
+                        if (set.showXp) Text(if (t.done) "✓ +${t.xp} XP" else "+${t.xp} XP", color = if (t.done) C.Income else C.Gold, fontSize = 13.sp)
+                        else if (t.done) Text("✓", color = C.Income, fontSize = 15.sp)
                     }
                     Spacer(Modifier.height(8.dp))
                     Bar(if (t.need == 0) 1f else t.have.toFloat() / t.need)
@@ -340,7 +471,12 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
                         }) { Text("Обзор посмотрел", color = C.Gold) }
                     }
                     if (t.id == "review" && !t.done) WeekReview(ops, cats, base)
+                    if (t.id == "day_log" && !t.done && Progress.canMarkNoSpend(ops, now, now)) TextButton({
+                        if (Progress.markNoSpend(ctx, ops, now, now)) { toast = "Отмечено: сегодня расходов не было"; tick++ }
+                    }) { Text("Сегодня расходов не было", color = C.Gold) }
+                    if (t.id == "m_balance" && !t.done) TextButton({ reconcile = true }) { Text("Сверить остатки", color = C.Gold) }
                 }
+            }
             }
             // обзор месяца
             MonthReview(ops, cats, base, done = Progress.monthKey(now) in log.monthReviews) {
@@ -349,21 +485,15 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
             // достижения
             Text("Достижения", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             st.achievements.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { a ->
-                        ZCard(Modifier.weight(1f)) {
-                            Text(if (a.done) "★" else "☆", color = if (a.done) C.Gold else C.Dim, fontSize = 24.sp)
-                            Text(a.title, color = if (a.done) C.Text else C.Dim, fontWeight = FontWeight.SemiBold)
-                            Text(a.hint, color = C.Dim, fontSize = 12.sp)
-                            if (!a.done && a.progress != null) Text(a.progress, color = C.Dim, fontSize = 11.sp)
-                        }
-                    }
+                Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { a -> AchievementCard(a, Modifier.weight(1f).fillMaxHeight()) }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
+            GameSettingsCard(set) { Progress.setSettings(ctx, it); toast = null; tick++ }
             // как начисляется опыт
-            Text("Как начисляется опыт", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            ZCard {
+            if (set.showXp) Text("Как начисляется опыт", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            if (set.showXp) ZCard {
                 st.lines.forEach { l ->
                     Row(Modifier.padding(vertical = 3.dp)) {
                         Text(l.title, color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -381,7 +511,137 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
             Spacer(Modifier.navigationBarsPadding().height(16.dp))
         }
     }
+    unlocked?.let { a -> UnlockDialog(a) { Progress.markSeen(ctx, a.id); unlocked = null; tick++ } }
     if (reconcile) ReconcileDialog(accounts.filter { !it.hidden }, balances, onDone = { msg -> toast = msg; tick++ }) { reconcile = false }
+}
+
+@Composable
+private fun StreakCard(st: Progress.Streak, canMark: Boolean, marked: Boolean, onMark: () -> Unit, onUnmark: () -> Unit) {
+    ZCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.LocalFireDepartment, null, tint = if (st.current > 0) C.Gold else C.Dim, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Серия учёта", color = C.Dim, fontSize = 12.sp)
+                Text(if (st.current > 0) "${st.current} ${dayWord(st.current)} подряд" else "Начните новую серию",
+                    color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("Лучшая: ${st.best}", color = C.Dim, fontSize = 12.sp)
+                Text("Всего дней: ${st.days}", color = C.Dim, fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        when {
+            marked -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("✓ Сегодня расходов не было", color = C.Income, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                TextButton(onUnmark) { Text("Снять", color = C.Dim) }
+            }
+            st.today -> Text("✓ Сегодня учёт уже есть", color = C.Income, fontSize = 13.sp)
+            canMark -> TextButton(onMark, contentPadding = PaddingValues(0.dp)) { Text("Сегодня расходов не было", color = C.Gold) }
+        }
+        Text("Отметка не создаёт операцию. Один пропущенный день серию не прерывает, а опыт и достижения не пропадают никогда.",
+            color = C.Dim, fontSize = 11.sp)
+    }
+}
+
+private fun dayWord(n: Int): String {
+    val m10 = n % 10; val m100 = n % 100
+    return when { m10 == 1 && m100 != 11 -> "день"; m10 in 2..4 && m100 !in 12..14 -> "дня"; else -> "дней" }
+}
+
+private fun rarityColor(r: Progress.Rarity): Color = when (r) {
+    Progress.Rarity.COMMON -> Color(0xFF3FB68B)
+    Progress.Rarity.RARE -> Color(0xFF4A90E2)
+    Progress.Rarity.EPIC -> Color(0xFF9B6BDF)
+    Progress.Rarity.LEGENDARY -> Color(0xFFE0A93B)
+}
+
+private fun achievementIcon(id: String): androidx.compose.ui.graphics.vector.ImageVector = when (id) {
+    "flag" -> Icons.Filled.Flag
+    "fire" -> Icons.Filled.LocalFireDepartment
+    "flight" -> Icons.Filled.Flight
+    "receipt" -> Icons.Filled.ReceiptLong
+    "box" -> Icons.Filled.Inventory2
+    "calendar" -> Icons.Filled.CalendarMonth
+    "store" -> Icons.Filled.Storefront
+    "verified" -> Icons.Filled.Verified
+    "explore" -> Icons.Filled.Explore
+    "bolt" -> Icons.Filled.Bolt
+    "insights" -> Icons.Filled.Insights
+    "archive" -> Icons.Filled.Archive
+    else -> Icons.Filled.Star
+}
+
+@Composable
+private fun AchievementCard(a: Progress.Achievement, modifier: Modifier) {
+    val col = rarityColor(a.rarity)
+    val tint = if (a.done) col else C.Dim.copy(alpha = 0.6f)
+    Column(modifier.clip(RoundedCornerShape(Z.rCard)).background(C.Card)
+        .then(if (a.done) Modifier.border(1.dp, col.copy(alpha = 0.6f), RoundedCornerShape(Z.rCard)) else Modifier).padding(14.dp)) {
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = if (a.done) 0.18f else 0.10f)),
+            contentAlignment = Alignment.Center) {
+            Icon(achievementIcon(a.icon), null, tint = tint, modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(a.title, color = if (a.done) C.Text else C.Dim, fontWeight = FontWeight.SemiBold)
+        Text(a.rarity.title, color = tint, fontSize = 11.sp)
+        Text(a.hint, color = C.Dim, fontSize = 12.sp)
+        if (!a.done && a.progress != null) Text(a.progress, color = C.Dim, fontSize = 11.sp)
+    }
+}
+
+/** Короткая анимация получения достижения (GAME-003); выключается в настройках прогресса */
+@Composable
+private fun UnlockDialog(a: Progress.Achievement, onDone: () -> Unit) {
+    val scale = remember { androidx.compose.animation.core.Animatable(0.6f) }
+    LaunchedEffect(a.id) {
+        scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 300f))
+    }
+    val col = rarityColor(a.rarity)
+    AlertDialog(onDismissRequest = onDone, containerColor = C.Card,
+        confirmButton = { TextButton(onDone) { Text("Отлично", color = C.Gold) } },
+        title = null,
+        text = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(84.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+                    .clip(RoundedCornerShape(24.dp)).background(col.copy(alpha = 0.2f)).border(2.dp, col, RoundedCornerShape(24.dp)),
+                    contentAlignment = Alignment.Center) {
+                    Icon(achievementIcon(a.icon), null, tint = col, modifier = Modifier.size(44.dp))
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Новое достижение", color = C.Dim, fontSize = 12.sp)
+                Text(a.title, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text(a.rarity.title, color = col, fontSize = 13.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(a.hint, color = C.Dim, fontSize = 13.sp, textAlign = TextAlign.Center)
+            }
+        })
+}
+
+@Composable
+private fun GameSettingsCard(s: Progress.Settings, onChange: (Progress.Settings) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    ZCard {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+            Text("Настройки прогресса", color = C.Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = C.Dim)
+        }
+        if (open) {
+            listOf(
+                Triple("Показывать уровень и XP", s.showXp) { v: Boolean -> s.copy(showXp = v) },
+                Triple("Задания", s.tasks) { v: Boolean -> s.copy(tasks = v) },
+                Triple("Анимация достижений", s.anim) { v: Boolean -> s.copy(anim = v) }
+            ).forEach { (t, v, f) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(t, color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Switch(v, { onChange(f(it)) })
+                }
+            }
+            Text("Виброотклик и звук — в «Внешний вид». Уведомлений «Мой прогресс» не присылает. " +
+                "Опыт и достижения при выключении не пропадают.", color = C.Dim, fontSize = 11.sp)
+        }
+    }
 }
 
 @Composable

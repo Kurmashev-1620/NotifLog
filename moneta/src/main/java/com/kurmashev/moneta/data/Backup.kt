@@ -220,6 +220,11 @@ object Backup {
         DupDecisions.merge(c.dupDecisions)
         // v7: иконка приложения; неизвестный идентификатор — классическая (AppIcons.parse)
         c.settings["tripRules"]?.let { TripRules.merge(it) }          // режимы привязки поездок: свои не перезаписываются
+        val app = com.kurmashev.moneta.MonetaApp.instance
+        c.settings[PrefsBackup.GAME]?.let { PrefsBackup.mergeGame(app, it) }   // «Мой прогресс»: объединение, ничего не теряется
+        c.settings[PrefsBackup.APPEARANCE]?.let {                                // оформление: только если на телефоне его не меняли
+            if (PrefsBackup.restoreAppearance(app, it)) try { com.kurmashev.moneta.ui.Appearance.load() } catch (_: Exception) {}
+        }
         c.settings["appIcon"]?.let { id ->
             try { com.kurmashev.moneta.ui.AppIcons.apply(com.kurmashev.moneta.MonetaApp.instance, id) } catch (_: Exception) {}
         }

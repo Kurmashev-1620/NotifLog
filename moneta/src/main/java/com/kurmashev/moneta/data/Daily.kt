@@ -68,27 +68,68 @@ object Daily {
             catSums.size, vs, lines, summary)
     }
 
-    /** Календарь месяца: значение дня — число операций (активность) или расходы; уровень 0..4 для цвета ячейки */
-    data class Cell(val start: Long, val day: Int, val ops: Int, val spent: Double, val level: Int)
+    /** HEATMAP-001: что показывает интенсивность цвета */
+    enum class Mode(val title: String) {
+        ACTIVITY("Активность"), SPENT("Расходы"), INCOME("Доходы"), OPS("Операции"), RECEIPTS("Чеки")
+    }
 
-    fun month(year: Int, month0: Int, ops: List<OperationEntity>, bySpend: Boolean): List<Cell> {
+    /**
+     * Состояние дня. EMPTY — записей нет: это не значит, что трат не было. NO_SPEND — владелец сам отметил
+     * «расходов не было» и расходов в этот день не записано. RECORDED — есть записи.
+     */
+    enum class State { FUTURE, EMPTY, NO_SPEND, RECORDED }
+
+    /** Ячейка календаря: значение выбранного показателя и уровень 0..4 для цвета */
+    data class Cell(val start: Long, val day: Int, val ops: Int, val spent: Double, val level: Int,
+                    val earned: Double = 0.0, val receipts: Int = 0, val state: State = State.RECORDED, val noSpend: Boolean = false)
+
+    /** Совместимость: прежний календарь «Активность (число операций) / Расходы» */
+    fun month(year: Int, month0: Int, ops: List<OperationEntity>, bySpend: Boolean): List<Cell> =
+        month(year, month0, ops, if (bySpend) Mode.SPENT else Mode.OPS, emptySet(), Long.MAX_VALUE)
+
+    fun month(year: Int, month0: Int, ops: List<OperationEntity>, mode: Mode, noSpend: Set<Long>, now: Long): List<Cell> {
         val c = Calendar.getInstance().apply { clear(); set(year, month0, 1) }
         val n = c.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val from = c.timeInMillis
-        c.add(Calendar.MONTH, 1)
-        val inMonth = ops.filter { !it.deleted && it.date >= from && it.date < c.timeInMillis }
+        return range(year, month0, n, ops, mode, noSpend, now)
+    }
+
+    /** Год целиком (для годового вида, как календарь вкладов GitHub) */
+    fun year(year: Int, ops: List<OperationEntity>, mode: Mode, noSpend: Set<Long>, now: Long): List<Cell> {
+        val c = Calendar.getInstance().apply { clear(); set(year, 0, 1) }
+        return range(year, 0, c.getActualMaximum(Calendar.DAY_OF_YEAR), ops, mode, noSpend, now)
+    }
+
+    private fun range(year: Int, month0: Int, n: Int, ops: List<OperationEntity>, mode: Mode, noSpend: Set<Long>, now: Long): List<Cell> {
         val cal = Calendar.getInstance()
-        val raw = (1..n).map { d ->
-            cal.clear(); cal.set(year, month0, d)
-            val s = cal.timeInMillis
-            val list = dayOps(inMonth, s)
-            Triple(s, list.size, r2(spentOf(list)))
+        val starts = (0 until n).map { i -> cal.clear(); cal.set(year, month0, 1); cal.add(Calendar.DAY_OF_YEAR, i); cal.timeInMillis }
+        val from = starts.first()
+        val to = cal.apply { clear(); set(year, month0, 1); add(Calendar.DAY_OF_YEAR, n) }.timeInMillis
+        val byDay = ops.filter { !it.deleted && it.date >= from && it.date < to }.groupBy { startOfDay(it.date) }
+        val marks = noSpend.map { startOfDay(it) }.toSet()
+        val today = if (now == Long.MAX_VALUE) Long.MAX_VALUE else startOfDay(now)
+        data class Raw(val s: Long, val k: Int, val sp: Double, val inc: Double, val rec: Int, val st: State, val ns: Boolean)
+        val raw = starts.map { s ->
+            val list = byDay[s].orEmpty()
+            val sp = r2(spentOf(list)); val inc = r2(list.filter { it.type == OpType.INCOME }.sumOf { it.amountBase })
+            val rec = list.mapNotNull { it.receiptId }.distinct().size
+            val hasExp = list.any { it.type == OpType.EXPENSE && it.amount > 0 }
+            val ns = s in marks && !hasExp
+            val st = when { s > today -> State.FUTURE; list.isNotEmpty() -> State.RECORDED; ns -> State.NO_SPEND; else -> State.EMPTY }
+            Raw(s, list.size, sp, inc, rec, st, ns)
         }
-        val max = raw.maxOfOrNull { if (bySpend) it.third else it.second.toDouble() } ?: 0.0
-        return raw.mapIndexed { i, (s, k, sp) ->
-            val v = if (bySpend) sp else k.toDouble()
+        fun value(r: Raw): Double = when (mode) {
+            Mode.ACTIVITY -> if (r.k + r.rec > 0) (r.k + r.rec).toDouble() else if (r.ns) 0.5 else 0.0
+            Mode.SPENT -> r.sp
+            Mode.INCOME -> r.inc
+            Mode.OPS -> r.k.toDouble()
+            Mode.RECEIPTS -> r.rec.toDouble()
+        }
+        val max = raw.filter { it.st != State.FUTURE }.maxOfOrNull { value(it) } ?: 0.0
+        return raw.map { r ->
+            val v = if (r.st == State.FUTURE) 0.0 else value(r)
             val lvl = if (v <= 0 || max <= 0) 0 else (1 + (v / max * 3.999).toInt()).coerceIn(1, 4)
-            Cell(s, i + 1, k, sp, lvl)
+            val c = Calendar.getInstance().apply { timeInMillis = r.s }
+            Cell(r.s, c.get(Calendar.DAY_OF_MONTH), r.k, r.sp, lvl, r.inc, r.rec, r.st, r.ns)
         }
     }
 
