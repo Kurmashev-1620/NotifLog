@@ -54,6 +54,19 @@ class ProgressWrappedTest {
         assertEquals(s1.xp, Progress.compute(input(again, listOf(r), rules = 1)).xp)
     }
 
+    @Test fun importedHistory_countsByDays_onlyWhenOwnerChooses() {
+        val d1 = at(2024, 0, 5); val d2 = at(2024, 0, 6)
+        val ops = listOf(op(10.0, "food", d1, source = Source.IMPORT), op(20.0, "food", d1, source = Source.IMPORT),
+            op(30.0, "food", d2, source = Source.IMPORT), op(40.0, "food", at(2026, 11, 8)))
+        val off = Progress.compute(input(ops))
+        assertEquals(5, off.xp); assertEquals(2, off.historyDays)
+        Progress.setHistory(ctx, true)
+        val on = Progress.compute(input(ops))
+        assertEquals(5 + 2 * Progress.XP_HISTORY_DAY, on.xp)      // по дням, а не по числу строк
+        Progress.setHistory(ctx, false)
+        assertEquals(5, Progress.compute(input(ops)).xp)
+    }
+
     @Test fun reviewsAndReconcile_countOncePerPeriod() {
         val now = at(2026, 11, 10)
         assertTrue(Progress.markWeekReview(ctx, now)); assertFalse(Progress.markWeekReview(ctx, now + 3600_000))

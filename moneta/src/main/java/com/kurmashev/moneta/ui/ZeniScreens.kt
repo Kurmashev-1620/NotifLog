@@ -314,6 +314,16 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
                     }
                 }
             }
+            if (st.historyDays > 0 && !log.history) ZCard {
+                Text("История из прежнего приложения", color = C.Text, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text("Перенесённые записи: ${st.historyDays} ${Wrapped.plural(st.historyDays, "день", "дня", "дней")} с записями. " +
+                    "Опыт за них — +${Progress.XP_HISTORY_DAY} XP за каждый такой день, всего +${st.historyDays * Progress.XP_HISTORY_DAY} XP.",
+                    color = C.Dim, fontSize = 13.sp)
+                TextButton({ Progress.setHistory(ctx, true); toast = "История учтена: +${st.historyDays * Progress.XP_HISTORY_DAY} XP"; tick++ }) {
+                    Text("Учесть историю", color = C.Gold)
+                }
+            }
             // задания недели
             Text("Задания недели", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             st.tasks.forEach { t ->
@@ -367,8 +377,12 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text("Повторное сохранение, удаление и повторная запись той же операции опыта не дают. Операции из импорта файла не считаются.",
+                Text("Повторное сохранение, удаление и повторная запись той же операции опыта не дают. " +
+                    "Записи из импорта считаются по дням, и только если вы учли историю.",
                     color = C.Dim, fontSize = 12.sp)
+                if (log.history && st.historyDays > 0) TextButton({ Progress.setHistory(ctx, false); toast = null; tick++ }) {
+                    Text("Не учитывать историю", color = C.Dim)
+                }
             }
             Spacer(Modifier.navigationBarsPadding().height(16.dp))
         }
