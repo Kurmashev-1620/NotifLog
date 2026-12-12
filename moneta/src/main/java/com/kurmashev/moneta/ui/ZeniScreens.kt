@@ -176,11 +176,11 @@ fun FinCalendarScreen(onBack: () -> Unit, onDay: (Long) -> Unit) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Daily.Mode.values().forEach { m -> Chip(m.title, mode == m) { mode = m } }
+                Daily.Mode.values().forEach { m -> CalChip(m.title, mode == m) { mode = m } }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip("Месяц", !yearView) { yearView = false }
-                Chip("Год", yearView) { yearView = true }
+                CalChip("Месяц", !yearView) { yearView = false }
+                CalChip("Год", yearView) { yearView = true }
             }
             ZCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -249,7 +249,7 @@ fun FinCalendarScreen(onBack: () -> Unit, onDay: (Long) -> Unit) {
 }
 
 @Composable
-private fun Chip(text: String, on: Boolean, onClick: () -> Unit) =
+private fun CalChip(text: String, on: Boolean, onClick: () -> Unit) =
     Text(text, color = if (on) C.OnAccent else C.Text, fontSize = 13.sp,
         modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) C.Gold else C.Card)
             .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp))
