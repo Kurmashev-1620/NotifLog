@@ -158,7 +158,8 @@ object ZeniCollection {
     fun merchantFor(key: String, merchants: List<KnMerchant>, aliases: List<KnMerchantAlias>): KnMerchant? {
         val ids = aliases.filter { it.norm == key && !it.deleted }.map { it.merchantId }.distinct()
         val live = ids.mapNotNull { id -> merchants.firstOrNull { it.id == id && !it.deleted } }
-        return live.singleOrNull() ?: merchants.filter { !it.deleted && it.norm == key }.singleOrNull()
+        if (ids.isNotEmpty()) return live.singleOrNull()                 // написание принадлежит нескольким профилям — не выбираем
+        return merchants.filter { !it.deleted && it.norm == key }.singleOrNull()
     }
 
     fun storeRows(receipts: List<ReceiptEntity>, merchants: List<KnMerchant>, aliases: List<KnMerchantAlias>): List<StoreRow> =
