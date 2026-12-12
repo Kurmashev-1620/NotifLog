@@ -25,7 +25,8 @@ import org.robolectric.annotation.Config
  * роняло приложение. Тест открывает сам экран на таких данных и на неудобных чеках.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+// Простое приложение без фоновой работы MonetaApp (синхронизация, очередь чеков): иначе Compose в тесте не «успокаивается»
+@Config(sdk = [34], application = android.app.Application::class)
 class CollectionScreenTest {
     @get:Rule val compose = createComposeRule()
 
