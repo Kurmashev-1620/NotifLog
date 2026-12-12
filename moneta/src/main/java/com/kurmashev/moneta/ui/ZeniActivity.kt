@@ -285,7 +285,8 @@ fun AppRoot() {
             composable("daily/{day}", arguments = listOf(navArgument("day") { type = NavType.LongType })) {
                 val d = it.arguments?.getLong("day") ?: 0L
                 DailyScreen(if (d == 0L) System.currentTimeMillis() else d, onBack = { nav.popBackStack() },
-                    onCalendar = { nav.navigate("calendar") }, onOpen = { id -> nav.navigate("edit/$id") })
+                    onCalendar = { nav.navigate("calendar") }, onOpen = { id -> nav.navigate("edit/$id") },
+                    onReceipt = { id -> nav.navigate("receipt/$id") })
             }
             composable("wrapped") { WrappedScreen(onBack = { nav.popBackStack() }) }
             composable("collection") {

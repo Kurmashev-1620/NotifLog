@@ -222,6 +222,7 @@ object Backup {
         c.settings["tripRules"]?.let { TripRules.merge(it) }          // режимы привязки поездок: свои не перезаписываются
         val app = com.kurmashev.moneta.MonetaApp.instance
         c.settings[PrefsBackup.GAME]?.let { PrefsBackup.mergeGame(app, it) }   // «Мой прогресс»: объединение, ничего не теряется
+        c.settings[Purpose.PREFS]?.let { Purpose.merge(app, it) }             // метки назначения: свои на телефоне главнее
         c.settings[PrefsBackup.APPEARANCE]?.let {                                // оформление: только если на телефоне его не меняли
             if (PrefsBackup.restoreAppearance(app, it)) try { com.kurmashev.moneta.ui.Appearance.load() } catch (_: Exception) {}
         }

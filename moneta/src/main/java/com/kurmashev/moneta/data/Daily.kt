@@ -24,6 +24,21 @@ object Daily {
         val summary: String?            // «Итоги дня» по фактам; null — нечего сказать
     )
 
+    /** Время записи известно, если это не ровно полночь (импорт без времени ставит 00:00:00.000) */
+    fun timeKnown(ms: Long): Boolean {
+        val c = Calendar.getInstance().apply { timeInMillis = ms }
+        return !(c.get(Calendar.HOUR_OF_DAY) == 0 && c.get(Calendar.MINUTE) == 0 && c.get(Calendar.SECOND) == 0 && c.get(Calendar.MILLISECOND) == 0)
+    }
+
+    /** «Молоко, Хлеб, Кофе и ещё 3» — товары из чека как есть, без догадок */
+    fun receiptItems(r: ReceiptEntity, max: Int = 4): String {
+        val names = try { com.kurmashev.moneta.receipt.ReceiptAi.itemsFromJson(r.itemsJson) } catch (_: Exception) { emptyList() }
+            .map { it.name.trim() }.filter { it.isNotEmpty() }
+        if (names.isEmpty()) return ""
+        val more = names.size - max
+        return names.take(max).joinToString(", ") + if (more > 0) " и ещё $more" else ""
+    }
+
     fun dayOps(ops: List<OperationEntity>, start: Long) = ops.filter { !it.deleted && it.date >= start && it.date < start + DAY }
 
     private fun spentOf(list: List<OperationEntity>) = list.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase }

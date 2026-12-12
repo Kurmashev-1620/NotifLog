@@ -64,7 +64,7 @@ object Wrapped {
      */
     fun cards(
         p: Period, ops: List<OperationEntity>, cats: List<CategoryEntity>, receipts: List<ReceiptEntity>, trips: List<TripEntity>,
-        fmt: (Double) -> String
+        fmt: (Double) -> String, labels: Map<String, Set<String>> = emptyMap()
     ): List<Card> {
         val from = p.from; val to = p.to
         val long = p.span == Span.QUARTER || p.span == Span.YEAR || p.span == Span.ALL
@@ -129,6 +129,13 @@ object Wrapped {
         val curs = list.map { it.currency }.distinct()
         if (curs.size >= 2) out += Card("currencies", "Валюты", "${curs.size}", plural(curs.size, "валюта", "валюты", "валют"),
             "Операции были в ${curs.sorted().joinToString(", ")}.")
+
+        // назначение покупок (метки владельца): самая крупная по сумме, если отмечено хотя бы 3 покупки
+        val inPeriod = list.map { it.id }.toSet()
+        Purpose.totals(labels.filterKeys { it in inPeriod }, list).filter { it.value.first >= 3 }.maxByOrNull { it.value.second }?.let { (l, v) ->
+            out += Card("purpose", "Назначение", "${v.first}", plural(v.first, "покупка", "покупки", "покупок") + " «$l»",
+                "На них ушло ${fmt(v.second)} $word. Метки ставите только вы.")
+        }
 
         // поездки
         val yTrips = trips.filter { !it.deleted && it.start < to && (it.end ?: Long.MAX_VALUE) >= from }

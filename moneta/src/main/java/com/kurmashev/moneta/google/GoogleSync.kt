@@ -821,7 +821,8 @@ object GoogleSync {
             listOfNotNull(com.kurmashev.moneta.ui.AppIcons.savedId(MonetaApp.instance)?.let { "appIcon" to it },
                 MonetaApp.instance.prefs.tripRules.takeIf { it.isNotBlank() }?.let { "tripRules" to it },
                 PrefsBackup.GAME to PrefsBackup.export(MonetaApp.instance, PrefsBackup.GAME),
-                PrefsBackup.APPEARANCE to PrefsBackup.export(MonetaApp.instance, PrefsBackup.APPEARANCE)).toMap(),
+                PrefsBackup.APPEARANCE to PrefsBackup.export(MonetaApp.instance, PrefsBackup.APPEARANCE),
+                Purpose.PREFS to Purpose.export(MonetaApp.instance)).toMap(),
             generation)
         val knowledge = com.kurmashev.moneta.knowledge.KnowledgeBackup.toJson(MonetaApp.instance.db.kn(), generation)
         val finName = "moneta-backup-$day.json"

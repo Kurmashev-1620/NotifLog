@@ -74,9 +74,19 @@ private fun Stat(value: String, label: String, modifier: Modifier) = Column(modi
 // ======================= ZENI Daily =======================
 
 @Composable
-fun DailyScreen(day: Long, onBack: () -> Unit, onCalendar: () -> Unit, onOpen: (String) -> Unit) {
+fun DailyScreen(day: Long, onBack: () -> Unit, onCalendar: () -> Unit, onOpen: (String) -> Unit, onReceipt: (String) -> Unit = {}) {
     val ops by Store.ops.collectAsState()
     val cats by Store.categories.collectAsState()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // DAILY-002: товары из подтверждённых чеков; DAILY-003: назначение покупки (хранится отдельно от операций)
+    var receipts by remember { mutableStateOf<Map<String, ReceiptEntity>>(emptyMap()) }
+    LaunchedEffect(Unit) {
+        receipts = try { MonetaApp.dao.receiptsOnce().filter { !it.deleted && it.status == ReceiptStatus.CONFIRMED }.associateBy { it.id } }
+            catch (_: Exception) { emptyMap() }
+    }
+    var labelsTick by remember { mutableStateOf(0) }
+    val labels = remember(labelsTick) { Purpose.allOps(ctx) }
+    var purposeFor by remember { mutableStateOf<OperationEntity?>(null) }
     val base = MonetaApp.instance.prefs.baseCurrency
     var shown by remember(day) { mutableStateOf(startOfDay(day)) }
     val d = remember(ops, cats, shown) { Daily.of(shown, ops, cats) }
@@ -120,12 +130,25 @@ fun DailyScreen(day: Long, onBack: () -> Unit, onCalendar: () -> Unit, onOpen: (
                     val tf = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
                     d.lines.forEach { l ->
                         Row(Modifier.fillMaxWidth().clickable { onOpen(l.op.id) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(tf.format(Date(l.op.date)), color = C.Dim, fontSize = 12.sp, modifier = Modifier.width(44.dp))
+                            // время неизвестно (ровно 00:00:00, обычно импорт) — не выдумываем его
+                            Text(if (Daily.timeKnown(l.op.date)) tf.format(Date(l.op.date)) else "", color = C.Dim, fontSize = 12.sp, modifier = Modifier.width(44.dp))
                             CatIcon(l.icon, l.color, 34)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(l.title, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (l.sub.isNotEmpty()) Text(l.sub, color = C.Dim, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                val r = l.op.receiptId?.let { receipts[it] }
+                                if (r != null) {
+                                    val items = remember(r) { Daily.receiptItems(r) }
+                                    if (items.isNotEmpty()) Text(items, color = C.Dim, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    Text("Чек", color = C.Gold, fontSize = 12.sp, modifier = Modifier.clickable { onReceipt(r.id) }.padding(vertical = 2.dp))
+                                }
+                                if (l.op.type == OpType.EXPENSE) {
+                                    val mine = labels[l.op.id].orEmpty()
+                                    Text(if (mine.isEmpty()) "+ назначение" else mine.sorted().joinToString(" · "),
+                                        color = if (mine.isEmpty()) C.Dim else C.Gold, fontSize = 12.sp,
+                                        modifier = Modifier.clickable { purposeFor = l.op }.padding(vertical = 2.dp))
+                                }
                             }
                             val inc = l.op.type == OpType.INCOME
                             Text((if (inc) "+" else "−") + money(kotlin.math.abs(l.op.amount), l.op.currency),
@@ -148,6 +171,7 @@ fun DailyScreen(day: Long, onBack: () -> Unit, onCalendar: () -> Unit, onOpen: (
             Spacer(Modifier.navigationBarsPadding().height(16.dp))
         }
     }
+    purposeFor?.let { o -> PurposeDialog(o, cats) { changed -> purposeFor = null; if (changed) labelsTick++ } }
 }
 
 // ======================= Финансовый календарь =======================

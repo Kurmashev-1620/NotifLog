@@ -53,7 +53,9 @@ fun WrappedScreen(onBack: () -> Unit) {
     var span by rememberSaveable { mutableStateOf(Wrapped.Span.YEAR) }
     var offset by rememberSaveable(span) { mutableStateOf(0) }
     val period = remember(span, offset, ops) { Wrapped.period(span, offset, ops) }
-    val cards = remember(ops, cats, receipts, trips, period) { Wrapped.cards(period, ops, cats, receipts, trips) { money(it, base) } }
+    val ctx = LocalContext.current
+    val labels = remember { Purpose.allOps(ctx) }
+    val cards = remember(ops, cats, receipts, trips, period) { Wrapped.cards(period, ops, cats, receipts, trips, { money(it, base) }, labels) }
     var share by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(C.Bg)) {
         ZeniTop("ZENI Wrapped", "итоги по вашим записям", onBack) {
@@ -93,14 +95,14 @@ fun WrappedScreen(onBack: () -> Unit) {
             Spacer(Modifier.navigationBarsPadding().height(16.dp))
         }
     }
-    if (share) WrappedShareDialog(period, ops, cats, receipts, trips, base) { share = false }
+    if (share) WrappedShareDialog(period, ops, cats, receipts, trips, base, labels) { share = false }
 }
 
 /** Экспорт картинкой: по умолчанию все суммы скрыты, показать их — отдельной галочкой */
 @Composable
 private fun WrappedShareDialog(
     period: Wrapped.Period, ops: List<OperationEntity>, cats: List<CategoryEntity>, receipts: List<ReceiptEntity>,
-    trips: List<TripEntity>, base: String, onClose: () -> Unit
+    trips: List<TripEntity>, base: String, labels: Map<String, Set<String>>, onClose: () -> Unit
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -126,7 +128,7 @@ private fun WrappedShareDialog(
                     try {
                         val file = withContext(Dispatchers.Default) {
                             val fmt: (Double) -> String = if (amounts) { v -> moneyRaw(v, base) } else { _ -> WrappedImage.HIDDEN }
-                            val cards = WrappedImage.forExport(Wrapped.cards(period, ops, cats, receipts, trips, fmt), amounts)
+                            val cards = WrappedImage.forExport(Wrapped.cards(period, ops, cats, receipts, trips, fmt, labels), amounts)
                             WrappedImage.save(ctx, period, cards)
                         }
                         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
