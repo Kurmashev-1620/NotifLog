@@ -81,8 +81,7 @@ class PurposeDailyTest {
         val now = Calendar.getInstance().apply { clear(); set(2026, 11, 12, 12, 0) }.timeInMillis
         val ops = (1..3).map { op("g$it", 1000.0 * it).copy(date = now - it * 3600_000L) }
         val p = Wrapped.period(Wrapped.Span.MONTH, 0, ops, now)
-        val c = Wrapped.cards(p, ops, listOf(food), emptyList(), emptyList(), { "%.0f".format(it) },
-            ops.associate { it.id to setOf("подарок") })
+        val c = Wrapped.cards(p, ops, listOf(food), emptyList(), emptyList(), ops.associate { it.id to setOf("подарок") }) { "%.0f".format(it) }
         val card = c.first { it.id == "purpose" }
         assertEquals("3", card.value); assertTrue(card.title.contains("подарок")); assertTrue(card.note.contains("6000"))
     }

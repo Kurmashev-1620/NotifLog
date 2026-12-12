@@ -55,7 +55,7 @@ object Wrapped {
         fmt: (Double) -> String
     ): List<Card> {
         val (a, b) = yearRange(year)
-        return cards(Period(Span.YEAR, a, b, "$year", "Твой $year год"), ops, cats, receipts, trips, fmt)
+        return cards(Period(Span.YEAR, a, b, "$year", "Твой $year год"), ops, cats, receipts, trips, fmt = fmt)
     }
 
     /**
@@ -64,7 +64,7 @@ object Wrapped {
      */
     fun cards(
         p: Period, ops: List<OperationEntity>, cats: List<CategoryEntity>, receipts: List<ReceiptEntity>, trips: List<TripEntity>,
-        fmt: (Double) -> String, labels: Map<String, Set<String>> = emptyMap()
+        labels: Map<String, Set<String>> = emptyMap(), fmt: (Double) -> String
     ): List<Card> {
         val from = p.from; val to = p.to
         val long = p.span == Span.QUARTER || p.span == Span.YEAR || p.span == Span.ALL

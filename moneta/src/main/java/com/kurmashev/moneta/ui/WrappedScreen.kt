@@ -55,7 +55,7 @@ fun WrappedScreen(onBack: () -> Unit) {
     val period = remember(span, offset, ops) { Wrapped.period(span, offset, ops) }
     val ctx = LocalContext.current
     val labels = remember { Purpose.allOps(ctx) }
-    val cards = remember(ops, cats, receipts, trips, period) { Wrapped.cards(period, ops, cats, receipts, trips, { money(it, base) }, labels) }
+    val cards = remember(ops, cats, receipts, trips, period) { Wrapped.cards(period, ops, cats, receipts, trips, labels) { money(it, base) } }
     var share by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(C.Bg)) {
         ZeniTop("ZENI Wrapped", "итоги по вашим записям", onBack) {
@@ -128,7 +128,7 @@ private fun WrappedShareDialog(
                     try {
                         val file = withContext(Dispatchers.Default) {
                             val fmt: (Double) -> String = if (amounts) { v -> moneyRaw(v, base) } else { _ -> WrappedImage.HIDDEN }
-                            val cards = WrappedImage.forExport(Wrapped.cards(period, ops, cats, receipts, trips, fmt, labels), amounts)
+                            val cards = WrappedImage.forExport(Wrapped.cards(period, ops, cats, receipts, trips, labels, fmt), amounts)
                             WrappedImage.save(ctx, period, cards)
                         }
                         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
