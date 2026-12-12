@@ -293,14 +293,24 @@ object PushProcessor {
         // ZENI-012, обратный порядок: чек уже отсканирован и сохранён, а уведомление о той же оплате пришло позже —
         // покупка уже учтена, второй раз не списываем; операции чека помечаем как подтверждённые банком
         if (type == OpType.EXPENSE) {
+            // покупка за границей: чек в валюте покупки (по рыночному курсу), банк списал в валюте карты — та же оплата
+            // узнаётся по итогу чека и исходной сумме из уведомления; суммы чека не меняются (ТЗ XV.1)
             val sameReceipt = dao.receiptOps(time - 36 * 3_600_000L, time + 3_600_000L)
                 .filter { it.accountId == account.id && it.currency == cur }
                 .groupBy { it.receiptId }
-                .entries.firstOrNull { (_, l) -> kotlin.math.abs(l.sumOf { it.amount } - p.amount) < 0.011 }
+                .entries.firstOrNull { (rid, l) ->
+                    val r = rid?.let { dao.receipt(it) }
+                    com.kurmashev.moneta.receipt.ReceiptBankMatch.paidBy(l.sumOf { it.amount }, cur, r?.total ?: 0.0, r?.currency ?: "",
+                        p.amount, cur, p.origAmount, p.origCurrency)
+                }
             if (sameReceipt != null) {
                 val now = System.currentTimeMillis()
                 sameReceipt.value.forEach { dao.upsertOperation(it.copy(source = Source.PUSH, updatedAt = now)); t.op(it) }
-                t.rules += "Совпало с сохранённым чеком — второй раз не списано"; t.done(PushStatus.AUTO)
+                t.rules += "Совпало с сохранённым чеком — второй раз не списано"
+                val inReceipt = sameReceipt.value.sumOf { it.amount }
+                if (kotlin.math.abs(inReceipt - p.amount) >= 0.011)
+                    t.rules += "Чек в ${p.origCurrency} записан по курсу на дату (${moneyRaw(inReceipt, cur)}), банк списал ${moneyRaw(p.amount, cur)} — суммы не менялись"
+                t.done(PushStatus.AUTO)
                 return true
             }
         }

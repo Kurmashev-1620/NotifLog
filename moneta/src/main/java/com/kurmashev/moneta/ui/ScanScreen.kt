@@ -1138,10 +1138,8 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
     val allOps by Store.ops.collectAsState()
     val curNow = currency.trim().uppercase()
     val candidates = remember(allOps, total, curNow, date) {
-        allOps.filter {
-            it.type == OpType.EXPENSE && it.receiptId == null && it.currency == curNow && it.source == Source.PUSH &&
-                kotlin.math.abs(it.amount - total) < 0.011 && kotlin.math.abs(it.date - date) <= 2 * 86_400_000L
-        }.sortedBy { kotlin.math.abs(it.date - date) }
+        // в той же валюте или покупка за границей: чек в батах, банк списал в тенге и указал сумму в батах
+        ReceiptBankMatch.candidates(allOps, total, curNow, date)
     }
     var linkId by remember(candidates.map { it.id }) { mutableStateOf(candidates.singleOrNull()?.id) }
     val linkTo = candidates.firstOrNull { it.id == linkId }
@@ -1572,6 +1570,9 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                     RadioButton(sel, { linkId = if (sel) null else o.id }, colors = RadioButtonDefaults.colors(selectedColor = C.Gold))
                     Column(Modifier.weight(1f)) {
                         Text("−${money(o.amount, o.currency)} · ${o.comment.ifBlank { "без описания" }}", color = C.Text, fontSize = 14.sp)
+                        com.kurmashev.moneta.push.Fx.parse(o.tags)?.takeIf { it.currency == curNow }?.let { f ->
+                            Text("${money(f.amount, f.currency)} по курсу банка", color = C.Dim, fontSize = 12.sp)
+                        }
                         Text(dayTitle(o.date) + " " + SimpleDateFormat("HH:mm", Locale.US).format(Date(o.date)), color = C.Dim, fontSize = 12.sp)
                     }
                 }

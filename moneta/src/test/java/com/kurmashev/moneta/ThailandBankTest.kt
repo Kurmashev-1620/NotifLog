@@ -7,6 +7,11 @@ import com.kurmashev.moneta.data.*
 import com.kurmashev.moneta.push.Fx
 import com.kurmashev.moneta.push.PushProcessor
 import com.kurmashev.moneta.push.PushRouting
+import com.kurmashev.moneta.receipt.ReceiptAi
+import com.kurmashev.moneta.receipt.ReceiptBankMatch
+import com.kurmashev.moneta.receipt.ReceiptItem
+import com.kurmashev.moneta.receipt.ReceiptPlan
+import com.kurmashev.moneta.receipt.ReceiptSaver
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -101,5 +106,57 @@ class ThailandBankTest {
         val o = dao.operationsOnce().single()
         assertEquals(OpType.EXPENSE, o.type); assertEquals(-13300.0, o.amount, 0.001)
         assertNotNull(dao.logsOfRefOnce(o.id).singleOrNull())
+    }
+
+    // ---------------- Чек в батах и уведомление банка в тенге — одна оплата ----------------
+
+    private suspend fun thaiReceipt(acc: AccountEntity, time: Long): ReceiptEntity {
+        val items = listOf(ReceiptItem("Вода", 1.0, 150.0, 150.0, "Продукты", raw = "Water"), ReceiptItem("Фрукты", 1.0, 200.0, 200.0, "Продукты", raw = "Fruit"))
+        val r = ReceiptEntity(date = time, store = "SUPERMARKET PHUKET", total = 350.0, currency = "THB", accountId = acc.id,
+            imagePath = "", itemsJson = ReceiptAi.itemsToJson(items), status = ReceiptStatus.READY)
+        dao.upsertReceipt(r)
+        return r
+    }
+    private val items = listOf(ReceiptItem("Вода", 1.0, 150.0, 150.0, "Продукты", raw = "Water"), ReceiptItem("Фрукты", 1.0, 200.0, 200.0, "Продукты", raw = "Fruit"))
+
+    @Test fun pushFirst_thenReceiptInBaht_linksToBankCharge_noSecondExpense() = runBlocking {
+        val gold = setup()
+        val t = System.currentTimeMillis() - 60_000
+        push("Покупка: 350,00 ฿ (5 180,00 ₸)\nSUPERMARKET PHUKET\nДоступно: 100 000,00 ₸", t, "p1")
+        val bank = dao.operationsOnce().single()
+        val c = ReceiptBankMatch.candidates(dao.operationsOnce(), 350.0, "THB", t + 30_000)
+        assertEquals(listOf(bank.id), c.map { it.id })
+        // чек в той же валюте, что и карта, по другой сумме — не та оплата
+        assertTrue(ReceiptBankMatch.candidates(dao.operationsOnce(), 350.0, "KZT", t).isEmpty())
+        val r = thaiReceipt(gold, t + 30_000)
+        val out = ReceiptSaver.confirm(ReceiptSaver.Draft(r.id, r.store, r.date, "THB", 350.0, items, ReceiptPlan.Mode.ITEMS, false, gold, bank.id, listOf(null, null)))
+        assertTrue(out.toString(), out is ReceiptSaver.Outcome.Saved && out.linked)
+        val ops = dao.operationsOnce()
+        assertEquals(5180.0, ops.sumOf { it.amount }, 0.001)          // ровно списание банка, второго расхода нет
+        assertTrue(ops.all { it.currency == "KZT" && it.receiptId == r.id })
+    }
+
+    @Test fun receiptFirst_thenPushInTenge_notCountedTwice_amountsUnchanged() = runBlocking {
+        val gold = setup()
+        val t = System.currentTimeMillis() - 120_000
+        dao.upsertRates(listOf(RateEntity(com.kurmashev.moneta.data.Rates.day(t), "KZT", 510.0), RateEntity(com.kurmashev.moneta.data.Rates.day(t), "THB", 34.5)))
+        val r = thaiReceipt(gold, t)
+        val out = ReceiptSaver.confirm(ReceiptSaver.Draft(r.id, r.store, r.date, "THB", 350.0, items, ReceiptPlan.Mode.ITEMS, false, gold, null, listOf(null, null)))
+        assertTrue(out.toString(), out is ReceiptSaver.Outcome.Saved)
+        val before = dao.operationsOnce().map { it.id to it.amount }.toSet()
+        push("Покупка: 350,00 ฿ (5 180,00 ₸)\nSUPERMARKET PHUKET\nДоступно: 100 000,00 ₸", t + 60_000, "p2")
+        val ops = dao.operationsOnce()
+        assertEquals(before, ops.map { it.id to it.amount }.toSet())   // ни новой траты, ни изменения сумм
+        val l = dao.pushLogOnce().single()
+        assertEquals(PushStatus.AUTO, l.status)
+        assertTrue(l.rules, l.rules.contains("второй раз не списано"))
+    }
+
+    @Test fun paidBy_rules() {
+        assertTrue(ReceiptBankMatch.paidBy(5000.0, "KZT", 5000.0, "KZT", 5000.0, "KZT", null, ""))
+        assertTrue(ReceiptBankMatch.paidBy(5173.9, "KZT", 350.0, "THB", 5180.0, "KZT", 350.0, "THB"))
+        assertTrue(!ReceiptBankMatch.paidBy(5173.9, "KZT", 350.0, "THB", 5180.0, "KZT", 351.0, "THB"))
+        assertTrue(!ReceiptBankMatch.paidBy(5173.9, "KZT", 350.0, "USD", 5180.0, "KZT", 350.0, "THB"))
+        assertTrue(!ReceiptBankMatch.paidBy(5173.9, "KZT", 350.0, "THB", 5180.0, "KZT", null, ""))
     }
 }
