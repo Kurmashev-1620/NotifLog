@@ -30,6 +30,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /** Шапка вспомогательных экранов ZENI: «назад», заголовок и необязательная кнопка справа */
 @Composable
@@ -314,15 +315,8 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
                     }
                 }
             }
-            if (st.historyDays > 0 && !log.history) ZCard {
-                Text("История из прежнего приложения", color = C.Text, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                Text("Перенесённые записи: ${st.historyDays} ${Wrapped.plural(st.historyDays, "день", "дня", "дней")} с записями. " +
-                    "Опыт за них — +${Progress.XP_HISTORY_DAY} XP за каждый такой день, всего +${st.historyDays * Progress.XP_HISTORY_DAY} XP.",
-                    color = C.Dim, fontSize = 13.sp)
-                TextButton({ Progress.setHistory(ctx, true); toast = "История учтена: +${st.historyDays * Progress.XP_HISTORY_DAY} XP"; tick++ }) {
-                    Text("Учесть историю", color = C.Gold)
-                }
+            if (st.historyOps > 0 && !log.history) HistoryCard(ops, st) { r ->
+                Progress.setHistory(ctx, true); toast = "Опыт за историю начислен: +${r.xp} XP"; tick++
             }
             // задания недели
             Text("Задания недели", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -378,10 +372,10 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
                 }
                 Spacer(Modifier.height(6.dp))
                 Text("Повторное сохранение, удаление и повторная запись той же операции опыта не дают. " +
-                    "Записи из импорта считаются по дням, и только если вы учли историю.",
+                    "Записи из прежнего приложения дают опыт после анализа истории, по тем же правилам.",
                     color = C.Dim, fontSize = 12.sp)
-                if (log.history && st.historyDays > 0) TextButton({ Progress.setHistory(ctx, false); toast = null; tick++ }) {
-                    Text("Не учитывать историю", color = C.Dim)
+                if (log.history && st.historyOps > 0) TextButton({ Progress.setHistory(ctx, false); toast = null; tick++ }) {
+                    Text("Убрать опыт за историю", color = C.Dim)
                 }
             }
             Spacer(Modifier.navigationBarsPadding().height(16.dp))
@@ -520,6 +514,43 @@ fun WrappedScreen(onBack: () -> Unit) {
             }
             if (cards.isNotEmpty()) Text("Показаны только карточки, для которых хватает ваших данных за год.", color = C.Dim, fontSize = 12.sp)
             Spacer(Modifier.navigationBarsPadding().height(16.dp))
+        }
+    }
+}
+
+/** «Проанализировать»: проходит по всем записям из прежнего приложения и показывает опыт и уровень до начисления */
+@Composable
+private fun HistoryCard(ops: List<OperationEntity>, st: Progress.State, onApply: (Progress.HistoryReport) -> Unit) {
+    var report by remember { mutableStateOf<Progress.HistoryReport?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    ZCard {
+        Text("История из прежнего приложения", color = C.Text, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        val r = report
+        if (r == null) {
+            Text("Перенесённых записей: ${st.historyOps}. Анализ посчитает опыт за них по тем же правилам, что и за новые записи. " +
+                "Сами записи не меняются.", color = C.Dim, fontSize = 13.sp)
+            TextButton({
+                busy = true
+                scope.launch {
+                    report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Progress.analyzeHistory(ops, st) }
+                    busy = false
+                }
+            }, enabled = !busy) { Text(if (busy) "Анализирую…" else "Проанализировать", color = C.Gold) }
+        } else {
+            val df = remember { SimpleDateFormat("d MMM yyyy", Locale("ru")) }
+            Text("Операций: ${r.ops}, дней с записями: ${r.days}" +
+                (if (r.from != null && r.to != null) ", с ${df.format(Date(r.from))} по ${df.format(Date(r.to))}." else "."),
+                color = C.Text, fontSize = 13.sp)
+            Text("По правилам: +${Progress.XP_OP} XP × ${r.ops} = ${r.xp} XP.", color = C.Text, fontSize = 13.sp)
+            Text("Уровень станет: ${r.after.number} «${r.after.name}» (сейчас ${r.before.number} «${r.before.name}»), всего ${r.xpAfter} XP.",
+                color = C.Gold, fontSize = 13.sp)
+            if (r.after.to == null) Text("Это высший уровень. Дальше растут достижения и задания недели.", color = C.Dim, fontSize = 12.sp)
+            Row {
+                TextButton({ onApply(r) }) { Text("Начислить", color = C.Gold) }
+                TextButton({ report = null }) { Text("Отмена", color = C.Dim) }
+            }
         }
     }
 }

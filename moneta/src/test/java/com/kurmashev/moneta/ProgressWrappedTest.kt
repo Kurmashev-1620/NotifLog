@@ -54,15 +54,18 @@ class ProgressWrappedTest {
         assertEquals(s1.xp, Progress.compute(input(again, listOf(r), rules = 1)).xp)
     }
 
-    @Test fun importedHistory_countsByDays_onlyWhenOwnerChooses() {
+    @Test fun importedHistory_analyzedByOpRules_onlyWhenOwnerApplies() {
         val d1 = at(2024, 0, 5); val d2 = at(2024, 0, 6)
         val ops = listOf(op(10.0, "food", d1, source = Source.IMPORT), op(20.0, "food", d1, source = Source.IMPORT),
-            op(30.0, "food", d2, source = Source.IMPORT), op(40.0, "food", at(2026, 11, 8)))
+            op(30.0, "food", d2, source = Source.IMPORT), op(1.0, "food", d2, source = Source.IMPORT, deleted = true),
+            op(40.0, "food", at(2026, 11, 8)))
         val off = Progress.compute(input(ops))
-        assertEquals(5, off.xp); assertEquals(2, off.historyDays)
+        assertEquals(5, off.xp); assertEquals(3, off.historyOps)
+        val r = Progress.analyzeHistory(ops, off)
+        assertEquals(3, r.ops); assertEquals(2, r.days); assertEquals(15, r.xp); assertEquals(20, r.xpAfter)
+        assertEquals(d1, r.from)
         Progress.setHistory(ctx, true)
-        val on = Progress.compute(input(ops))
-        assertEquals(5 + 2 * Progress.XP_HISTORY_DAY, on.xp)      // по дням, а не по числу строк
+        assertEquals(5 + 3 * Progress.XP_OP, Progress.compute(input(ops)).xp)   // по тем же правилам, что и новые
         Progress.setHistory(ctx, false)
         assertEquals(5, Progress.compute(input(ops)).xp)
     }

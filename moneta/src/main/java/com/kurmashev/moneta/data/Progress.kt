@@ -16,7 +16,6 @@ object Progress {
     const val XP_RECONCILE = 20  // сверить остаток счёта (раз в день на счёт)
     const val XP_WEEK = 30       // финансовый обзор недели (раз в неделю)
     const val XP_MONTH = 50      // финансовый обзор месяца (раз в месяц)
-    const val XP_HISTORY_DAY = 5 // история из прежнего приложения: за каждый день с записями (не за каждую операцию)
 
     val LEVELS = listOf(0 to "Новичок", 100 to "Наблюдатель", 300 to "Исследователь", 700 to "Аналитик",
         1500 to "Финансовый стратег", 3000 to "Мастер финансов", 6000 to "Архитектор капитала")
@@ -34,7 +33,7 @@ object Progress {
         val monthReviews: Set<String> = emptySet(),
         val reconciles: Set<String> = emptySet(),     // "<день>|<счёт>|ok" или "|diff"
         val tasks: Map<String, Int> = emptyMap(),     // "<неделя>|<задание>" → начисленный опыт
-        val history: Boolean = false                  // владелец решил учесть историю из импорта
+        val history: Boolean = false                  // владелец проанализировал историю из импорта и начислил опыт
     )
 
     data class Input(
@@ -58,8 +57,26 @@ object Progress {
     data class State(
         val xp: Int, val level: Level, val days: Int, val receipts: Int,
         val achievements: List<Achievement>, val tasks: List<Task>, val lines: List<XpLine>, val week: String,
-        val historyDays: Int = 0                       // дней с записями из импорта (для предложения учесть историю)
+        val historyDays: Int = 0,                      // дней с записями из импорта
+        val historyOps: Int = 0                        // операций из импорта (опыт по тем же правилам, что и новые)
     )
+
+    /** Итог анализа истории — показывается до начисления */
+    data class HistoryReport(val ops: Int, val days: Int, val from: Long?, val to: Long?, val xp: Int,
+                             val before: Level, val after: Level, val xpAfter: Int)
+
+    /** Записи, перенесённые из прежнего приложения: те же правила, что и для новых операций (+5 XP за операцию) */
+    fun historyOps(ops: List<OperationEntity>) = ops.filter { !it.deleted && it.source == Source.IMPORT && it.amount != 0.0 && it.receiptId == null }
+
+    fun analyzeHistory(ops: List<OperationEntity>, s: State): HistoryReport {
+        val h = historyOps(ops)
+        val xp = h.size * XP_OP
+        val base = if (s.lines.any { it.title == HISTORY }) s.xp - s.historyOps * XP_OP else s.xp
+        return HistoryReport(h.size, h.map { startOfDay(it.date) }.toSet().size, h.minOfOrNull { it.date }, h.maxOfOrNull { it.date },
+            xp, level(base), level(base + xp), base + xp)
+    }
+
+    const val HISTORY = "История из прежнего приложения"
 
     fun realOps(ops: List<OperationEntity>) = ops.filter { !it.deleted && it.source != Source.IMPORT && it.amount != 0.0 }
     fun confirmed(r: List<ReceiptEntity>) = r.filter { !it.deleted && it.status == ReceiptStatus.CONFIRMED }
@@ -94,7 +111,8 @@ object Progress {
         val log = i.log
         // записи, перенесённые из прежнего приложения: опыт — за дни ведения учёта, а не за число строк,
         // и только если владелец сам решил учесть историю
-        val historyDays = i.ops.filter { !it.deleted && it.source == Source.IMPORT && it.amount != 0.0 }.map { startOfDay(it.date) }.toSet().size
+        val hist = historyOps(i.ops)
+        val historyDays = hist.map { startOfDay(it.date) }.toSet().size
         val reconXp = log.reconciles.map { it.substringBeforeLast("|") }.distinct().size
         val lines = listOf(
             XpLine("Записать реальную операцию", real.count { it.receiptId == null }, XP_OP),
@@ -104,7 +122,7 @@ object Progress {
             XpLine("Финансовый обзор недели", log.weekReviews.size, XP_WEEK),
             XpLine("Финансовый обзор месяца", log.monthReviews.size, XP_MONTH),
             XpLine("Задания недели", log.tasks.values.sum(), 1)
-        ) + (if (log.history && historyDays > 0) listOf(XpLine("История из прежнего приложения (дни с записями)", historyDays, XP_HISTORY_DAY)) else emptyList())
+        ) + (if (log.history && hist.isNotEmpty()) listOf(XpLine(HISTORY, hist.size, XP_OP)) else emptyList())
         val xp = lines.sumOf { it.xp }
         val all = i.ops.filter { !it.deleted }
         val dayset = all.map { startOfDay(it.date) }.toSet()
@@ -140,7 +158,7 @@ object Progress {
             Achievement("exact", "Без ошибок", "Все счета совпали с банком в один день", fullRecDay),
             Achievement("archive", "Архивариус", "Год финансовой истории", first != null && i.now - first >= 365 * Daily.DAY)
         )
-        return State(xp, level(xp), dayset.size, rec.size, ach, tasks, lines, wk, historyDays)
+        return State(xp, level(xp), dayset.size, rec.size, ach, tasks, lines, wk, historyDays, hist.size)
     }
 
     // ----- хранение (настройки «game») -----
@@ -152,7 +170,7 @@ object Progress {
             val i = s.lastIndexOf('='); if (i < 0) null else s.substring(0, i) to (s.substring(i + 1).toIntOrNull() ?: 0)
         }.toMap()
         return Log(p.getStringSet("week", emptySet())!!.toSet(), p.getStringSet("month", emptySet())!!.toSet(),
-            p.getStringSet("rec", emptySet())!!.toSet(), tasks, p.getBoolean("history", false))
+            p.getStringSet("rec", emptySet())!!.toSet(), tasks, p.getBoolean("historyOps", false))
     }
 
     private fun add(ctx: Context, key: String, value: String): Boolean {
@@ -198,8 +216,8 @@ object Progress {
         return ids
     }
 
-    /** Учесть или не учитывать историю из прежнего приложения — только по выбору владельца */
-    fun setHistory(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("history", on).apply()
+    /** Начислить или убрать опыт за историю из прежнего приложения — только по выбору владельца (записи не меняются) */
+    fun setHistory(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("historyOps", on).apply()
 
     fun clear(ctx: Context) = prefs(ctx).edit().clear().apply()
 }
