@@ -54,8 +54,32 @@ object Progress {
         val trips: List<TripEntity>,
         val categories: List<CategoryEntity>,
         val log: Log,
-        val now: Long = System.currentTimeMillis()
+        val now: Long = System.currentTimeMillis(),
+        /** Прошедших месяцев, когда все бюджеты месяца были соблюдены (budgetMonths) */
+        val budgetMonths: Int = 0
     )
+
+    /**
+     * «Мастер бюджета»: сколько из последних 12 завершённых месяцев прошли в рамках всех бюджетов месяца.
+     * Месяц считается, только если бюджет уже был заведён (по дате последнего изменения — с запасом)
+     * и в месяце есть хотя бы 5 расходов: пустой месяц не победа.
+     */
+    fun budgetMonths(
+        budgets: List<BudgetEntity>, ops: List<OperationEntity>, cats: List<CategoryEntity>, rates: List<RateEntity>,
+        base: String, now: Long = System.currentTimeMillis()
+    ): Int {
+        val monthly = budgets.filter { !it.deleted && it.tripId == null && it.amount > 0 }
+        if (monthly.isEmpty()) return 0
+        val live = ops.filter { !it.deleted }
+        return (1..12).count { back ->
+            val c = Calendar.getInstance().apply { timeInMillis = monthStart(now); add(Calendar.MONTH, -back) }
+            val from = c.timeInMillis
+            val to = (c.clone() as Calendar).apply { add(Calendar.MONTH, 1) }.timeInMillis
+            val active = monthly.filter { it.updatedAt < from }
+            active.isNotEmpty() && live.count { it.type == OpType.EXPENSE && it.date >= from && it.date < to } >= 5 &&
+                active.all { b -> Budgets.spent(b, live, cats, rates, base, (c.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 14) }) <= b.amount }
+        }
+    }
 
     data class Achievement(val id: String, val title: String, val hint: String, val done: Boolean, val progress: String? = null,
                            val rarity: Rarity = Rarity.COMMON, val icon: String = "star")
@@ -202,6 +226,7 @@ object Progress {
             add(Task("m_days", "Месяц под контролем", "Записи или отметки в 20 днях месяца", 60, monthDays, 20, mk, MONTH))
             if (visibleAcc > 0) add(Task("m_balance", "Сверка месяца", "Сверьте остаток каждого счёта в этом месяце", 40,
                 accMonth.size, minOf(5, visibleAcc), mk, MONTH))
+            add(Task("m_review", "Обзор месяца", "Проведите финансовый обзор месяца", 30, if (mk in log.monthReviews) 1 else 0, 1, mk, MONTH))
         }.map { it.copy(have = it.have.coerceAtMost(it.need)) }
 
         // ----- достижения -----
@@ -223,6 +248,8 @@ object Progress {
             Achievement("exact", "Без ошибок", "Все счета совпали с банком в один день", fullRecDay, rarity = Rarity.RARE, icon = "verified"),
             Achievement("explorer", "Финансовый исследователь", "10 обзоров недели", log.weekReviews.size >= 10,
                 "${minOf(log.weekReviews.size, 10)} из 10", Rarity.EPIC, "explore"),
+            Achievement("budget", "Мастер бюджета", "Месяц в рамках всех бюджетов", i.budgetMonths >= 1,
+                rarity = Rarity.RARE, icon = "savings"),
             Achievement("streak30", "Точный учёт", "30 дней учёта подряд", streak.best >= 30, "${minOf(streak.best, 30)} из 30", Rarity.EPIC, "bolt"),
             Achievement("analyst", "Аналитик", "12 месячных обзоров", log.monthReviews.size >= 12, "${minOf(log.monthReviews.size, 12)} из 12",
                 Rarity.EPIC, "insights"),

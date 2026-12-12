@@ -184,10 +184,23 @@ object TripStats {
     data class Summary(
         val total: Double, val refunds: Double, val net: Double, val before: Double, val during: Double, val after: Double,
         val perDay: Double?, val days: Int, val ops: Int, val receipts: Int,
-        val byCategory: List<Pair<String, Double>>, val byCurrency: List<Pair<String, Double>>
+        val byCategory: List<Pair<String, Double>>, val byCurrency: List<Pair<String, Double>>,
+        /** Комиссии (банка, снятия, перевода) — уже входят в total, показываются отдельной строкой */
+        val fees: Double = 0.0
     )
 
-    fun of(t: TripEntity, ops: List<OperationEntity>, rootOf: (String) -> String, now: Long = System.currentTimeMillis()): Summary {
+    /** Комиссия: отдельная операция комиссии перевода или расход в категории «Комиссии» */
+    fun feeOf(cats: List<CategoryEntity>): (OperationEntity) -> Boolean {
+        val root = rootMap(cats); val byId = cats.associateBy { it.id }
+        val names = setOf("комиссии", "комиссия", "комиссии банка")
+        return { o -> o.importKey?.startsWith("fee:") == true ||
+            (byId[root[o.categoryId] ?: o.categoryId]?.let { it.icon == "fee" || it.name.trim().lowercase() in names } == true) }
+    }
+
+    fun of(
+        t: TripEntity, ops: List<OperationEntity>, rootOf: (String) -> String, now: Long = System.currentTimeMillis(),
+        isFee: (OperationEntity) -> Boolean = { it.importKey?.startsWith("fee:") == true }
+    ): Summary {
         val mine = ops.filter { it.tripId == t.id && !it.deleted }
         val exp = mine.filter { it.type == OpType.EXPENSE }
         val ref = mine.filter { it.type == OpType.INCOME }
@@ -202,6 +215,7 @@ object TripStats {
         return Summary(total, refunds, total - refunds, before, during, after,
             if (elapsed > 0 && during > 0) during / elapsed else null, TripStatus.days(t, now), mine.size, mine.mapNotNull { it.receiptId }.distinct().size,
             exp.groupBy { rootOf(it.categoryId) }.mapValues { v -> v.value.sumOf { it.amountBase } }.toList().sortedByDescending { it.second },
-            exp.groupBy { it.currency }.mapValues { v -> v.value.sumOf { it.amount } }.toList().sortedByDescending { it.second })
+            exp.groupBy { it.currency }.mapValues { v -> v.value.sumOf { it.amount } }.toList().sortedByDescending { it.second },
+            exp.filter(isFee).sumOf { it.amountBase })
     }
 }

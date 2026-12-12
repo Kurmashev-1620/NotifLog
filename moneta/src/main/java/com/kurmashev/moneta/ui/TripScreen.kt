@@ -148,7 +148,7 @@ private fun TripDetail(t: TripEntity, onBack: () -> Unit, onEdit: (String) -> Un
     val root = remember(cats) { rootMap(cats) }
     val catMap = cats.associateBy { it.id }
     val accMap = accounts.associateBy { it.id }
-    val s = TripStats.of(t, allOps, { root[it] ?: it })
+    val s = TripStats.of(t, allOps, { root[it] ?: it }, isFee = remember(cats) { TripStats.feeOf(cats) })
     val stage = TripStatus.of(t)
     val tb = budgets.firstOrNull { it.tripId == t.id && it.categoryId == null }
     val tbSpent = tb?.let { Budgets.spent(it, ops, cats, rates, base) }
@@ -186,6 +186,7 @@ private fun TripDetail(t: TripEntity, onBack: () -> Unit, onEdit: (String) -> Un
                     Text("Полная стоимость путешествия", color = C.Dim, fontSize = 13.sp)
                     Text(money(s.net, base), color = C.Text, fontSize = 30.sp, fontWeight = FontWeight.Bold, style = Tnum)
                     if (s.refunds > 0) Text("расходы ${money(s.total, base)} − возвраты ${money(s.refunds, base)}", color = C.Dim, fontSize = 12.sp, style = Tnum)
+                    if (s.fees > 0) Text("в том числе комиссии ${money(s.fees, base)}", color = C.Dim, fontSize = 12.sp, style = Tnum)
                     if (stage == TripStatus.State.FINISHED) Text("Путешествие завершено", color = C.Income, fontSize = 13.sp)
                     HorizontalDivider(Modifier.padding(vertical = 10.dp), color = C.CardHi)
                     Row(Modifier.fillMaxWidth().clickable { budgetEdit = true }, verticalAlignment = Alignment.CenterVertically) {

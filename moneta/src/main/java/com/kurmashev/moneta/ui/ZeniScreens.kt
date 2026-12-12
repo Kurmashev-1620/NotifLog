@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Explore
@@ -405,8 +406,11 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
         if (ops.isEmpty()) emptySet() else Progress.sortSnapshot(ctx, week, Progress.uncategorized(ops, cats))
     }
     val log = remember(tick) { Progress.load(ctx) }
-    val st = remember(ops, cats, accounts, trips, receipts, rules, products, log, snapshot) {
-        Progress.compute(Progress.Input(ops, receipts, rules, products, accounts, trips, cats, log, now), snapshot)
+    val budgets by Store.budgets.collectAsState()
+    val rates by Store.rates.collectAsState()
+    val st = remember(ops, cats, accounts, trips, receipts, rules, products, log, snapshot, budgets, rates) {
+        Progress.compute(Progress.Input(ops, receipts, rules, products, accounts, trips, cats, log, now,
+            Progress.budgetMonths(budgets, ops, cats, rates, MonetaApp.instance.prefs.baseCurrency, now)), snapshot)
     }
     val view = androidx.compose.ui.platform.LocalView.current
     val set = log.settings
@@ -594,6 +598,7 @@ private fun achievementIcon(id: String): androidx.compose.ui.graphics.vector.Ima
     "bolt" -> Icons.Filled.Bolt
     "insights" -> Icons.Filled.Insights
     "archive" -> Icons.Filled.Archive
+    "savings" -> Icons.Filled.Savings
     else -> Icons.Filled.Star
 }
 
