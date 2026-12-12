@@ -200,7 +200,6 @@ object Progress {
         ) + (if (log.history && hist.isNotEmpty()) listOf(XpLine(HISTORY, hist.size, XP_OP)) else emptyList())
         val xp = lines.sumOf { it.xp }
         val all = i.ops.filter { !it.deleted }
-        val dayset = all.map { startOfDay(it.date) }.toSet()
 
         // ----- задания текущей недели -----
         val wk = weekKey(i.now); val ws = weekStart(i.now)
@@ -256,7 +255,7 @@ object Progress {
             Achievement("archive", "Архивариус", "Год финансовой истории", first != null && i.now - first >= 365 * Daily.DAY,
                 rarity = Rarity.LEGENDARY, icon = "archive")
         )
-        return State(xp, level(xp), dayset.size, rec.size, ach, tasks, lines, wk, historyDays, hist.size, streak)
+        return State(xp, level(xp), streak.days, rec.size, ach, tasks, lines, wk, historyDays, hist.size, streak)
     }
 
     // ----- хранение (настройки «game») -----

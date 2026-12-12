@@ -75,6 +75,10 @@ dependencies {
     testImplementation("androidx.test:core:1.5.0")
     testImplementation("androidx.work:work-testing:2.9.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
+    // Экран открывается в тесте (Compose на Robolectric): ловит вылеты при отрисовке, которые не видны в расчётах
+    testImplementation(bom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
 // Полный текст ошибки теста в логе сборки (чтобы видеть, что именно не так)

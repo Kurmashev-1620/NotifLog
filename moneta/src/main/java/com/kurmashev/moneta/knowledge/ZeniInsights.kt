@@ -35,6 +35,19 @@ object ZeniInsights {
     private fun expenses(ops: List<OperationEntity>, from: Long, to: Long) =
         ops.filter { !it.deleted && it.type == OpType.EXPENSE && it.date >= from && it.date < to }
 
+    /** Траты поездки разовые: в сравнениях «до и после» и по дням недели их нет, иначе билеты и отель исказят среднее */
+    private fun routine(l: List<OperationEntity>) = l.filter { it.tripId == null }
+
+    /**
+     * Периоды сопоставимы, только если в обоих записано примерно одинаково: числа операций различаются не больше чем вдвое
+     * и в каждом есть записи хотя бы в 10 днях. Иначе разница покажет пробел в учёте (или импорт), а не изменение трат.
+     */
+    fun comparable(a: List<OperationEntity>, b: List<OperationEntity>): Boolean {
+        if (a.size < 10 || b.size < 10) return false
+        if (a.size > b.size * 2 || b.size > a.size * 2) return false
+        return a.map { startOfDay(it.date) }.toSet().size >= 10 && b.map { startOfDay(it.date) }.toSet().size >= 10
+    }
+
     fun build(
         ops: List<OperationEntity>, cats: List<CategoryEntity>, base: String, now: Long,
         receipts: List<ReceiptEntity> = emptyList(), products: List<KnProduct> = emptyList(),
@@ -46,28 +59,30 @@ object ZeniInsights {
         val end = today + DAY
         val a = end - 30 * DAY; val b = a - 30 * DAY
         val cur = expenses(ops, a, end); val prev = expenses(ops, b, a)
+        val curR = routine(cur); val prevR = routine(prev)
+        val same = comparable(curR, prevR)
         val root = rootMap(cats); val byId = cats.associateBy { it.id }
         fun rootOf(o: OperationEntity) = root[o.categoryId] ?: o.categoryId
         fun name(id: String) = byId[id]?.name ?: "Без категории"
         val period30 = "последние 30 дней и 30 дней до них"
-        val src30 = "расходы ${cur.size} и ${prev.size} операций в основной валюте ($base); переводы между счетами не входят"
+        val src30 = "расходы ${curR.size} и ${prevR.size} операций в основной валюте ($base); переводы между счетами и траты поездок не входят"
 
         // 1. Изменение расходов категории к сопоставимому периоду
-        if (cur.size >= 10 && prev.size >= 10) {
-            val sa = cur.groupBy(::rootOf).mapValues { e -> e.value.sumOf { it.amountBase } }
-            val sb = prev.groupBy(::rootOf).mapValues { e -> e.value.sumOf { it.amountBase } }
+        if (same) {
+            val sa = curR.groupBy(::rootOf).mapValues { e -> e.value.sumOf { it.amountBase } }
+            val sb = prevR.groupBy(::rootOf).mapValues { e -> e.value.sumOf { it.amountBase } }
             val total = maxOf(sa.values.sum(), sb.values.sum())
             (sa.keys + sb.keys).mapNotNull { k ->
                 val x = sa[k] ?: 0.0; val y = sb[k] ?: 0.0
                 val p = pct(x, y) ?: return@mapNotNull null
-                val n = prev.count { rootOf(it) == k }
+                val n = prevR.count { rootOf(it) == k }
                 if (n < 3 || abs(p) < 25 || abs(x - y) < total * 0.05) null else Triple(k, p, x - y)
             }.maxByOrNull { abs(it.third) }?.let { (k, p, d) ->
                 out += Insight("cat-change-$k", Kind.CATEGORY_CHANGE,
                     "«${name(k)}»: ${if (p > 0) "больше" else "меньше"} на ${abs(p)} %",
                     "За последние 30 дней на «${name(k)}» ушло ${money(sa[k] ?: 0.0, base)}, за 30 дней до этого — ${money(sb[k] ?: 0.0, base)}.",
                     period30, src30, "сумма расходов категории вместе с подкатегориями; изменение = (сейчас − раньше) / раньше",
-                    (cur + prev).filter { rootOf(it) == k }.sortedByDescending { it.date }.map { it.id }, d, base)
+                    (curR + prevR).filter { rootOf(it) == k }.sortedByDescending { it.date }.map { it.id }, d, base)
             }
         }
 
@@ -85,14 +100,14 @@ object ZeniInsights {
         }
 
         // 3. Средний размер покупки
-        val pa = cur.filter { it.amount > 0 }; val pb = prev.filter { it.amount > 0 }
-        if (pa.size >= 10 && pb.size >= 10) {
+        val pa = curR.filter { it.amount > 0 }; val pb = prevR.filter { it.amount > 0 }
+        if (same && comparable(pa, pb)) {
             val ma = pa.sumOf { it.amountBase } / pa.size; val mb = pb.sumOf { it.amountBase } / pb.size
             val p = pct(ma, mb)
             if (p != null && abs(p) >= 20) out += Insight("avg-purchase", Kind.AVG_PURCHASE,
                 "Средняя покупка ${if (p > 0) "выросла" else "уменьшилась"} на ${abs(p)} %",
                 "Сейчас в среднем ${money(ma, base)} за покупку, раньше ${money(mb, base)}.",
-                period30, "покупок ${pa.size} и ${pb.size}; учитываются только расходы",
+                period30, "покупок ${pa.size} и ${pb.size}; учитываются только расходы, без трат поездок",
                 "средняя = сумма покупок / их число", pa.sortedByDescending { it.date }.map { it.id }, p.toDouble(), base)
         }
 
@@ -146,9 +161,11 @@ object ZeniInsights {
         }
 
         // 7. Распределение по дням недели
-        val w = expenses(ops, end - 91 * DAY, end).filter { it.amount > 0 }
+        val w = routine(expenses(ops, end - 91 * DAY, end)).filter { it.amount > 0 }
         val days = w.map { startOfDay(it.date) }.toSet().size
-        if (w.size >= 30 && days >= 20) {
+        // все 13 недель должны быть в истории: если учёт начат позже, деление на 13 занизит средние
+        val since = ops.filter { !it.deleted }.minOfOrNull { it.date } ?: end
+        if (w.size >= 30 && days >= 20 && since < end - 91 * DAY) {
             val byWd = w.groupBy { Calendar.getInstance().apply { timeInMillis = it.date }.get(Calendar.DAY_OF_WEEK) }
                 .mapValues { e -> e.value.sumOf { it.amountBase } / 13.0 }
             val avg = byWd.values.sum() / 7.0
@@ -156,7 +173,7 @@ object ZeniInsights {
                 if (avg > 0 && v >= avg * 1.4) out += Insight("weekday-$wd", Kind.WEEKDAY,
                     "Больше всего тратится по ${WD[wd]}",
                     "В среднем ${money(v, base)} в такой день недели при ${money(avg, base)} в среднем за день.",
-                    "последние 13 недель", "${w.size} покупок в основной валюте ($base)",
+                    "последние 13 недель", "${w.size} покупок в основной валюте ($base), без трат поездок",
                     "сумма расходов по дню недели / 13 недель", w.filter { Calendar.getInstance().apply { timeInMillis = it.date }.get(Calendar.DAY_OF_WEEK) == wd }
                         .sortedByDescending { it.date }.map { it.id }, v, base)
             }

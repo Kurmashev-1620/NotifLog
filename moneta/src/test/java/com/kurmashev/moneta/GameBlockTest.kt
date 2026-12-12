@@ -59,7 +59,8 @@ class GameBlockTest {
         assertTrue(Progress.markNoSpend(ctx, ops, at(2026, 11, 10), now))       // забытый день на неделе — можно
         val st = Progress.compute(input(ops, now))
         assertEquals(3, st.streak.current)
-        assertEquals(2, st.days)                                                 // «дней учёта» по операциям — без отметок
+        assertEquals(3, st.days)                                                 // «дней учёта» = дни с записями + отметки, как в серии
+        assertEquals(st.streak.days, st.days)
         assertEquals(5 + 5, st.xp)                                               // отметка опыта не даёт
         Progress.unmarkNoSpend(ctx, at(2026, 11, 10))
         assertEquals(2, Progress.compute(input(ops, now)).streak.current)

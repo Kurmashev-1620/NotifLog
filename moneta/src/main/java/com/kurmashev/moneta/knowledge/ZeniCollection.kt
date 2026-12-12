@@ -102,7 +102,8 @@ object ZeniCollection {
             }
             ProductRow(p, title(p), l.map { it.first.id }.distinct().size, last,
                 p.createdAt > 0 && now - p.createdAt <= NEW_DAYS * 86_400_000L, p.status == KnStatus.USER)
-        }.sortedWith(compareByDescending<ProductRow> { it.last?.date ?: 0 }.thenBy { it.title.lowercase() })
+        }.sortedWith(compareByDescending<ProductRow> { it.last?.date ?: 0L }.thenBy { it.title.lowercase() })
+        // 0L, а не 0: иначе товары без цены дают Integer, а с ценой — Long, и сортировка падает (ClassCastException)
     }
 
     /** Название без чисел с единицами: «cola 0.5l» и «cola 1l» → «cola» — только для поиска фасовок, не для объединения */

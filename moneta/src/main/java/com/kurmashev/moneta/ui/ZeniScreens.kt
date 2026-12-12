@@ -124,7 +124,13 @@ fun DailyScreen(day: Long, onBack: () -> Unit, onCalendar: () -> Unit, onOpen: (
                 }
             }
             if (d.lines.isEmpty()) {
-                ZCard { Text("В этот день операций нет.", color = C.Dim) }
+                // отметка «расходов не было» из «Моего прогресса» и календаря — тот же источник
+                val marked = remember(shown, ops) { shown in Progress.load(ctx).noSpend }
+                ZCard {
+                    if (marked) Text("✓ Отмечено: расходов не было", color = C.Income, fontSize = 14.sp)
+                    Text(if (marked) "Операций в этот день нет. Отметку можно снять в «Моём прогрессе» или календаре."
+                        else "В этот день операций нет.", color = C.Dim)
+                }
             } else {
                 Text("Как прошёл день", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 ZCard {

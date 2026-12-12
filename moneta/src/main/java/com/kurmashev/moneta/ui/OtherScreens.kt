@@ -608,7 +608,7 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
             MoreGroup("ZENI") {
                 MoreRow(Icons.Filled.Today, "ZENI Daily", "как прошёл день", first = true, onClick = onDaily)
                 MoreRow(Icons.Filled.CalendarMonth, "Финансовый календарь", "активность и расходы по дням", onClick = onCalendar)
-                MoreRow(Icons.Filled.AutoAwesome, "ZENI Wrapped", "итоги года по вашим данным", onClick = onWrapped)
+                MoreRow(Icons.Filled.AutoAwesome, "ZENI Wrapped", "итоги за день, месяц, год и всё время", onClick = onWrapped)
                 MoreRow(Icons.Filled.Inventory2, "Коллекция", "товары, история цен и магазины", onClick = onCollection)
                 MoreRow(Icons.Filled.Insights, "Наблюдения", "что изменилось в тратах, с расчётом", onClick = onInsights)
                 if (Appearance.game) MoreRow(Icons.Filled.EmojiEvents, "Мой прогресс", "уровень, задания недели, достижения", onClick = onProgress)

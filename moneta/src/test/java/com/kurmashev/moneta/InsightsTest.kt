@@ -24,9 +24,10 @@ class InsightsTest {
     private val cafe = CategoryEntity(id = "cafe", name = "Кафе", type = OpType.EXPENSE, icon = "x", color = 0, parentId = "food")
     private val taxi = CategoryEntity(id = "taxi", name = "Такси", type = OpType.EXPENSE, icon = "x", color = 0)
     private val cats = listOf(food, cafe, taxi)
-    private fun op(daysAgo: Int, amount: Double, cat: String = "food", type: String = OpType.EXPENSE, deleted: Boolean = false, receipt: String? = null, id: String? = null) =
-        OperationEntity(id = id ?: "o-$daysAgo-$cat-$amount-$type", type = type, amount = amount, currency = "KZT", amountBase = amount,
-            accountId = "a", categoryId = cat, date = now - daysAgo * DAY, deleted = deleted, receiptId = receipt)
+    private fun op(daysAgo: Int, amount: Double, cat: String = "food", type: String = OpType.EXPENSE, deleted: Boolean = false, receipt: String? = null, id: String? = null,
+                   trip: String? = null) =
+        OperationEntity(id = id ?: "o-$daysAgo-$cat-$amount-$type-$trip", type = type, amount = amount, currency = "KZT", amountBase = amount,
+            accountId = "a", categoryId = cat, date = now - daysAgo * DAY, deleted = deleted, receiptId = receipt, tripId = trip)
 
     private fun build(ops: List<OperationEntity>, budgets: List<BudgetState> = emptyList(),
                       receipts: List<ReceiptEntity> = emptyList(), products: List<KnProduct> = emptyList()) =
@@ -77,5 +78,22 @@ class InsightsTest {
         assertEquals("МОЛОКО: подорожал на 20 %", i.title)
         assertEquals("KZT", i.currency)
         assertEquals(listOf("x3", "x1"), i.opIds)
+    }
+
+    @Test fun incompletePreviousWindow_noComparison() {
+        // сейчас записано много, раньше — мало (пробел в учёте или импорт): сравнивать нельзя, даже при большой разнице
+        val ops = (1..29).flatMap { d -> listOf(op(d, 300.0), op(d, 400.0, "taxi"), op(d, 200.0, "cafe")) } +
+            (31..40).map { op(it, 60_000.0) }
+        val l = build(ops)
+        assertFalse(l.any { it.kind == Kind.CATEGORY_CHANGE || it.kind == Kind.AVG_PURCHASE })
+        assertFalse(ZeniInsights.comparable(ops.filter { it.date > now - 30 * DAY }, ops.filter { it.date <= now - 30 * DAY }))
+    }
+
+    @Test fun tripExpenses_notInComparisons() {
+        val ops = (1..12).map { op(it, 1000.0) } + (35..46).map { op(it, 1000.0) } +
+            (1..12).map { op(it, 50_000.0, "taxi", trip = "th") }                  // поездка в текущем окне
+        val l = build(ops)
+        assertFalse(l.any { it.kind == Kind.CATEGORY_CHANGE || it.kind == Kind.AVG_PURCHASE })
+        assertTrue(l.none { k -> k.kind == Kind.CATEGORY_CHANGE && k.opIds.any { it.endsWith("-th") } })
     }
 }

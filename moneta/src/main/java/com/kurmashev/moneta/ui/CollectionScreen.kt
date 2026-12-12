@@ -27,7 +27,7 @@ import java.util.Date
 import java.util.Locale
 
 /** Всё, что нужно каталогу: читается один раз при открытии, ничего не записывается */
-private class CollectionData(
+internal class CollectionData(
     val products: List<KnProduct>, val merchants: List<KnMerchant>, val mAliases: List<KnMerchantAlias>,
     val pAliases: List<KnProductAlias>, val taxa: List<KnTaxon>, val knRules: List<KnRule>,
     val receipts: List<ReceiptEntity>, val merchantRules: List<MerchantRuleEntity>
@@ -59,18 +59,34 @@ fun CollectionScreen(onBack: () -> Unit, onReceipt: (String) -> Unit, onOp: (Str
             androidx.activity.compose.BackHandler { product = null }
             val p = d.products.firstOrNull { it.id == product }
             if (p == null) product = null
-            else ProductCardView(remember(p, d, ops, cats) { ZeniCollection.productCard(p, d.products, d.receipts, ops, cats, d.pAliases, d.taxa) },
-                onBack = { product = null }, onReceipt = onReceipt, onOp = onOp, onStore = { product = null; store = it },
-                onProduct = { product = it })
+            else {
+                val card = remember(p, d, ops, cats) {
+                    runCatching { ZeniCollection.productCard(p, d.products, d.receipts, ops, cats, d.pAliases, d.taxa) }.getOrNull()
+                }
+                if (card == null) CollectionError("Не получилось показать товар", onBack = { product = null })
+                else ProductCardView(card, onBack = { product = null }, onReceipt = onReceipt, onOp = onOp,
+                    onStore = { product = null; store = it }, onProduct = { product = it })
+            }
         }
         d != null && store != null -> {
             androidx.activity.compose.BackHandler { store = null }
             val key = store!!
-            StoreCardView(remember(key, d, ops, cats) {
-                ZeniCollection.storeCard(key, d.receipts, d.merchants, d.mAliases, d.products, ops, cats, d.merchantRules, d.knRules)
-            }, onBack = { store = null }, onReceipt = onReceipt)
+            val card = remember(key, d, ops, cats) {
+                runCatching { ZeniCollection.storeCard(key, d.receipts, d.merchants, d.mAliases, d.products, ops, cats, d.merchantRules, d.knRules) }.getOrNull()
+            }
+            if (card == null) CollectionError("Не получилось показать магазин", onBack = { store = null })
+            else StoreCardView(card, onBack = { store = null }, onReceipt = onReceipt)
         }
         else -> CollectionList(d, onBack, onProduct = { product = it }, onStore = { store = it })
+    }
+}
+
+/** Если расчёт каталога упал на необычных данных — показываем сообщение, а не закрываем приложение */
+@Composable
+private fun CollectionError(text: String, onBack: () -> Unit) = Column(Modifier.fillMaxSize().background(C.Bg)) {
+    ZeniTop("Коллекция", "товары и магазины", onBack)
+    Column(Modifier.padding(14.dp)) {
+        ZCard { Text("$text. Ваши данные не изменены.", color = C.Dim) }
     }
 }
 
@@ -78,7 +94,7 @@ private val DF = SimpleDateFormat("d MMM yyyy", Locale("ru"))
 private fun day(ms: Long) = DF.format(Date(ms))
 
 @Composable
-private fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (String) -> Unit, onStore: (String) -> Unit) {
+internal fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (String) -> Unit, onStore: (String) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var filter by rememberSaveable { mutableStateOf(0) }        // 0 все, 1 новые, 2 подтверждённые, 3 с покупками
     var query by rememberSaveable { mutableStateOf("") }
@@ -100,14 +116,16 @@ private fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (S
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Все", "Новые", "Подтверждённые", "С покупками").forEachIndexed { i, t -> ColChip(t, filter == i) { filter = i } }
                 }
-                val rows = remember(d) { ZeniCollection.productRows(d.products, d.receipts, now) }
+                val built = remember(d) { runCatching { ZeniCollection.productRows(d.products, d.receipts, now) }.getOrNull() }
+                if (built == null) ZCard { Text("Не получилось построить список товаров. Ваши данные не изменены.", color = C.Dim) }
+                val rows = built.orEmpty()
                 val shown = rows.filter { r ->
                     (q.isEmpty() || r.title.lowercase().contains(q) || r.product.rawName.lowercase().contains(q) ||
                         (r.product.brand?.lowercase()?.contains(q) == true)) &&
                         when (filter) { 1 -> r.isNew; 2 -> r.confirmed; 3 -> r.purchases > 0; else -> true }
                 }
                 Text("Товаров: ${shown.size}" + if (shown.size != rows.size) " из ${rows.size}" else "", color = C.Dim, fontSize = 12.sp)
-                if (rows.isEmpty()) ZCard { Text("Товары появятся после сохранения чеков с позициями.", color = C.Dim) }
+                if (built != null && rows.isEmpty()) ZCard { Text("Товары появятся после сохранения чеков с позициями.", color = C.Dim) }
                 ZCard {
                     shown.take(300).forEach { r ->
                         Row(Modifier.fillMaxWidth().clickable { onProduct(r.product.id) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -124,10 +142,12 @@ private fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (S
                     if (shown.size > 300) Text("Показаны первые 300 — уточните поиск.", color = C.Dim, fontSize = 12.sp)
                 }
             } else {
-                val rows = remember(d) { ZeniCollection.storeRows(d.receipts, d.merchants, d.mAliases) }
+                val built = remember(d) { runCatching { ZeniCollection.storeRows(d.receipts, d.merchants, d.mAliases) }.getOrNull() }
+                if (built == null) ZCard { Text("Не получилось построить список магазинов. Ваши данные не изменены.", color = C.Dim) }
+                val rows = built.orEmpty()
                 val shown = rows.filter { q.isEmpty() || it.name.lowercase().contains(q) || it.key.contains(q) }
                 Text("Магазинов с чеками: ${rows.size}", color = C.Dim, fontSize = 12.sp)
-                if (rows.isEmpty()) ZCard { Text("Магазины появятся после сохранения чеков.", color = C.Dim) }
+                if (built != null && rows.isEmpty()) ZCard { Text("Магазины появятся после сохранения чеков.", color = C.Dim) }
                 ZCard {
                     shown.forEach { r ->
                         Row(Modifier.fillMaxWidth().clickable { onStore(r.key) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
