@@ -3,9 +3,12 @@
 name: Release candidate
 
 on:
+  push:
+    branches: [main]   # каждое изменение кода в main — релизный APK для проверки обновления поверх ZENI (только артефакт)
+    paths-ignore: ["**.md", "docs/**", "design/**", "archive/**"]
   workflow_dispatch:
     inputs:
-      ref: { description: "Ветка или коммит (обычно integration)", required: true, default: "integration" }
+      ref: { description: "Ветка или коммит", required: false, default: "main" }
 
 permissions:
   contents: read
@@ -21,7 +24,7 @@ jobs:
     environment: release-candidate   # здесь (после SECURITY-001) будут секреты подписи
     steps:
       - uses: actions/checkout@v4
-        with: { ref: "${{ inputs.ref }}", fetch-depth: 0 }
+        with: { ref: "${{ inputs.ref || github.ref }}", fetch-depth: 0 }
       - name: Номер сборки = последний выпуск + 1 (не ниже 265)
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |

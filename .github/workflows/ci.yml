@@ -6,7 +6,7 @@ name: CI
 on:
   push:
     branches: ["**"]   # метки (теги) не проверяются
-    paths-ignore: ["**.md", "docs/**", "design/**"]
+    paths-ignore: ["**.md", "docs/**", "design/**", "archive/**"]
   workflow_dispatch:
 
 permissions:

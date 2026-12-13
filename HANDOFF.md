@@ -23,7 +23,16 @@
   ADR-001; реестр ТЗ перенесён из docs/ZENI-ROADMAP.md в ROADMAP.md; обновлены README, PROJECT_STATE, ARCHITECTURE (§8–9),
   FEATURES, DESIGN, BUGS, CHANGELOG, SECURITY-001.
 
-**Тесты:** см. CI последнего коммита `main` (`gh run list -b main -L 1`).
+**Тесты:** полный CI на объединённом коде (ветка `reorg`, коммит 7d09b49, run 49141824697) — зелёный: все юнит-тесты
+(финансовое ядро, миграция v10→v11, уведомления, чеки, путешествия, Google Sheets, Knowledge Engine, копии), `EnvTest` DEV,
+проверка миграций, сверка схем v10/v11, Application ID DEV в APK. По пути найдено и исправлено: внесение наличных делало
+перевод «счёт → тот же счёт» (`Special.cash` выбирал сам счёт по иконке кошелька).
+
+**Ветки — можно удалить все, кроме `main`** (страница Branches на GitHub; из облачной сессии удаление недоступно):
+`reorg`, `claude/project-thread-hfjw52` (влита), `docs/agents-handoff`, `docs/coordination`, `agent/claude/AGENT-001` (влиты),
+`codex/zeni`, `agent/claude/INFRA-001` (полезное перенесено, коммиты — в `archive/*.bundle`), `design2`, `fix162`, `icons168`,
+`kn17`, `polish161`, `r167`, `rcpt165`, `rcpt166`, `sc17x`, `sheets-professional-light`, `travel20` (влиты), `zeni-locks`,
+`zeni-locks-test` (служебные, кода нет). Метки git из облачной сессии создать нельзя — поэтому архив в виде bundle.
 
 **Не проверено:** ZENI DEV и релиз-кандидат на телефоне; Google в DEV (нужен OAuth-клиент, ARCHITECTURE.md §9).
 
