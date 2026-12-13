@@ -15,5 +15,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "NotifLog"
-// Старые NotifLog (app) и «Учёт финансов» (finapp) больше не собираются — их заменило приложение ZENI (moneta)
+// Единственный модуль — приложение ZENI (moneta). Код старых NotifLog (app) и «Учёт финансов» (finapp) удалён 14.12.2026;
+// в app/ остался только ключ подписи app/notiflog.keystore
 include(":moneta")

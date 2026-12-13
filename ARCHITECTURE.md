@@ -92,7 +92,7 @@ Pull читает по **названиям листов и столбцам** (
 
 - Ключ Gemini — `data/SecretStore.kt`: AES-GCM ключом из Android Keystore; не попадает в таблицу, копию, логи.
 - Доступ Google — только `drive.file` (файлы, созданные приложением) и `drive.appdata`.
-- Подпись APK — `app/notiflog.keystore` (общая для всех трёх модулей; пароль в `build.gradle.kts`, см. BUGS.md SEC-001).
+- Подпись APK — `app/notiflog.keystore` (пароль в `moneta/build.gradle.kts`, см. BUGS.md SEC-001, docs/SECURITY-001.md).
 
 ## 8. Сборка и выпуск
 

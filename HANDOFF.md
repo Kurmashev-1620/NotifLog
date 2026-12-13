@@ -4,6 +4,41 @@
 
 ---
 
+## 14.12.2026 — Claude: завершение очистки репозитория
+
+**Ветка / коммит:** `main` (этот коммит). **Задача владельца:** довести очистку до конца: один `main`, один разработчик,
+ничего не потерять, документация для нового чата, CI и релиз-кандидат; стабильный выпуск не публиковать.
+
+**Проверено перед работой:** `reorg` уже влита в `main` (13.12, CI 49142509743 и RC 49142509782 — зелёные, RC номер 265).
+Архив `archive/codex-zeni.bundle` и `archive/infra-001.bundle` восстанавливается: деревья совпадают с ветками бит в бит.
+Полезное из `codex/zeni` в `main`: защиты уведомлений и чеков (`BankSafetyTest`); подкатегории и пополнения Codex в `main`
+сделаны своим кодом (UI-010, BANK-003); его ZENI-SPEC = `docs/ZENI-TZ.md`. Код не потерян.
+
+**Сделано:**
+- Удалён код старых модулей `app/` (NotifLog) и `finapp/` («Учёт финансов»): не входили в сборку (`settings.gradle.kts` —
+  только `:moneta`), CI и workflow на них не ссылались. `app/notiflog.keystore` оставлен — им подписывается ZENI.
+- `docs/GITHUB-SETUP.md` — что владелец делает сам: окружение `release` с одобрением, защита `main`, отключение Codex,
+  удаление веток. Ссылка на него была в `release.yml`, а файла не было.
+- CLAUDE.md: как продолжить в новом чате, SECURITY-001 — критическая, Application ID не менять, чтение Actions без `gh`.
+- README, ARCHITECTURE §7, BUGS SEC-001, SECURITY-001 этап 10 — под удаление старых модулей.
+
+**Не менялось:** ключ подписи, Application ID, Room v11, код приложения.
+
+**Ветки к удалению владельцем (все, кроме `main`):** `reorg`, `claude/project-thread-hfjw52`, `agent/claude/AGENT-001`,
+`agent/claude/INFRA-001` (PR #1 — закрыть без слияния), `codex/zeni`, `docs/agents-handoff`, `docs/coordination`,
+`zeni-locks`, `zeni-locks-test`, `design2`, `fix162`, `icons168`, `kn17`, `polish161`, `r167`, `rcpt165`, `rcpt166`,
+`sc17x`, `sheets-professional-light`, `travel20`.
+
+**Тесты:** CI и Release candidate на этом коммите — см. `curl -s "https://api.github.com/repos/Kurmashev-1620/NotifLog/actions/runs?branch=main&per_page=4"`.
+
+**Не проверено:** установка релиз-кандидата и восстановление из копии на телефоне (владелец удалил ZENI 14.12 —
+ставить RC 1.7.5 и восстанавливать из копии на Диске, не 1.7.1).
+
+**Следующий шаг:** владелец ставит RC, восстанавливает данные, делает `docs/GITHUB-SETUP.md` п. 1–4 →
+по «выпускай» — `Release` 1.7.5. Затем SECURITY-001 по этапам.
+
+---
+
 ## 13.12.2026 — Claude: реорганизация репозитория (одна ветка `main`, один разработчик)
 
 **Ветка:** `reorg` → `main`. **Задача владельца:** «один чистый репозиторий ZENI, один разработчик Claude, одна ветка main»;
