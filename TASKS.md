@@ -10,6 +10,7 @@
 | ID | Описание | Агент | Ветка | Модули | Статус | Зависит от | БД | Последний коммит | Тесты |
 |---|---|---|---|---|---|---|---|---|---|
 | COORD-001 | Документация агентов, реестр задач, сравнение веток, план SECURITY-001 | Claude | `docs/coordination` | docs | на проверке у владельца | — | v10 (не меняется) | см. `git log -1 origin/docs/coordination` | не нужны (только документация) |
+| AGENT-001 | ZENI Multi-Agent Development System 1.0: аудит GitHub и архитектура координации (ADR-001); реализация — после согласования | Claude | `agent/claude/AGENT-001` | docs (на этапе реализации — ci-cd) | на проверке у владельца | COORD-001 | v10/v11 (не меняется) | см. `git log -1 origin/agent/claude/AGENT-001` | не нужны (только документация) |
 | BANK-2.0 | Bank Engine 2.0 и остальное ТЗ от 11.12 (BANK-001…003, TRAVEL, ICON, GAME, DAILY, WRAPPED, PRICE, INSIGHT, COLLECTION, BACKUP-FULL) | Claude | `claude/project-thread-hfjw52` | push, data, ui, knowledge, google | на проверке у владельца | DB-011 | **v11** | `d2a2dfa` | 271, CI успешен (сборка 264) |
 | DB-011 | Закрепить схему Room v11 (`push_log`, `push_link`, `transfer_routes`) как единственную | владелец (решение) | — | data | ждёт | — | v11 | — | — |
 | BANK-PORT | Перенести защиты Codex в основную ветку: кешбэк, ОТП, комиссия в валюте, атомарное подтверждение, склейка `singleOrNull`+RRN, дубль по тексту, проверка ввода, удаление операции из чека (docs/ZENI-BRANCHES.md §4 п. 2) | Claude | `claude/project-thread-hfjw52` | push, ui/AddScreen | ждёт | DB-011 | v11 | — | тесты Codex перенести первыми |
