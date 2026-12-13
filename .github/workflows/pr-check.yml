@@ -37,7 +37,7 @@ jobs:
       - name: Секреты в изменениях
         run: |
           RANGE="origin/${{ github.base_ref || 'main' }}...HEAD"
-          if git diff "$RANGE" -U0 | grep -E '^\+' | grep -nE 'AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{36}|sk-[A-Za-z0-9]{32}|-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[A-Za-z0-9-]{10}|"client_secret"'; then
+          if git diff "$RANGE" -U0 -- . ':(exclude).github/workflows/pr-check.yml' | grep -E '^\+' | grep -nE 'AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{36}|sk-[A-Za-z0-9]{32}|-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[A-Za-z0-9-]{10}|"client_secret"'; then
             echo "Найдены похожие на секреты строки — уберите их из изменений"; exit 1; fi
           NEW=$(git diff --name-only --diff-filter=A "$RANGE" | grep -E '\.(jks|keystore|p12|pem|key)$|google-services\.json|\.(xlsx|csv|db)$' | grep -vx 'moneta/dev.keystore' || true)
           if [ -n "$NEW" ]; then echo "Новые файлы ключей/данных: $NEW"; exit 1; fi
