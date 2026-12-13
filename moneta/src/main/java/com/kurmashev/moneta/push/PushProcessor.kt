@@ -162,17 +162,20 @@ object PushProcessor {
         // отдельными уведомлениями — склеиваем в один перевод, а не расход + доход
         if (d is PushRouting.Decision.Review && d.pairable && type != null && d.account != null) {
             val cur = p.currency.ifEmpty { d.account.currency }
-            val other = dao.pendingPush(time - 15 * 60_000L, time + 15 * 60_000L).firstOrNull {
+            // Склеиваем, только если подходящая вторая половина ОДНА; номер операции банка (RRN), если он есть в обоих
+            // уведомлениях, должен совпасть. Иначе — обе на проверку: неверная склейка хуже ручного подтверждения
+            val ref = bankReference(full)
+            val other = dao.pendingPush(time - 15 * 60_000L, time + 15 * 60_000L).filter {
                 it.accountId != null && it.accountId != d.account.id && it.toAccountId == null &&
-                    kotlin.math.abs(it.amount - p.amount) < 0.011 && it.currency == cur && it.type != null && it.type != type
-            }
-            if (other != null) {
+                    kotlin.math.abs(it.amount - p.amount) < 0.011 && it.currency == cur && it.type != null && it.type != type &&
+                    (ref == null || bankReference(it.title + "\n" + it.text).let { r -> r == null || r == ref })
+            }.singleOrNull()
+            if (other != null && dao.claimPush(other.id, 1) == 1) {
                 val fromId = if (type == OpType.EXPENSE) d.account.id else other.accountId!!
                 val toId = if (type == OpType.EXPENSE) other.accountId!! else d.account.id
                 val tr = TransferEntity(fromAccountId = fromId, toAccountId = toId, fromAmount = p.amount, toAmount = p.amount,
                     date = minOf(time, other.time), comment = "Перевод между своими счетами (по уведомлениям)")
                 dao.upsertTransfer(tr)
-                dao.setPushStatus(other.id, 1)
                 // оба уведомления — один перевод
                 val link = PushLinkEntity("", tr.id, PushLinkEntity.TRANSFER)
                 journalUpdate(dao, other.id, PushStatus.AUTO, listOf(link), rule = "Склеено со вторым уведомлением в перевод")
@@ -196,8 +199,12 @@ object PushProcessor {
             }
         }
 
-        // Одна и та же операция часто приходит дважды: пуш банка + SMS
-        if (dao.similarPush(p.amount, p.currency, time - 180_000, time + 180_000) > 0) {
+        // Одна и та же операция часто приходит дважды: пуш банка + SMS (разные каналы) или точный повтор уведомления.
+        // Две покупки на одну сумму из одного канала подряд — разные покупки, не дубль
+        val src0 = sourceKey(pkg, title)
+        if (dao.samePush(src0, title, text, time) > 0 ||
+            dao.similarPushOtherSource(p.amount, p.currency, time - 180_000, time + 180_000, src0, type,
+                when (d) { is PushRouting.Decision.Review -> d.account?.id; is PushRouting.Decision.Op -> d.account.id; else -> null }) > 0) {
             t.done(PushStatus.DUPLICATE, "Такое же уведомление уже ждёт проверки (пуш банка и SMS)"); return false
         }
 
@@ -459,21 +466,31 @@ object PushProcessor {
         // BANK-001: исходная сумма покупки в другой валюте — пометкой, если подтверждённая сумма = списание из уведомления
         val fx = reparse(item)?.resolve(account.currency)
             ?.takeIf { it.currency == cur && kotlin.math.abs(it.amount - amount) < 0.011 }?.let { Fx.tag(it) } ?: ""
-        val o = TagsToSubs.place(dao,
-            OperationEntity(
-                type = type, amount = amount, currency = cur, amountBase = r2(amount * rate), rate = rate, tags = fx,
-                accountId = account.id, categoryId = category.id, date = item.time, comment = item.merchant,
-                source = Source.PUSH, tripId = tripOf(dao, trip, item, account, category.id)
+        if (!amount.isFinite() || amount <= 0) return
+        val tripId = tripOf(dao, trip, item, account, category.id)
+        // Атомарно: запись занимается первой; повторное подтверждение (двойное нажатие, второй экран) ничего не пишет
+        MonetaApp.instance.db.withTransaction {
+            if (dao.claimPush(item.id, 1) == 0) return@withTransaction
+            val o = TagsToSubs.place(dao,
+                OperationEntity(
+                    type = type, amount = amount, currency = cur, amountBase = r2(amount * rate), rate = rate, tags = fx,
+                    accountId = account.id, categoryId = category.id, date = item.time, comment = item.merchant,
+                    source = Source.PUSH, tripId = tripId
+                )
             )
-        )
-        dao.upsertOperation(o)
-        journalUpdate(dao, item.id, PushStatus.MANUAL, listOf(PushLinkEntity("", o.id, PushLinkEntity.OP)), account.id, o.categoryId)
-        if (rememberAccount) dao.upsertSourceRule(SourceRuleEntity(item.sourceKey, item.app, account.id, 1))
-        if (item.merchant.isNotBlank()) dao.upsertMerchantRule(MerchantRuleEntity(merchantKey(item.merchant), type, category.id))
-        dao.setPushStatus(item.id, 1)
+            dao.upsertOperation(o)
+            journalUpdate(dao, item.id, PushStatus.MANUAL, listOf(PushLinkEntity("", o.id, PushLinkEntity.OP)), account.id, o.categoryId)
+            if (rememberAccount) dao.upsertSourceRule(SourceRuleEntity(item.sourceKey, item.app, account.id, 1))
+            if (item.merchant.isNotBlank()) dao.upsertMerchantRule(MerchantRuleEntity(merchantKey(item.merchant), type, category.id))
+        }
     }
 
     private const val DAY = 86_400_000L
+
+    private val RRN = Regex("""(?i)\bRRN\s*[:#№]?\s*(\d{12})\b""")
+
+    /** Номер операции банка (RRN) из текста уведомления, если он указан один */
+    fun bankReference(text: String): String? = RRN.findAll(text).map { it.groupValues[1] }.distinct().singleOrNull()
 
     /** Поступление от продавца, которое пользователь уже подтверждал как доход, — доход (правило магазина) */
     private suspend fun incomeKnown(dao: MonetaDao, type: String?, merchant: String): Boolean =
@@ -507,11 +524,12 @@ object PushProcessor {
         val base = MonetaApp.instance.prefs.baseCurrency
         val feeRate = if (fee <= 0 || from.currency == base) 1.0 else Rates.rate(dao, item.time, from.currency, base) ?: 1.0
         val cat = if (fee > 0) Special.fees(dao) else null
+        if (from.id == to.id || !fromAmount.isFinite() || !toAmount.isFinite() || fromAmount <= 0 || toAmount <= 0) return
         MonetaApp.instance.db.withTransaction {
+            if (dao.claimPush(item.id, 1) == 0) return@withTransaction   // уже обработано — второго перевода не будет
             val tr = TransferEntity(fromAccountId = from.id, toAccountId = to.id, fromAmount = fromAmount, toAmount = toAmount,
                 date = item.time, comment = comment)
             dao.upsertTransfer(tr)
-            dao.setPushStatus(item.id, 1)
             val refs = mutableListOf(PushLinkEntity("", tr.id, PushLinkEntity.TRANSFER))
             if (fee > 0 && cat != null) {
                 val r = feeRate
@@ -535,8 +553,7 @@ object PushProcessor {
                 it.id != item.id && it.accountId == otherId && it.toAccountId == null && it.type == otherType &&
                     it.currency.ifEmpty { otherCur } == otherCur && kotlin.math.abs(it.amount - otherAmt) < 0.011
             }.singleOrNull()
-            if (half != null) {
-                dao.setPushStatus(half.id, 1)
+            if (half != null && dao.claimPush(half.id, 1) == 1) {
                 journalUpdate(dao, half.id, PushStatus.AUTO, listOf(PushLinkEntity("", tr.id, PushLinkEntity.TRANSFER)),
                     rule = "Вторая половина подтверждённого перевода")
             }
@@ -555,7 +572,9 @@ object PushProcessor {
         val cur = account.currency
         val rate = Rates.rate(dao, item.time, cur, base) ?: 1.0
         val tripId = tripOf(dao, trip, item, account, category.id)
+        if (!amount.isFinite() || amount <= 0) return
         MonetaApp.instance.db.withTransaction {
+            if (dao.claimPush(item.id, 1) == 0) return@withTransaction
             val o = OperationEntity(
                 type = OpType.EXPENSE, amount = -amount, currency = cur, amountBase = r2(-amount * rate), rate = rate,
                 accountId = account.id, categoryId = category.id, date = item.time,
@@ -563,7 +582,6 @@ object PushProcessor {
                 tripId = tripId
             )
             dao.upsertOperation(o)
-            dao.setPushStatus(item.id, 1)
             journalUpdate(dao, item.id, PushStatus.MANUAL, listOf(PushLinkEntity("", o.id, PushLinkEntity.OP)), account.id, category.id,
                 rule = "Возврат покупки, подтверждён вручную")
         }
@@ -571,7 +589,7 @@ object PushProcessor {
 
     /** Не финансовое. ignoreSource — больше не читать этот источник */
     suspend fun dismiss(dao: MonetaDao, item: PushItemEntity, ignoreSource: Boolean) {
-        dao.setPushStatus(item.id, 2)
+        if (dao.claimPush(item.id, 2) == 0) return   // уже подтверждено — не отклонять задним числом
         journalUpdate(dao, item.id, PushStatus.REJECTED, rule = if (ignoreSource) "Источник больше не читается" else "")
         if (ignoreSource) dao.upsertSourceRule(SourceRuleEntity(item.sourceKey, item.app, null, -1))
     }

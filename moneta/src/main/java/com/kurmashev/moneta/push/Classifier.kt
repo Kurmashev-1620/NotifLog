@@ -154,6 +154,10 @@ object Classifier {
     private val CODE_WORDS = Regex(
         "(код|\\bcode\\b|\\botp\\b|парол|password|passcode|\\bpin\\b|verif|подтвер|одноразов|\\b2fa\\b)"
     )
+    // Явный одноразовый пароль: такое уведомление не финансовое даже от доверенного источника и не попадает в журнал
+    private val OTP_STRONG = Regex(
+        "(одноразов|\\botp\\b|\\bкод\\b[^\\n]{0,25}(подтвержд|для вход|для оплат|для подтв|безопасност)|парол[ья]|password|passcode|verification code|security code|\\bcode\\b[^\\n]{0,15}(is|:))"
+    )
     // 4–8 цифр отдельным числом (не часть суммы 1,250.00 и не телефон)
     private val CODE_DIGITS = Regex("(?<!\\d)(?<!\\d[.,])\\d{4,8}(?!\\d)(?![.,]\\d)")
 
@@ -197,6 +201,7 @@ object Classifier {
         if (trust < 0) return null
         val orig = spaces("$title\n$text")
         val t = orig.lowercase()
+        if (OTP_STRONG.containsMatchIn(t) && CODE_DIGITS.containsMatchIn(t)) return null
 
         // ---- Сумма ----
         val bal = BALANCE.find(t)
@@ -301,7 +306,8 @@ object Classifier {
         val kind = when {
             type == TxType.EXPENSE && WITHDRAWAL.containsMatchIn(t) -> TxKind.WITHDRAWAL
             type == TxType.INCOME && REFUND.containsMatchIn(t) -> TxKind.REFUND
-            CASHBACK.containsMatchIn(t) && CASHBACK_IN.containsMatchIn(t) -> TxKind.CASHBACK
+            // «Покупка … Начислен кешбэк 20 ₸» — это покупка: приписка о кешбэке не делает расход доходом
+            type != TxType.EXPENSE && CASHBACK.containsMatchIn(t) && CASHBACK_IN.containsMatchIn(t) -> TxKind.CASHBACK
             type == TxType.EXPENSE && FEE.containsMatchIn(t) -> TxKind.FEE
             else -> TxKind.PLAIN
         }

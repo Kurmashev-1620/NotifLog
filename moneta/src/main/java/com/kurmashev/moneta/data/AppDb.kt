@@ -150,6 +150,20 @@ interface MonetaDao {
     @Query("UPDATE push_inbox SET status = :s WHERE id = :id")
     suspend fun setPushStatus(id: String, s: Int)
 
+    /** Занять запись «Входящих», которая ещё ждёт (status = 0). 0 строк — её уже обработали (двойное нажатие, второй экран) */
+    @Query("UPDATE push_inbox SET status = :s WHERE id = :id AND status = 0")
+    suspend fun claimPush(id: String, s: Int): Int
+
+    /** Та же сумма, тот же тип и тот же счёт из ДРУГОГО канала (пуш банка и SMS) в окне времени — это дубль.
+     *  Из того же канала — две разные покупки; с другим счётом или типом — разные операции (например, две половины перевода) */
+    @Query("SELECT COUNT(*) FROM push_inbox WHERE amount = :a AND currency = :c AND time BETWEEN :from AND :to AND sourceKey != :src " +
+        "AND type IS :type AND accountId IS :acc")
+    suspend fun similarPushOtherSource(a: Double, c: String, from: Long, to: Long, src: String, type: String?, acc: String?): Int
+
+    /** Точный повтор того же уведомления (тот же источник, заголовок, текст и время) */
+    @Query("SELECT COUNT(*) FROM push_inbox WHERE sourceKey = :src AND title = :title AND text = :text AND time = :time")
+    suspend fun samePush(src: String, title: String, text: String, time: Long): Int
+
     @Query("SELECT COUNT(*) FROM push_inbox WHERE amount = :a AND currency = :c AND time BETWEEN :from AND :to")
     suspend fun similarPush(a: Double, c: String, from: Long, to: Long): Int
 

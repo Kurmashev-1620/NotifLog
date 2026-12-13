@@ -240,7 +240,14 @@ fun AddScreen(
         tripTouched = true; tripId = picked; if (picked != null) tripOffer = picked; tripSheet = false
     }
     if (askDelete) editing?.let { e ->
-        DeleteOperationDialog(DeletePreview.of(e, cats, accounts), onDismiss = { askDelete = false }) {
+        // Запись из чека удаляется только в чеке: там видно, как изменятся позиции и сверка с банковским списанием
+        val rid = e.receiptId
+        if (rid != null) AlertDialog(onDismissRequest = { askDelete = false }, containerColor = C.Card,
+            title = { Text("Операция связана с чеком", color = C.Text) },
+            text = { Text("Удаление позиций доступно в чеке — там можно проверить, как изменятся записи и сумма банковского списания.", color = C.Dim) },
+            confirmButton = { TextButton({ askDelete = false; onReceipt(rid) }) { Text("Открыть чек", color = C.Gold) } },
+            dismissButton = { TextButton({ askDelete = false }) { Text("Отмена", color = C.Dim) } })
+        else DeleteOperationDialog(DeletePreview.of(e, cats, accounts), onDismiss = { askDelete = false }) {
             dao.deleteOperation(e.id); onDone()
         }
     }
