@@ -29,7 +29,9 @@
 `zeni-locks`, `zeni-locks-test`, `design2`, `fix162`, `icons168`, `kn17`, `polish161`, `r167`, `rcpt165`, `rcpt166`,
 `sc17x`, `sheets-professional-light`, `travel20`.
 
-**Тесты:** CI и Release candidate на этом коммите — см. `curl -s "https://api.github.com/repos/Kurmashev-1620/NotifLog/actions/runs?branch=main&per_page=4"`.
+**Тесты:** `main` 29952aa — CI run 49151436680 зелёный (все юнит-тесты, EnvTest DEV, миграции, схема Room;
+ZENI DEV artifact 16691812165); Release candidate run 49151436724 зелёный — 1.7.5, номер 265, подпись совпадает с выпуском,
+версия БД не ниже выпущенной (artifact 16692461221, до 20.12.2026).
 
 **Не проверено:** установка релиз-кандидата и восстановление из копии на телефоне (владелец удалил ZENI 14.12 —
 ставить RC 1.7.5 и восстанавливать из копии на Диске, не 1.7.1).
