@@ -1,5 +1,49 @@
+# Gradle / Android Studio
 .gradle/
 build/
 local.properties
 .idea/
 *.iml
+.kotlin/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# Собранные файлы
+*.apk
+*.aab
+*.ap_
+*.dex
+output-metadata.json
+
+# Ключи и секреты.
+# ВНИМАНИЕ: app/notiflog.keystore уже в git и нужен для сборки (см. BUGS.md SEC-001) — правило ниже его не удаляет,
+# но не даёт случайно добавить новые ключи.
+*.jks
+*.keystore
+!app/notiflog.keystore
+keystore.properties
+signing.properties
+*.p12
+*.pem
+*.key
+.env
+.env.*
+google-services.json
+client_secret*.json
+service-account*.json
+
+# Данные владельца — никогда не коммитить
+*.xlsx
+*.xls
+*.csv
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+backup*.json
+zeni-backup*
+
+# Система
+.DS_Store
+Thumbs.db
