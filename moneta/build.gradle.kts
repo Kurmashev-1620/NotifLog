@@ -5,8 +5,9 @@ plugins {
 }
 
 // Сведения о сборке для ZENI DEV: ветка и коммит (CI задаёт GITHUB_HEAD_REF/GITHUB_REF_NAME и GITHUB_SHA)
-val gitBranch = (System.getenv("GITHUB_HEAD_REF")?.takeIf { it.isNotBlank() } ?: System.getenv("GITHUB_REF_NAME") ?: "local")
-val gitSha = (System.getenv("GITHUB_SHA") ?: "local").take(7)
+val gitBranch = listOf("ZENI_BRANCH", "GITHUB_HEAD_REF", "GITHUB_REF_NAME").firstNotNullOfOrNull { System.getenv(it)?.takeIf(String::isNotBlank) } ?: "local"
+// в проверке PR — последний коммит ветки, а не служебный merge-коммит GitHub
+val gitSha = (listOf("ZENI_SHA", "GITHUB_SHA").firstNotNullOfOrNull { System.getenv(it)?.takeIf(String::isNotBlank) } ?: "local").take(7)
 
 android {
     namespace = "com.kurmashev.moneta"
@@ -18,7 +19,10 @@ android {
         minSdk = 26
         targetSdk = 34
         // Номер сборки GitHub Actions — каждая новая сборка «новее» предыдущей, обновление ставится поверх
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 9
+        // ZENI_VERSION_CODE задаёт workflow выпуска (последний выпуск + 1) и DEV (минуты с 2026 года) — у каждого workflow
+        // свой счётчик запусков, поэтому номер запуска для выпуска не годится (новый workflow начал бы с 101 < 209)
+        versionCode = System.getenv("ZENI_VERSION_CODE")?.toIntOrNull()
+            ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 9
         versionName = "1.7.1"
         manifestPlaceholders["appLabel"] = "ZENI"
         buildConfigField("boolean", "DEV", "false")

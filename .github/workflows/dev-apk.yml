@@ -30,8 +30,10 @@ jobs:
         with: { cache-read-only: true }
       - name: Сборка ZENI DEV
         env:
-          GITHUB_REF_NAME: ${{ inputs.ref || github.ref_name }}
-        run: chmod +x gradlew && ./gradlew :moneta:assembleDev
+          ZENI_BRANCH: ${{ inputs.ref || github.ref_name }}
+        run: |
+          export ZENI_VERSION_CODE=$(( ($(date +%s) - 1767225600) / 60 ))   # DEV: минуты с 01.01.2026 — растёт во всех workflow
+          chmod +x gradlew && ./gradlew :moneta:assembleDev
       - name: Имя артефакта
         id: n
         run: |

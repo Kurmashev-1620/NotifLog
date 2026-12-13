@@ -22,6 +22,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ inputs.ref }}", fetch-depth: 0 }
+      - name: Номер сборки = последний выпуск + 1
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          LAST=$(gh release list --limit 1 --json tagName -q '.[0].tagName' | sed 's/^moneta-//')
+          VC=$(( ${LAST:-209} + 1 ))
+          [ "$VC" -gt 209 ] || { echo "Номер сборки $VC не больше выпущенного 209"; exit 1; }
+          echo "ZENI_VERSION_CODE=$VC" >> "$GITHUB_ENV"; echo "Номер сборки: $VC"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4

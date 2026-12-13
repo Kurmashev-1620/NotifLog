@@ -34,6 +34,13 @@ jobs:
         run: |
           git config user.name ci; git config user.email ci@zeni
           ZENI_AGENT=claude ZENI_SESSION=release-${{ github.run_id }} python3 tools/zeni.py release-lock acquire --ref "${{ github.sha }}"
+      - name: Номер сборки = последний выпуск + 1
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          LAST=$(gh release list --limit 1 --json tagName -q '.[0].tagName' | sed 's/^moneta-//')
+          VC=$(( ${LAST:-209} + 1 ))
+          [ "$VC" -gt 209 ] || { echo "Номер сборки $VC не больше выпущенного 209"; exit 1; }
+          echo "ZENI_VERSION_CODE=$VC" >> "$GITHUB_ENV"; echo "Номер сборки: $VC"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
@@ -46,7 +53,7 @@ jobs:
       - name: Публикация
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          VC=$((GITHUB_RUN_NUMBER + 100))
+          VC=$ZENI_VERSION_CODE
           VN=$(grep -oP 'versionName = "\K[^"]+' moneta/build.gradle.kts)
           DB=$(grep -oP '^\s*version\s*=\s*\K\d+' moneta/src/main/java/com/kurmashev/moneta/data/AppDb.kt | head -1)
           cp moneta/build/outputs/apk/release/moneta-release.apk moneta.apk

@@ -64,6 +64,8 @@ jobs:
       - name: Все тесты (включая финансовые инварианты и миграции), тесты изоляции DEV + сборка DEV
         run: |
           chmod +x gradlew
+          export ZENI_SHA="${{ github.event.pull_request.head.sha || github.sha }}"
+          export ZENI_VERSION_CODE=$(( ($(date +%s) - 1767225600) / 60 ))   # DEV: минуты с 01.01.2026 — растёт во всех workflow
           T=":moneta:testDebugUnitTest :moneta:testDevUnitTest --tests com.kurmashev.moneta.EnvTest :moneta:assembleDev"
           ./gradlew $T --stacktrace || \
           { grep -q "MavenArtifactFetcher" moneta/build/reports/tests -r 2>/dev/null && ./gradlew $T; }
@@ -88,7 +90,8 @@ jobs:
           grep -q 'applicationId = "com.kurmashev.moneta"' moneta/build.gradle.kts || { echo "Application ID основной ZENI изменён"; exit 1; }
           DB=$(grep -oP '^\s*version\s*=\s*\K\d+' moneta/src/main/java/com/kurmashev/moneta/data/AppDb.kt | head -1)
           REF=$(echo "${{ github.head_ref || github.ref_name }}" | tr '/' '-')
-          echo "name=ZENI-DEV-${REF}-$(git rev-parse --short HEAD)-db${DB}" >> "$GITHUB_OUTPUT"
+          SHA="${{ github.event.pull_request.head.sha || github.sha }}"
+          echo "name=ZENI-DEV-${REF}-${SHA:0:7}-db${DB}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.dev.outputs.name }}
