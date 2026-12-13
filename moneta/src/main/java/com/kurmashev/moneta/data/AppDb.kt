@@ -280,6 +280,18 @@ interface MonetaDao {
     @Query("DELETE FROM merchant_rules")
     suspend fun clearMerchantRules()
 
+    // ---- полное восстановление из копии (GoogleSync.restoreFull): строки стираются по-настоящему, а не помечаются,
+    // иначе восстановление из копии пропустило бы их как «удалённые». Только внутри транзакции восстановления,
+    // после того как текущее состояние сохранено отдельной копией на Диске. Схема базы не меняется.
+    @Query("DELETE FROM accounts") suspend fun eraseAccounts()
+    @Query("DELETE FROM categories") suspend fun eraseCategories()
+    @Query("DELETE FROM operations") suspend fun eraseOperations()
+    @Query("DELETE FROM transfers") suspend fun eraseTransfers()
+    @Query("DELETE FROM trips") suspend fun eraseTrips()
+    @Query("DELETE FROM budgets") suspend fun eraseBudgets()
+    @Query("DELETE FROM recurring") suspend fun eraseRecurring()
+    @Query("DELETE FROM source_rules") suspend fun eraseSourceRules()
+
     @Upsert
     suspend fun upsertMerchantRules(list: List<MerchantRuleEntity>)
 

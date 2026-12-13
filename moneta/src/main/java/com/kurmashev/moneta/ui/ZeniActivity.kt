@@ -362,6 +362,12 @@ fun OnboardingScreen(onDone: (String) -> Unit) {
                 "Счета могут быть в любых валютах — суммы пересчитаются по курсу.",
             color = C.Dim, fontSize = 15.sp
         )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Уже пользовались ZENI? Выберите ту же валюту, затем войдите в Google (Ещё → «Google Таблица и резервная копия») — " +
+                "ZENI предложит полностью восстановить копию с Диска.",
+            color = C.Dim, fontSize = 13.sp
+        )
         Spacer(Modifier.height(16.dp))
         LazyColumn(Modifier.weight(1f)) {
             items(CURRENCIES) { cur ->

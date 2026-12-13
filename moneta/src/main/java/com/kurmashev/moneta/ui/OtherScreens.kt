@@ -619,7 +619,7 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
             }
             MoreGroup("Данные и синхронизация") {
                 MoreRow(Icons.Filled.CloudSync, "Google Таблица и резервная копия",
-                    when { !p.googleOn -> "не подключено"; p.needSignIn -> "нужно войти заново"; else -> p.googleEmail.ifEmpty { "подключено" } },
+                    when { p.restoreOffer -> "можно восстановить копию с Диска"; !p.googleOn -> "не подключено"; p.needSignIn -> "нужно войти заново"; else -> p.googleEmail.ifEmpty { "подключено" } },
                     first = true, onClick = onGoogle)
                 MoreRow(Icons.Filled.NotificationsActive, "Уведомления банков",
                     if (hasPushAccess(ctx)) "включено" else "выключено", onClick = onPush)

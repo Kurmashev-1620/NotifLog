@@ -115,6 +115,17 @@ class Prefs(ctx: Context) {
     var lastBackup: Long
         get() = p.getLong("lastBackup", 0)
         set(v) = p.edit().putLong("lastBackup", v).apply()
+    /**
+     * Новая установка ZENI (база была пустой): пока владелец не решил, восстанавливать ли копию с Google Диска,
+     * синхронизация не меняет ни таблицу, ни копии на Диске
+     */
+    var restoreOffer: Boolean
+        get() = p.getBoolean("restoreOffer", false)
+        set(v) = p.edit().putBoolean("restoreOffer", v).apply()
+    /** Счета и категории стандартного набора новой установки, которые после полного восстановления не возвращаются из таблицы */
+    var syncSkipIds: Set<String>
+        get() = p.getStringSet("syncSkipIds", emptySet())!!.toSet()
+        set(v) = p.edit().putStringSet("syncSkipIds", v).apply()
     /** В приложении есть изменения, ещё не отправленные в таблицу */
     var dirty: Boolean
         get() = p.getBoolean("dirty", false)

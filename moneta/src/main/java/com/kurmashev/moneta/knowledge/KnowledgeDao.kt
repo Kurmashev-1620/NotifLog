@@ -43,6 +43,12 @@ interface KnowledgeDao {
     // ---- правила ----
     @Query("SELECT * FROM kn_rule WHERE id = :id") suspend fun rule(id: String): KnRule?
     @Query("SELECT * FROM kn_rule") suspend fun rulesAll(): List<KnRule>
+    // полное восстановление из копии: выученное о продавцах и товарах заменяется копией (группы и журнал остаются)
+    @Query("DELETE FROM kn_merchant") suspend fun eraseMerchants()
+    @Query("DELETE FROM kn_merchant_alias") suspend fun eraseMerchantAliases()
+    @Query("DELETE FROM kn_product") suspend fun eraseProducts()
+    @Query("DELETE FROM kn_product_alias") suspend fun eraseProductAliases()
+    @Query("DELETE FROM kn_rule") suspend fun eraseRules()
     @Query("SELECT * FROM kn_rule WHERE deleted = 0 AND active = 1 AND confirmed = 1") suspend fun rulesApplicable(): List<KnRule>
     @Upsert suspend fun upsertRule(r: KnRule)
     @Upsert suspend fun upsertRules(l: List<KnRule>)

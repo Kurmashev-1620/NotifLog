@@ -30,7 +30,16 @@ object Seed {
         Triple("Другое", "other", 0xFF9AA5A0)
     )
 
+    /** Названия стандартного набора: по ним после полного восстановления отличаем набор новой установки */
+    val EXPENSE_NAMES get() = EXPENSE.map { it.first }
+    val INCOME_NAMES get() = INCOME.map { it.first }
+    val ACCOUNT_NAMES = listOf("Наличные", "Карта")
+
     suspend fun run(dao: MonetaDao, baseCurrency: String) {
+        // база пустая — это новая установка: сначала предложим восстановить копию с Диска, облако до решения не меняем
+        if (dao.categoryCount() == 0 && dao.accountCount() == 0) try {
+            com.kurmashev.moneta.MonetaApp.instance.prefs.restoreOffer = true
+        } catch (_: Exception) {}
         if (dao.categoryCount() == 0) {
             val list = EXPENSE.mapIndexed { i, (n, ic, c) ->
                 CategoryEntity(name = n, type = OpType.EXPENSE, icon = ic, color = c, sort = i)

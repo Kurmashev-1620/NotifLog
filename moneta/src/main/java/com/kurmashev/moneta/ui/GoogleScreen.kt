@@ -48,6 +48,9 @@ fun GoogleScreen(onBack: () -> Unit) {
     var lastSync by remember { mutableLongStateOf(prefs.lastSync) }
     var backups by remember { mutableStateOf<List<GoogleSync.BackupFile>?>(null) }
     var restoreAsk by remember { mutableStateOf<GoogleSync.BackupFile?>(null) }
+    var fullAsk by remember { mutableStateOf<GoogleSync.BackupFile?>(null) }
+    // новая установка: пока владелец не решил про копию, синхронизация не пишет на Диск
+    var offer by remember { mutableStateOf(prefs.restoreOffer) }
     // Professional Light: тестовая таблица и решение для основной
     var testUrl by remember { mutableStateOf(prefs.testSheetUrl) }
     var light by remember { mutableStateOf(prefs.sheetsLight) }
@@ -63,6 +66,10 @@ fun GoogleScreen(onBack: () -> Unit) {
             message = r.message
             email = prefs.googleEmail
             lastSync = prefs.lastSync
+            offer = prefs.restoreOffer
+            if (offer && r.message == GoogleSync.RESTORE_OFFER_MESSAGE) {
+                backups = try { GoogleAuth.silentToken(ctx)?.let { GoogleSync.listBackups(it) } } catch (_: Exception) { backups }
+            }
             if (r.ok) SyncWorker.periodic(ctx)
         }
     }
@@ -127,7 +134,8 @@ fun GoogleScreen(onBack: () -> Unit) {
                         "1. Телефон — работает без интернета.\n" +
                             "2. Google Таблица «ZENI — мои финансы»: дашборд, обзор по месяцам и годам, графики и подробные листы. Смотреть и править можно с компьютера.\n" +
                             "3. Скрытая резервная копия на Google Диске — каждый день, 30 последних.\n\n" +
-                            "Удалили приложение — данные вернутся из таблицы. Удалили таблицу — она создастся заново.")
+                            "Переустановили приложение — после входа ZENI предложит полностью восстановить копию с Диска: " +
+                            "счета и их порядок, категории, магазины и правила, чеки, оформление и настройки. Удалили таблицу — она создастся заново.")
                 }
                 item {
                     Button(
@@ -136,6 +144,24 @@ fun GoogleScreen(onBack: () -> Unit) {
                     ) { Icon(Icons.Filled.Login, null); Spacer(Modifier.width(8.dp)); Text("Войти через Google", fontSize = 16.sp) }
                 }
             } else {
+                if (offer) item {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp)) {
+                        Text("Восстановить копию с Диска?", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        Text("Это новая установка ZENI. Если на Диске есть копия, её можно восстановить полностью: счета и их порядок, " +
+                            "категории, магазины и правила, чеки, оформление и настройки. Пока вы не решите, ZENI не меняет " +
+                            "ни таблицу, ни копии на Диске.", color = C.Dim, fontSize = 13.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Row {
+                            TextButton({ loadBackups() }) { Text("Показать копии", color = C.Gold) }
+                            Spacer(Modifier.weight(1f))
+                            TextButton({
+                                prefs.restoreOffer = false; offer = false
+                                scope.launch { val t = GoogleAuth.silentToken(ctx); if (t == null) signIn() else sync(t) }
+                            }, enabled = busy == null) { Text("Начать без копии", color = C.Dim) }
+                        }
+                    }
+                }
                 item {
                     Info(Icons.Filled.AccountCircle, email.ifEmpty { "Google-аккаунт подключён" },
                         if (lastSync > 0) "Последняя синхронизация: " +
@@ -223,9 +249,11 @@ fun GoogleScreen(onBack: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(b.name.removePrefix("moneta-backup-").removePrefix(GoogleSync.V9_FINAL_PREFIX).removeSuffix(".json"), color = C.Text)
+                                Text(GoogleSync.backupLabel(b.name), color = C.Text)
                                 if (b.name.startsWith(GoogleSync.V9_FINAL_PREFIX))
                                     Text("последняя копия версии с базой v9 — хранится отдельно", color = C.Dim, fontSize = 12.sp)
+                                if (b.name.startsWith(GoogleSync.SAFETY_PREFIX))
+                                    Text("состояние телефона перед полным восстановлением", color = C.Dim, fontSize = 12.sp)
                             }
                             TextButton({ restoreAsk = b }) { Text("Восстановить", color = C.Gold) }
                         }
@@ -266,28 +294,67 @@ fun GoogleScreen(onBack: () -> Unit) {
     restoreAsk?.let { b ->
         AlertDialog(
             onDismissRequest = { restoreAsk = null }, containerColor = C.Card,
-            title = { Text("Восстановить из копии?", color = C.Text) },
+            title = { Text("Копия от ${GoogleSync.backupLabel(b.name)}", color = C.Text) },
             text = {
-                Text("Копия от ${b.name.removePrefix("moneta-backup-").removeSuffix(".json")}. " +
-                    "Записи, которых нет на телефоне, добавятся; более новые версии заменят старые. Ничего не удаляется.", color = C.Dim)
+                Text("Полностью — данные телефона заменятся данными копии: счета и их порядок, категории, магазины и правила, " +
+                    "база знаний, оформление и настройки. Перед этим текущее состояние сохранится на Диске отдельной копией. " +
+                    "Операции, записанные в таблицу после этой копии, вернутся при синхронизации.\n\n" +
+                    "Добавить недостающее — ничего не удаляется: добавятся записи, которых нет на телефоне. " +
+                    "После переустановки так могут появиться двойные категории.", color = C.Dim, fontSize = 13.sp)
+            },
+            confirmButton = {
+                TextButton({ fullAsk = b; restoreAsk = null }, enabled = busy == null) { Text("Полностью", color = C.Gold) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton({
+                        restoreAsk = null
+                        busy = "Восстановление…"
+                        scope.launch {
+                            try {
+                                val t = GoogleAuth.silentToken(ctx) ?: throw Exception("нужно войти заново")
+                                // 1.7: набор копий дня — финансы, знания, манифест (проверка сумм и связей)
+                                message = GoogleSync.restoreSet(t, b)
+                            } catch (e: Exception) {
+                                message = "Не удалось: ${e.message}"
+                            }
+                            offer = prefs.restoreOffer
+                            busy = null
+                        }
+                    }, enabled = busy == null) { Text("Добавить недостающее", color = C.Text) }
+                    TextButton({ restoreAsk = null }) { Text("Отмена", color = C.Dim) }
+                }
+            }
+        )
+    }
+    fullAsk?.let { b ->
+        AlertDialog(
+            onDismissRequest = { fullAsk = null }, containerColor = C.Card,
+            title = { Text("Заменить данные телефона копией от ${GoogleSync.backupLabel(b.name)}?", color = C.Text) },
+            text = {
+                Text("Сейчас на телефоне: то, что есть после установки. Оно сохранится на Диске отдельной копией, и к нему можно " +
+                    "вернуться из этого же списка. Если сохранить не получится, телефон не изменится.", color = C.Dim, fontSize = 13.sp)
             },
             confirmButton = {
                 TextButton({
-                    restoreAsk = null
-                    busy = "Восстановление…"
+                    fullAsk = null
+                    busy = "Полное восстановление… не закрывайте ZENI"
+                    message = null
                     scope.launch {
                         try {
                             val t = GoogleAuth.silentToken(ctx) ?: throw Exception("нужно войти заново")
-                            // 1.7: набор копий дня — финансы, знания, манифест (проверка сумм и связей)
-                            message = GoogleSync.restoreSet(t, b)
+                            message = GoogleSync.restoreFull(ctx, t, b)
+                            backups = try { GoogleSync.listBackups(t) } catch (_: Exception) { backups }
+                            SyncWorker.soon(ctx, 3)
                         } catch (e: Exception) {
                             message = "Не удалось: ${e.message}"
                         }
+                        offer = prefs.restoreOffer
                         busy = null
                     }
-                }) { Text("Восстановить", color = C.Gold) }
+                }) { Text("Восстановить полностью", color = C.Gold) }
             },
-            dismissButton = { TextButton({ restoreAsk = null }) { Text("Отмена", color = C.Dim) } }
+            dismissButton = { TextButton({ fullAsk = null }) { Text("Отмена", color = C.Dim) } }
         )
     }
 }
