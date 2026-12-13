@@ -4,7 +4,7 @@
 
 ## Перед началом работы
 
-1. Прочитать `AGENTS.md`, затем последнюю запись в `HANDOFF.md` и `PROJECT_STATE.md`.
+1. Прочитать `AGENTS.md`, затем `TASKS.md`, последнюю запись в `HANDOFF.md` и `PROJECT_STATE.md`.
 2. Сверить ветку и коммит из HANDOFF.md с `git log` — запись могла устареть.
 
 ## Особенности работы Claude в этом проекте

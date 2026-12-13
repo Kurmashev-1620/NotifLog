@@ -48,5 +48,8 @@ Push в `main` дополнительно публикует выпуск «ZENI
 | [ROADMAP.md](ROADMAP.md) | Что дальше |
 | [BUGS.md](BUGS.md) | Известные ошибки и ограничения |
 | [CHANGELOG.md](CHANGELOG.md) | История версий |
+| [TASKS.md](TASKS.md) | Реестр активных задач: кто, в какой ветке, статус |
+| [docs/ZENI-BRANCHES.md](docs/ZENI-BRANCHES.md) | Сравнение веток Claude и Codex, совместимость сборок |
+| [docs/SECURITY-001.md](docs/SECURITY-001.md) | План безопасной инфраструктуры |
 | [HANDOFF.md](HANDOFF.md) | Передача между сессиями: что сделано, что дальше |
 | `docs/ZENI-*.md` | Подробные журналы решений и требований по этапам |
