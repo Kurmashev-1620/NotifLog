@@ -14,6 +14,8 @@
   Светлая, Песок (светлые). Экран «Оформление» (`appearance`).
 - Иконки приложения: 6 вариантов (`mipmap-anydpi-v26/ic_launcher*.xml`) через `activity-alias` в манифесте; выбор сохраняется
   в копии. Исходники — `design/icons/`.
+- Иконки категорий и счетов — Icon Studio (1.7.5): библиотека, формы и цвета, общий стиль в «Внешнем виде»
+  (`ui/IconStudio.kt`, `ui/IconLibrary.kt`, `data/IconLook.kt`). ZENI DEV — фиолетовая иконка с плашкой DEV (`moneta/src/dev/res`).
 - Общие компоненты — `ui/DesignSystem.kt`, `ui/AppIcons.kt`, `ui/CustomIcons.kt`; диалог подтверждения удаления — `ui/DeleteConfirm.kt`.
 - Суммы: знак и цвет по типу (расход/доход/перевод), валюта рядом; выравнивание сумм категорий — `docs/ZENI-DESIGN.md` §10.
 

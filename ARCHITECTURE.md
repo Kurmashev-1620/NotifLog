@@ -1,16 +1,16 @@
 # ARCHITECTURE.md — устройство ZENI
 
-Модуль `:moneta`, пакет `com.kurmashev.moneta`, 118 файлов Kotlin. Один процесс, одна Activity на Jetpack Compose.
+Модуль `:moneta`, пакет `com.kurmashev.moneta` (ZENI 1.7.5). Один процесс, одна Activity на Jetpack Compose.
 
 ## 1. Слои и пакеты
 
 | Пакет | Назначение | Ключевые файлы |
 |---|---|---|
-| (корень) | `MonetaApp` — Application: база, DAO, настройки `Prefs` (SharedPreferences) | `MonetaApp.kt` |
-| `data` | Room-сущности и DAO, финансовая логика, копии, импорт/экспорт, курсы, бюджеты, регулярные платежи, поездки | `Entities.kt`, `AppDb.kt`, `Logic.kt`, `Store.kt`, `Backup.kt`, `Rates.kt`, `Trips.kt`, `SecretStore.kt` |
-| `push` | Слушатель уведомлений банков, разбор текста, привязка к счёту, запись операций | `PushListener.kt`, `Classifier.kt`, `PushProcessor.kt`, `AccountMatch.kt` |
+| (корень) | `MonetaApp` — Application: база, DAO, настройки `Prefs` (SharedPreferences); `Env` — ZENI или ZENI DEV | `MonetaApp.kt`, `Env.kt` |
+| `data` | Room-сущности и DAO, финансовая логика, копии (`Backup`, `PrefsBackup`), импорт/экспорт, курсы, бюджеты, регулярные платежи, поездки, журнал уведомлений (`PushLog`), преобразование операция ↔ перевод (`OpConvert`), прогресс и достижения (`Progress`), дневник (`Daily`, `Purpose`), итоги периода (`Wrapped`), иконки (`IconLook`), быстрый ввод (`QuickInput`), тестовый набор DEV (`DevSeed`) | `Entities.kt`, `AppDb.kt`, `Logic.kt`, `Store.kt`, `Backup.kt`, `Rates.kt`, `Trips.kt`, `SecretStore.kt` |
+| `push` | Слушатель уведомлений банков, разбор текста (в т.ч. покупка в другой валюте — `Fx`), привязка к счёту, запись операций и переводов, журнал | `PushListener.kt`, `Classifier.kt`, `PushProcessor.kt`, `AccountMatch.kt` |
 | `receipt` | Очередь распознавания чеков (Gemini), сохранение чека в операции, дубликаты, проверка сумм и даты | `ReceiptQueue.kt`, `ReceiptAi.kt`, `ReceiptSaver.kt`, `ReceiptPlan.kt`, `ReceiptMath.kt`, `ReceiptDate.kt`, `ReceiptDup.kt` |
-| `knowledge` | База знаний (Knowledge Engine): продавцы, товары, таксономия, правила, умная классификация | `SmartClassifier.kt`, `MerchantIdentity.kt`, `Learning.kt`, `Taxonomy.kt`, `KnowledgeDao.kt` |
+| `knowledge` | База знаний (Knowledge Engine): продавцы, товары, таксономия, правила, умная классификация; «Коллекция» (`ZeniCollection`) и «Наблюдения» (`ZeniInsights`) | `SmartClassifier.kt`, `MerchantIdentity.kt`, `Learning.kt`, `Taxonomy.kt`, `KnowledgeDao.kt` |
 | `google` | Вход Google, синхронизация с Таблицей, раскладка и оформление листов, копии на Диске, фоновая синхронизация | `GoogleAuth.kt`, `GoogleSync.kt`, `SheetRows.kt`, `SheetFormat.kt`, `Pro.kt`, `ProFormat.kt`, `Boards.kt`, `SyncWorker.kt` |
 | `ui` | Экраны Compose, дизайн-система, навигация | `ZeniActivity.kt`, `Theme.kt`, `DesignSystem.kt`, экраны `*Screen.kt` |
 | `update` | Самообновление из GitHub Releases | `Updater.kt` |
@@ -22,7 +22,8 @@
 
 `ui/ZeniActivity.kt`, Navigation Compose. Маршруты: `home`, `ops`, `scan`, `accounts`, `more` (нижняя панель),
 `add/{type}?cat=&acc=&from=&to=` (новая операция с подстановкой категории/счёта), `edit/{id}`, `transfer/{id}`, `receipt/{id}`, `account/{id}`, `categories/{type}`, `analytics`, `candles`, `budgets`,
-`recurring`, `trip`, `import`, `google`, `push`, `status`, `appearance`.
+`recurring`, `trip`, `import`, `google`, `push`, `push-log`, `push-log/{id}`, `receipt-dups`, `daily/{day}`, `wrapped`,
+`collection`, `insights`, `progress`, `calendar`, `app-icon`, `status`, `appearance`.
 
 ## 3. Деньги
 
@@ -32,11 +33,13 @@
 - Разбивка суммы чека по записям — `ReceiptPlan.allocate` (наибольшие остатки, в копейках): сумма записей всегда равна итогу.
 - Переход на целые копейки (Long) — план, не начат (`docs/ZENI-AUDIT.md` §10).
 
-## 4. База данных (Room v10)
+## 4. База данных (Room v11)
 
 Таблицы: `accounts`, `categories`, `operations`, `transfers`, `rates`, `push_inbox`, `source_rules`, `merchant_rules`,
 `receipts`, `trips`, `budgets`, `recurring`, `kn_merchant`, `kn_merchant_alias`, `kn_product`, `kn_product_alias`,
-`kn_taxon`, `kn_rule`, `kn_log`. Миграции 1→10 в `data/AppDb.kt` (`MIGRATION_x_y`), v10 добавила только таблицы `kn_*`.
+`kn_taxon`, `kn_rule`, `kn_log`, `push_log`, `push_link`, `transfer_routes`. Миграции 1→11 в `data/AppDb.kt` (`MIGRATION_x_y`):
+v10 добавила `kn_*`, v11 — журнал уведомлений (только новые таблицы; копия базы до миграции и сверка `MigrationGuard`).
+Схемы — `moneta/schemas/…/<N>.json`, реестр — `docs/decisions/DB-SCHEMAS.md`.
 
 Удаление — мягкое (`deleted = 1`, `updatedAt`), чтобы синхронизация и копии знали об удалении.
 
@@ -82,6 +85,8 @@ Pull читает по **названиям листов и столбцам** (
 Копии на Диске (`data/Backup.kt`, `GoogleSync`): JSON со всеми таблицами, правилами и настройками (`settings`: иконка,
 `tripRules`). Хранение (`data/Retention.keep`): все копии за 30 дней, затем по одной на неделю 12 недель и по одной на месяц
 12 месяцев. Фото чеков — в папке Диска «ZENI — чеки». Восстановление не дублирует записи по ID.
+Полное восстановление из копии (1.7.5): перед заменой данных текущее состояние сохраняется на Диск копией `zeni-safety-*`;
+после переустановки приложение предлагает восстановить последнюю копию. Настройки приложения — `data/PrefsBackup.kt`.
 
 ## 7. Безопасность
 
@@ -91,6 +96,25 @@ Pull читает по **названиям листов и столбцам** (
 
 ## 8. Сборка и выпуск
 
-`.github/workflows/build.yml`: на каждый push — `:moneta:testDebugUnitTest :moneta:assembleRelease`, проверка, что
-сертификат подписи совпадает с последним выпуском, artifact `ZENI-apk`. На `main` — выпуск `moneta-<N>` в Releases
-(хранятся 5 последних). `Updater` в приложении находит последний выпуск и предлагает установить APK.
+Три workflow (`.github/workflows`):
+- `ci.yml` — каждый push (кроме только документации): проверка миграций (нет пропусков, нет destructive, версия утверждена),
+  все тесты, тесты изоляции DEV, сверка схемы Room с `moneta/schemas`, сборка ZENI DEV → artifact. Ничего не публикует.
+- `release-candidate.yml` — вручную: тесты и релизная сборка с подписью выпуска, номер сборки не ниже 265,
+  `tools/release-checks.sh` (подпись совпадает с выпуском, версия базы не ниже выпущенной) → artifact `ZENI-RC-…`.
+- `release.yml` — вручную, только `main`, окружение `release`, подтверждение versionName: то же + публикация `moneta-<N>`
+  в Releases (в заметках `db: vN`), хранятся 5 последних. `Updater` в приложении находит последний выпуск.
+
+Номер сборки (`versionCode`): `ZENI_VERSION_CODE` из workflow; для выпуска — последний выпуск + 1, не ниже 265 (выше всех
+сборок, распространявшихся до 13.12.2026, максимум 264); для DEV — минуты с 01.01.2026.
+
+## 9. ZENI DEV
+
+Сборка `dev` (`moneta/build.gradle.kts`): Application ID `com.kurmashev.moneta.dev`, название «ZENI DEV», фиолетовая иконка
+(`moneta/src/dev/res`), открытый отладочный ключ `moneta/dev.keystore`, `BuildConfig.DEV = true`. Ставится рядом с ZENI;
+база и настройки отдельные (их разделяет Android). `Env.kt`: метки файлов на Диске `dev-…` и префиксы копий `zeni-dev-…` —
+DEV не находит основную таблицу и не видит/не удаляет основные копии, даже если оба приложения в одном проекте Google Cloud.
+Уведомления банков в DEV выключены (включаются на «Состояние ZENI»), обновления из GitHub выключены. Панель `ui/DevTools.kt`:
+версия, сборка, ветка, коммит, версия Room, кнопка «Очистить и создать тестовый набор» (`data/DevSeed.kt`, только DEV).
+Google в DEV работает только с отдельным OAuth-клиентом для `com.kurmashev.moneta.dev`
+(SHA-1 `CB:69:F4:DB:04:55:13:6B:AC:3B:8B:F2:D8:DD:8F:A1:2E:94:D3:85`), лучше в отдельном проекте Google Cloud.
+Тесты — `EnvTest`.

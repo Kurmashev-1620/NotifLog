@@ -1,6 +1,6 @@
-# FEATURES.md — что умеет ZENI 1.7.1
+# FEATURES.md — что умеет ZENI 1.7.5
 
-Состояние по коду ветки `main` (сборка 209). «Телефон» — проверено владельцем на устройстве; «тесты» — только автотестами.
+Состояние по коду ветки `main` (1.7.5). Статус требований ТЗ 11.12 — ROADMAP.md. «Телефон» — проверено владельцем на устройстве; «тесты» — только автотестами.
 
 | Функция | Где в коде | Проверка |
 |---|---|---|
@@ -26,6 +26,21 @@
 | Оформление: 8 палитр, 6 иконок приложения | `ui/Theme.kt`, `ui/AppearanceScreen.kt` | телефон |
 | Защита ключа Gemini (Android Keystore) | `data/SecretStore.kt` | тесты |
 | Самообновление из GitHub Releases | `update/Updater.kt` | телефон |
+| Покупка в другой валюте: списание в валюте счёта, курс банка (BANK-001) | `push/Classifier.kt`, `push/Fx.kt` | тесты |
+| Журнал банковских уведомлений, «распознать заново», связи с операциями (BANK-002) | `data/PushLog.kt`, `ui/PushLogScreen.kt` | тесты |
+| Пополнения без источника, односторонние переводы, маршруты, вторая половина перевода (BANK-003) | `push/PushProcessor.kt`, `push/PushRouting.kt` | тесты |
+| Преобразование операция ↔ перевод с предпросмотром | `data/OpConvert.kt`, `ui/ConvertDialog.kt` | тесты |
+| Защиты: кешбэк, одноразовые пароли, двойное подтверждение, дубли, однозначная склейка переводов | `push/*`, `data/AppDb.kt` | тесты (`BankSafetyTest`) |
+| Подкатегории с главной по ID, «Без подкатегории» (UI-010) | `ui/HomeScreen.kt`, `ui/CategoryScreen.kt` | телефон |
+| Icon Studio: библиотека иконок, формы, цвета, свои фото | `ui/IconStudio.kt`, `ui/IconLibrary.kt`, `data/IconLook.kt` | тесты, телефон частично |
+| Быстрый ввод и анимация сохранения | `data/QuickInput.kt`, `ui/SaveFeedback.kt` | тесты |
+| Уровни, XP, достижения, серии, задания | `data/Progress.kt`, `ui/ZeniScreens.kt` | тесты |
+| Дневник, метки назначения, календарь расходов | `data/Daily.kt`, `data/Purpose.kt`, `ui/ZeniScreens.kt` | тесты |
+| Итоги периода (Wrapped) с экспортом картинки | `data/Wrapped.kt`, `ui/WrappedScreen.kt` | тесты |
+| Коллекция товаров и магазинов, история цен | `knowledge/ZeniCollection.kt`, `ui/CollectionScreen.kt` | тесты |
+| Наблюдения по расходам (без Gemini) | `knowledge/ZeniInsights.kt`, `ui/InsightsScreen.kt` | тесты |
+| Полное восстановление из копии, предложение после переустановки, настройки в копии | `google/GoogleSync.kt`, `data/PrefsBackup.kt` | тесты |
+| ZENI DEV: тестовое приложение и тестовый набор данных | `Env.kt`, `data/DevSeed.kt`, `ui/DevTools.kt` | тесты |
 | Виджет рабочего стола | `widget/MonetaWidget.kt` | не проверялось в этой сессии |
 
 Подробные описания: чеки и Knowledge Engine — `docs/ZENI-INTELLIGENCE.md`; путешествия — `docs/ZENI-TRAVEL.md`;
