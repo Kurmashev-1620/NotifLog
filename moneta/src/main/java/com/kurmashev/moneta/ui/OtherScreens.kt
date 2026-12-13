@@ -127,7 +127,11 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
                 Chip(l, fType == k) { fType = k }
             }
             FilterMenu("Счёт", fAcc?.let { accMap[it]?.name }, accounts.map { it.id to it.name }) { fAcc = it }
-            FilterMenu("Категория", fCat?.let { catMap[it]?.name }, cats.filter { it.parentId == null }.sortedBy { it.name }.map { it.id to it.name }) { fCat = it }
+            // UI-010: в фильтре и подкатегории (по ID — одноимённые подкатегории разных категорий не смешиваются)
+            FilterMenu("Категория", fCat?.let { id -> catMap[id]?.let { fullName(it, cats) } },
+                cats.filter { it.parentId == null }.sortedBy { it.name }.flatMap { c ->
+                    listOf(c.id to c.name) + cats.filter { it.parentId == c.id }.sortedBy { it.name }.map { it.id to "    ${c.name} › ${it.name}" }
+                }) { fCat = it }
             FilterMenu("Источник", fSrc?.let { SOURCES[it] }, SOURCES.toList()) { fSrc = it }
             Chip("📷 с чеком", fReceipt) { fReceipt = !fReceipt }
             if (trips.any { !it.deleted }) FilterMenu("Путешествие", fTrip?.let { if (it == "none") "Без поездки" else tripTitle(it, trips) },
@@ -470,9 +474,12 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
     var favorite by remember { mutableStateOf(acc?.favorite ?: false) }
     var kindMenu by remember { mutableStateOf(false) }
     var iconKey by remember { mutableStateOf(acc?.icon ?: "card") }
+    var color by remember { mutableStateOf(acc?.color ?: 0xFF5CC8A0) }
+    var studio by remember { mutableStateOf(false) }
     var curMenu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     if (deleting && acc != null) { DeleteAccountFlow(acc, onCancel = { deleting = false }, onDeleted = { deleting = false; onClose() }); return }
+    if (studio) IconStudio(name.trim().ifEmpty { "Счёт" }, iconKey, color, onDismiss = { studio = false }) { k, c -> iconKey = k; color = c; studio = false }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent()
@@ -490,7 +497,7 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
             MonetaApp.dao.upsertAccount(
                 (acc ?: AccountEntity(name = name, currency = cur)).copy(
                     name = name.trim(), currency = cur, initialBalance = v, hidden = hidden,
-                    icon = iconKey, aliases = aliases.trim(), kind = kind, favorite = favorite, updatedAt = System.currentTimeMillis()
+                    icon = iconKey, color = color, aliases = aliases.trim(), kind = kind, favorite = favorite, updatedAt = System.currentTimeMillis()
                 )
             )
             onClose()
@@ -540,15 +547,17 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
                 Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     keys.forEach { k ->
-                        Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable { iconKey = k }
-                            .background(if (k == iconKey) C.Gold else Color.Transparent).padding(3.dp)) {
-                            CatIcon(k, acc?.color ?: 0xFF2C4A3F, 38)
+                        Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable { iconKey = com.kurmashev.moneta.data.IconLook.pick(iconKey, k) }
+                            .background(if (k == com.kurmashev.moneta.data.IconLook.glyphOf(iconKey)) C.Gold else Color.Transparent).padding(3.dp)) {
+                            CatIcon(if (k == com.kurmashev.moneta.data.IconLook.glyphOf(iconKey)) iconKey else k, color, 38)
                         }
                     }
                     // своё фото из галереи
                     Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(C.CardHi).clickable { photoPicker.launch("image/*") },
                         contentAlignment = Alignment.Center) { Icon(Icons.Filled.AddAPhoto, "Своё фото", tint = C.Text, modifier = Modifier.size(20.dp)) }
                 }
+                Spacer(Modifier.height(8.dp))
+                ZeniSecondaryButton("Icon Studio: иконки, стили и цвета", Modifier.fillMaxWidth(), icon = Icons.Filled.Palette) { studio = true }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(hidden, { hidden = it }, colors = CheckboxDefaults.colors(checkedColor = C.Gold, checkmarkColor = C.OnAccent))
                     Text("Не учитывать в «Итого»", color = C.Text)
@@ -575,7 +584,7 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
 
 @Composable
 fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, onCategories: () -> Unit = {}, onTrip: () -> Unit = {}, onAppearance: () -> Unit = {}, onBudgets: () -> Unit = {}, onCandles: () -> Unit = {}, onRecurring: () -> Unit = {},
-               onAnalytics: () -> Unit = {}, onStatus: () -> Unit = {}) {
+               onAnalytics: () -> Unit = {}, onStatus: () -> Unit = {}, onDaily: () -> Unit = {}, onCalendar: () -> Unit = {}, onProgress: () -> Unit = {}, onWrapped: () -> Unit = {}, onCollection: () -> Unit = {}, onInsights: () -> Unit = {}) {
     var exporting by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var base by remember { mutableStateOf(MonetaApp.instance.prefs.baseCurrency) }
@@ -596,13 +605,21 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
                     if (TripStatus.singleAt(Store.trips.value, System.currentTimeMillis()) != null) "идёт поездка" else "поездки и их полная стоимость",
                     onClick = onTrip)
             }
+            MoreGroup("ZENI") {
+                MoreRow(Icons.Filled.Today, "ZENI Daily", "как прошёл день", first = true, onClick = onDaily)
+                MoreRow(Icons.Filled.CalendarMonth, "Финансовый календарь", "активность и расходы по дням", onClick = onCalendar)
+                MoreRow(Icons.Filled.AutoAwesome, "ZENI Wrapped", "итоги за день, месяц, год и всё время", onClick = onWrapped)
+                MoreRow(Icons.Filled.Inventory2, "Коллекция", "товары, история цен и магазины", onClick = onCollection)
+                MoreRow(Icons.Filled.Insights, "Наблюдения", "что изменилось в тратах, с расчётом", onClick = onInsights)
+                if (Appearance.game) MoreRow(Icons.Filled.EmojiEvents, "Мой прогресс", "уровень, задания недели, достижения", onClick = onProgress)
+            }
             MoreGroup("Аналитика") {
                 MoreRow(Icons.Filled.Insights, "Аналитика", "сбережения и изменения", first = true, onClick = onAnalytics)
                 MoreRow(Icons.Filled.CandlestickChart, "График капитала", "динамика капитала по периодам", onClick = onCandles)
             }
             MoreGroup("Данные и синхронизация") {
                 MoreRow(Icons.Filled.CloudSync, "Google Таблица и резервная копия",
-                    when { !p.googleOn -> "не подключено"; p.needSignIn -> "нужно войти заново"; else -> p.googleEmail.ifEmpty { "подключено" } },
+                    when { p.restoreOffer -> "можно восстановить копию с Диска"; !p.googleOn -> "не подключено"; p.needSignIn -> "нужно войти заново"; else -> p.googleEmail.ifEmpty { "подключено" } },
                     first = true, onClick = onGoogle)
                 MoreRow(Icons.Filled.NotificationsActive, "Уведомления банков",
                     if (hasPushAccess(ctx)) "включено" else "выключено", onClick = onPush)

@@ -181,6 +181,7 @@ fun AppRoot() {
     val receiptsAll by remember { MonetaApp.dao.receipts() }.collectAsState(emptyList())
     val attention = receiptsAll.count { it.status in com.kurmashev.moneta.data.ReceiptStatus.ATTENTION }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = C.Bg,
         // Отступ под статус-бар каждый экран делает сам — иначе он удваивается
@@ -212,6 +213,7 @@ fun AppRoot() {
                 HomeScreen(
                     onAdd = { type -> nav.navigate("add/$type") },
                     onCategory = { id, p, off, cur -> nav.navigate("cat/$id/${p.name}/$off/${cur ?: "ALL"}") },
+                    onCategoryDirect = { id, p, off, cur -> nav.navigate("cat/$id/${p.name}/$off/${cur ?: "ALL"}?direct=true") },
                     onInbox = { nav.navigate("push") },
                     onTrip = { nav.navigate("trip") },
                     onCandles = { nav.navigate("candles") },
@@ -227,10 +229,11 @@ fun AppRoot() {
                 TripScreen(onBack = { nav.popBackStack() }, onEdit = { id -> nav.navigate("edit/$id") })
             }
             composable(
-                "cat/{id}/{p}/{off}/{cur}",
+                "cat/{id}/{p}/{off}/{cur}?direct={direct}",
                 arguments = listOf(
                     navArgument("id") { type = NavType.StringType }, navArgument("p") { type = NavType.StringType },
-                    navArgument("off") { type = NavType.IntType }, navArgument("cur") { type = NavType.StringType }
+                    navArgument("off") { type = NavType.IntType }, navArgument("cur") { type = NavType.StringType },
+                    navArgument("direct") { type = NavType.BoolType; defaultValue = false }
                 )
             ) {
                 val a = it.arguments!!
@@ -241,12 +244,18 @@ fun AppRoot() {
                     initialCur = a.getString("cur")!!.takeIf { c -> c != "ALL" },
                     onBack = { nav.popBackStack() },
                     onEdit = { id -> nav.navigate("edit/$id") },
-                    onAdd = { type, cat, from, to -> nav.navigate("add/$type?cat=$cat&from=$from&to=$to") }
+                    onAdd = { type, cat, from, to -> nav.navigate("add/$type?cat=$cat&from=$from&to=$to") },
+                    direct = a.getBoolean("direct")
                 )
             }
             composable("import") { ImportScreen(onBack = { nav.popBackStack() }) }
             composable("google") { GoogleScreen(onBack = { nav.popBackStack() }) }
-            composable("push") { PushScreen(onBack = { nav.popBackStack() }) }
+            composable("push") { PushScreen(onBack = { nav.popBackStack() }, onJournal = { nav.navigate("push-log") }) }
+            composable("push-log") { PushLogScreen(onBack = { nav.popBackStack() }, onOpen = { id -> nav.navigate("push-log/$id") }) }
+            composable("push-log/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
+                PushLogCardScreen(it.arguments?.getString("id") ?: "", onBack = { nav.popBackStack() },
+                    onOp = { id -> nav.navigate("edit/$id") }, onTransfer = { id -> nav.navigate("transfer/$id") })
+            }
             composable("ops") {
                 OperationsScreen(onEdit = { id -> nav.navigate("edit/$id") }, onTransfer = { id -> nav.navigate("transfer/$id") })
             }
@@ -268,8 +277,24 @@ fun AppRoot() {
                     onCategories = { nav.navigate("categories/EXPENSE") }, onTrip = { nav.navigate("trip") },
                     onAppearance = { nav.navigate("appearance") }, onBudgets = { nav.navigate("budgets") }, onCandles = { nav.navigate("candles") },
                     onRecurring = { nav.navigate("recurring") },
-                    onAnalytics = { nav.navigate("analytics") }, onStatus = { nav.navigate("status") })
+                    onAnalytics = { nav.navigate("analytics") }, onStatus = { nav.navigate("status") },
+                    onDaily = { nav.navigate("daily/0") }, onCalendar = { nav.navigate("calendar") },
+                    onProgress = { nav.navigate("progress") }, onWrapped = { nav.navigate("wrapped") },
+                    onCollection = { nav.navigate("collection") }, onInsights = { nav.navigate("insights") })
             }
+            composable("daily/{day}", arguments = listOf(navArgument("day") { type = NavType.LongType })) {
+                val d = it.arguments?.getLong("day") ?: 0L
+                DailyScreen(if (d == 0L) System.currentTimeMillis() else d, onBack = { nav.popBackStack() },
+                    onCalendar = { nav.navigate("calendar") }, onOpen = { id -> nav.navigate("edit/$id") },
+                    onReceipt = { id -> nav.navigate("receipt/$id") })
+            }
+            composable("wrapped") { WrappedScreen(onBack = { nav.popBackStack() }) }
+            composable("collection") {
+                CollectionScreen(onBack = { nav.popBackStack() }, onReceipt = { id -> nav.navigate("receipt/$id") }, onOp = { id -> nav.navigate("edit/$id") })
+            }
+            composable("insights") { InsightsScreen(onBack = { nav.popBackStack() }, onOp = { id -> nav.navigate("edit/$id") }) }
+            composable("progress") { ProgressScreen(onBack = { nav.popBackStack() }, onAppearance = { nav.navigate("appearance") }) }
+            composable("calendar") { FinCalendarScreen(onBack = { nav.popBackStack() }, onDay = { d -> nav.navigate("daily/$d") }) }
             composable("analytics") { AnalyticsScreen { nav.popBackStack() } }
             composable("status") { StatusScreen { nav.popBackStack() }
             }
@@ -303,14 +328,17 @@ fun AppRoot() {
                 val raw = it.arguments?.getString("id")
                 val id = raw?.takeIf { x -> !x.startsWith("new") }
                 TransferScreen(id, onType = { ty -> nav.navigate("add/$ty") { popUpTo("transfer/{id}") { inclusive = true } } },
-                    presetFrom = raw?.takeIf { x -> x.startsWith("new:") }?.removePrefix("new:")) { nav.popBackStack() }
+                    presetFrom = raw?.takeIf { x -> x.startsWith("new:") }?.removePrefix("new:"),
+                    onPushLog = { l -> nav.navigate("push-log/$l") }) { nav.popBackStack() }
             }
             composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
                 AddScreen(initialType = "EXPENSE", editId = it.arguments?.getString("id"),
                     onCategories = { nav.navigate("categories/EXPENSE") }, onReceipt = { r -> nav.navigate("receipt/$r") },
-                    onDone = { nav.popBackStack() })
+                    onPushLog = { l -> nav.navigate("push-log/$l") }, onDone = { nav.popBackStack() })
             }
         }
+    }
+    SaveBanner(Modifier.align(Alignment.Center))
     }
 }
 
@@ -333,6 +361,12 @@ fun OnboardingScreen(onDone: (String) -> Unit) {
             "Выберите основную валюту. В ней будут считаться итоги и диаграммы. " +
                 "Счета могут быть в любых валютах — суммы пересчитаются по курсу.",
             color = C.Dim, fontSize = 15.sp
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Уже пользовались ZENI? Выберите ту же валюту, затем войдите в Google (Ещё → «Google Таблица и резервная копия») — " +
+                "ZENI предложит полностью восстановить копию с Диска.",
+            color = C.Dim, fontSize = 13.sp
         )
         Spacer(Modifier.height(16.dp))
         LazyColumn(Modifier.weight(1f)) {

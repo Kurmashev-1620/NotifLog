@@ -57,7 +57,11 @@ object Appearance {
     var themeId by mutableStateOf("zeni")
     var systemDark by mutableStateOf(true)         // для темы «Как в системе»
     var flatHeader by mutableStateOf(false)        // без цветной шапки — минимализм
-    var softIcons by mutableStateOf(true)          // иконки на мягкой подложке вместо ярких кругов
+    var softIcons by mutableStateOf(true)          // иконки на мягкой подложке вместо ярких кругов (выводится из iconStyle)
+    // Icon Studio: оформление ВСЕХ иконок сразу (у категории и счёта — только символ и цвет)
+    var iconStyle by mutableStateOf("soft")        // soft | solid | gradient | outline | duo
+    var iconShape by mutableStateOf("")            // "" — как раньше (мягкие скруглённые, яркие круглые) | circle | rounded | square | none
+    var iconOutlined by mutableStateOf(false)      // символ контурный
     var calmColors by mutableStateOf(true)         // приглушённые цвета категорий
     var chart by mutableStateOf("bar")             // bar | donut
     var navLabels by mutableStateOf(true)          // подписи у вкладок внизу
@@ -66,6 +70,10 @@ object Appearance {
     var accountsGrouped by mutableStateOf(true)
     var coloredAmounts by mutableStateOf(false)    // расходы красным, доходы зелёным
     var hideAmounts by mutableStateOf(false)       // 👁 скрыть суммы
+    var saveAnim by mutableStateOf(true)           // UX-002: плашка «Операция записана» с анимацией
+    var haptics by mutableStateOf(true)            // виброотклик
+    var sounds by mutableStateOf(false)            // звук при записи (системный щелчок)
+    var game by mutableStateOf(true)               // «Мой прогресс»: уровни, опыт, достижения, задания недели
     var lockEnabled by mutableStateOf(false)       // вход по отпечатку / PIN телефона    // счета по валютам или своим порядком
 
     val palette: Palette get() = when (themeId) {
@@ -83,22 +91,34 @@ object Appearance {
         navLabels = s.getBoolean("labels", true); fontScale = s.getFloat("scale", 1f); brandFont = s.getBoolean("font", true)
         accountsGrouped = s.getBoolean("accGrouped", true); coloredAmounts = s.getBoolean("colored", false)
         hideAmounts = s.getBoolean("hide", false); com.kurmashev.moneta.data.Privacy.hide = hideAmounts; lockEnabled = s.getBoolean("lock", false)
+        saveAnim = s.getBoolean("saveAnim", true); haptics = s.getBoolean("haptics", true); sounds = s.getBoolean("sounds", false)
+        game = s.getBoolean("game", true)
         // Переход на бренд ZENI: один раз включаем фирменный вид (потом можно поменять в «Внешнем виде»)
         if (!s.getBoolean("zeniBrand", false)) {
             themeId = "zeni"; coloredAmounts = true; flatHeader = true; softIcons = true
-            s.edit().putBoolean("zeniBrand", true).apply(); save()
+            s.edit().putBoolean("zeniBrand", true).apply(); save(false)
         }
+        // Стиль иконок: раньше был только выбор «Мягкие / Яркие круги» — берём его, пока нового выбора нет
+        iconStyle = s.getString("iconStyle", null)?.takeIf { it in com.kurmashev.moneta.data.IconLook.STYLES }
+            ?: if (softIcons) com.kurmashev.moneta.data.IconLook.SOFT else com.kurmashev.moneta.data.IconLook.SOLID
+        iconShape = s.getString("iconShape", "")?.takeIf { it in com.kurmashev.moneta.data.IconLook.SHAPES } ?: ""
+        iconOutlined = s.getBoolean("iconOutlined", false)
+        softIcons = iconStyle !in listOf(com.kurmashev.moneta.data.IconLook.SOLID, com.kurmashev.moneta.data.IconLook.GRADIENT)
         // Дизайн 1.5 (ТЗ 3.7): распределение по категориям по умолчанию — горизонтальная полоса, не кольцо.
         // Один раз; дальше выбор пользователя в «Внешнем виде» сохраняется.
         if (!s.getBoolean("design15", false)) {
-            chart = "bar"; s.edit().putBoolean("design15", true).apply(); save()
+            chart = "bar"; s.edit().putBoolean("design15", true).apply(); save(false)
         }
     }
 
-    fun save() {
-        p.edit().putString("theme", themeId).putBoolean("flat", flatHeader).putBoolean("soft", softIcons)
+    /** user = false — служебное сохранение при запуске; true — владелец поменял оформление (тогда копия его не перезапишет) */
+    fun save(user: Boolean = true) {
+        if (user) p.edit().putBoolean("touched", true).apply()
+        softIcons = iconStyle !in listOf(com.kurmashev.moneta.data.IconLook.SOLID, com.kurmashev.moneta.data.IconLook.GRADIENT)
+        p.edit().putString("iconStyle", iconStyle).putString("iconShape", iconShape).putBoolean("iconOutlined", iconOutlined).putString("theme", themeId).putBoolean("flat", flatHeader).putBoolean("soft", softIcons)
             .putBoolean("calm", calmColors).putString("chart", chart).putBoolean("labels", navLabels)
-            .putFloat("scale", fontScale).putBoolean("font", brandFont).putBoolean("accGrouped", accountsGrouped).putBoolean("colored", coloredAmounts).putBoolean("hide", hideAmounts).putBoolean("lock", lockEnabled).apply()
+            .putFloat("scale", fontScale).putBoolean("font", brandFont).putBoolean("accGrouped", accountsGrouped).putBoolean("colored", coloredAmounts).putBoolean("hide", hideAmounts).putBoolean("lock", lockEnabled)
+            .putBoolean("saveAnim", saveAnim).putBoolean("haptics", haptics).putBoolean("sounds", sounds).putBoolean("game", game).apply()
     }
 }
 
@@ -228,7 +248,10 @@ val ICONS: Map<String, ImageVector> = linkedMapOf(
     "other" to Icons.Filled.MoreHoriz
 )
 
-fun icon(key: String): ImageVector = ICONS[key] ?: Icons.Filled.MoreHoriz
+fun icon(key: String): ImageVector {
+    val g = com.kurmashev.moneta.data.IconLook.glyphOf(key)
+    return ICONS[g] ?: IconLibrary.vector(g) ?: Icons.Filled.MoreHoriz
+}
 
 val PALETTE = listOf(
     0xFFF2B655, 0xFFE8774A, 0xFFE5534B, 0xFFE96A8D, 0xFFD96BB5, 0xFFC59BE8, 0xFF8C7AE6,

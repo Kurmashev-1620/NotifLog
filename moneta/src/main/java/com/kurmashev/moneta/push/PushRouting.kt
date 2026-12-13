@@ -21,13 +21,29 @@ object PushRouting {
                           val pairable: Boolean = false) : Decision()
     }
 
+    /** BANK-003: причина проверки для поступления без источника — по ней карточка предлагает выбрать назначение */
+    const val REFUND_REASON = "Возврат: исходная покупка не найдена. Выберите категорию покупки, это не доход"
+    const val TOPUP_REASON = "Пополнение без источника: это доход, перевод с вашего счёта, внесение наличных или возврат?"
+
+    /** Слова, по которым поступление — точно доход (зарплата, проценты, дивиденды…) */
+    private val CLEAR_INCOME = Regex(
+        "(зарплат|заработн|аванс|оклад|salary|payroll|стипенд|пенси|пособи|дивиденд|процент|вознагражд|преми|interest|dividend|кэшбэк|кешбэк|cashback)",
+        RegexOption.IGNORE_CASE)
+
+    /**
+     * BANK-003: «Пополнение 31 500 ₸» без источника — не обязательно доход (может быть перевод со своего счёта,
+     * внесение своих наличных, возврат покупки). Доход по умолчанию не записываем, а спрашиваем назначение.
+     */
+    fun ambiguousTopUp(text: String, p: Parsed, incomeKnown: Boolean): Boolean =
+        p.type == TxType.INCOME && p.kind == TxKind.PLAIN && !p.transfer && !incomeKnown && !CLEAR_INCOME.containsMatchIn(text)
+
     /**
      * ZENI-003/004. Сначала ищем свои счета в самом тексте (название, псевдонимы, цифры карты),
      * и только если не нашли — берём счёт, закреплённый за приложением банка.
      * Перевод между двумя найденными своими счетами — перевод, а не расход и доход.
      * Перевод, где второй счёт не свой или не найден, — на решение пользователя.
      */
-    fun decide(text: String, p: Parsed, accounts: List<AccountEntity>, ruleAccountId: String?): Decision {
+    fun decide(text: String, p: Parsed, accounts: List<AccountEntity>, ruleAccountId: String?, incomeKnown: Boolean = false): Decision {
         val found = AccountMatch.find(text, accounts).distinctBy { it.account.id }
         val ruleAcc = ruleAccountId?.let { id -> accounts.firstOrNull { it.id == id } }
         if (found.size >= 2) {
@@ -46,9 +62,23 @@ object PushRouting {
             account, pairable = account != null)
         if (account == null) return Decision.Review("Новый источник уведомлений — выберите счёт (запомню)")
         if (!p.confident || PushRouting.opType(p.type) == null) return Decision.Review("Не уверен, что это операция — проверьте", account)
-        val cur = p.currency.ifEmpty { account.currency }
+        // BANK-001: «23,20 $ (11 001,44 ₸)» — списание в валюте счёта уже указано банком, на проверку не отправляем
+        val r = p.resolve(account.currency)
+        val cur = r.currency.ifEmpty { account.currency }
         if (cur != account.currency) return Decision.Review("Валюта ${cur} не совпадает со счётом «${account.name}» (${account.currency})", account)
+        // Не считать любое пополнение доходом: без источника — на выбор назначения (сумма и счёт уже заполнены)
+        if (ambiguousTopUp(text, p, incomeKnown)) return Decision.Review(TOPUP_REASON, account)
         return Decision.Op(account)
+    }
+
+    /**
+     * Счёт, на который, скорее всего, пришло уведомление: единственный свой счёт в тексте или закреплённый за источником.
+     * Нужен до решения, чтобы выбрать сумму в валюте счёта (BANK-001). Несколько своих счетов — null.
+     */
+    fun accountHint(text: String, accounts: List<AccountEntity>, ruleAccountId: String?): AccountEntity? {
+        val found = AccountMatch.find(text, accounts).distinctBy { it.account.id }
+        if (found.size >= 2) return null
+        return found.singleOrNull()?.account ?: ruleAccountId?.let { id -> accounts.firstOrNull { it.id == id } }
     }
 
     /** Название продавца не должно быть названием своего счёта («Kaspi Gold» — счёт, а не магазин) */

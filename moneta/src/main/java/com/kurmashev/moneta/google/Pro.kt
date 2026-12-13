@@ -80,9 +80,9 @@ object Pro {
      *  Назначенный владельцем тип всегда важнее. Счёт попадает ровно в одну группу. */
     fun autoGroup(a: AccountEntity): Group? = when {
         a.kind.isNotEmpty() -> null
-        a.icon == "invest" -> Group.INVEST
-        a.icon == "crypto" -> Group.CRYPTO
-        a.icon == "savings" || a.name.lowercase().let { n -> listOf("депозит", "вклад", "накоп", "сбереж", "deposit").any { n.contains(it) } } -> Group.SAVINGS
+        com.kurmashev.moneta.data.IconLook.roleOf(a.icon) == "invest" -> Group.INVEST
+        com.kurmashev.moneta.data.IconLook.roleOf(a.icon) == "crypto" -> Group.CRYPTO
+        com.kurmashev.moneta.data.IconLook.roleOf(a.icon) == "savings" || a.name.lowercase().let { n -> listOf("депозит", "вклад", "накоп", "сбереж", "deposit").any { n.contains(it) } } -> Group.SAVINGS
         a.name.lowercase().contains("invest") || a.name.lowercase().contains("инвест") -> Group.INVEST
         a.currency.uppercase() in setOf("USDT", "USDC", "BTC", "ETH", "TON", "BNB", "SOL") ||
             a.name.lowercase().let { n -> listOf("binance", "bybit", "okx", "binx", "kucoin", "htx", "trust wallet", "metamask", "крипт", "crypto").any { n.contains(it) } } -> Group.CRYPTO

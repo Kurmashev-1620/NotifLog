@@ -1,5 +1,6 @@
 package com.kurmashev.moneta.data
 
+import androidx.room.withTransaction
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -163,8 +164,65 @@ object Backup {
         )
     }
 
+    /**
+     * Настройки для раздела settings копии: иконка приложения, режимы поездок, «Мой прогресс», оформление (в т.ч. порядок
+     * и свёрнутость счетов), метки назначения, настройки приложения (белый список), Icon Studio, свой период, свои фото-иконки.
+     * Ключи и пароли сюда не попадают.
+     */
+    fun currentSettings(): Map<String, String> {
+        val app = com.kurmashev.moneta.MonetaApp.instance
+        return listOfNotNull(com.kurmashev.moneta.ui.AppIcons.savedId(app)?.let { "appIcon" to it },
+            app.prefs.tripRules.takeIf { it.isNotBlank() }?.let { "tripRules" to it },
+            PrefsBackup.GAME to PrefsBackup.export(app, PrefsBackup.GAME),
+            PrefsBackup.APPEARANCE to PrefsBackup.export(app, PrefsBackup.APPEARANCE),
+            Purpose.PREFS to Purpose.export(app),
+            PrefsBackup.APP to PrefsBackup.export(app, PrefsBackup.APP, PrefsBackup.APP_KEYS),
+            PrefsBackup.ICONSTUDIO to PrefsBackup.export(app, PrefsBackup.ICONSTUDIO),
+            PrefsBackup.PERIOD to PrefsBackup.export(app, PrefsBackup.PERIOD),
+            PrefsBackup.ICON_FILES to PrefsBackup.exportIconFiles(app)).toMap()
+    }
+
+    /**
+     * Полное восстановление (замена данных телефона данными копии). Вызывать только после того, как текущее состояние
+     * сохранено отдельной копией. В одной транзакции: счета, категории, операции, переводы, поездки, бюджеты, регулярные
+     * платежи и правила стираются и берутся из копии (вместе с порядком счетов и категорий); база знаний о продавцах и
+     * товарах — тоже из копии (группы и журнал остаются). Чеки телефона остаются, недостающие добавляются из копии.
+     * Правила, которых нет в копии (заведены уже на этом телефоне), сохраняются: категория ищется по названию.
+     * Возвращает число восстановленных записей и отчёт базы знаний (null — знаний нет или копия знаний не прошла проверку).
+     */
+    suspend fun replaceAll(db: AppDb, c: Content, knText: String?): Pair<Int, com.kurmashev.moneta.knowledge.KnowledgeBackup.Report?> {
+        val dao = db.dao()
+        var n = 0
+        var rep: com.kurmashev.moneta.knowledge.KnowledgeBackup.Report? = null
+        db.withTransaction {
+            val curCats = dao.categoriesOnce().associateBy { it.id }
+            val backupCats = c.categories.filter { !it.deleted }
+            val haveM = c.merchantRules.map { it.merchant to it.type }.toHashSet()
+            val extraM = dao.merchantRulesOnce().filter { (it.merchant to it.type) !in haveM }.map { r ->
+                val name = curCats[r.categoryId]?.name
+                val target = backupCats.firstOrNull { it.id == r.categoryId } ?: name?.let { nm ->
+                    backupCats.filter { it.type == r.type && it.name.trim().equals(nm.trim(), true) }.singleOrNull()
+                }
+                if (target != null) r.copy(categoryId = target.id) else r
+            }
+            val haveS = c.sourceRules.map { it.sourceKey }.toHashSet()
+            val extraS = dao.sourceRulesOnce().filter { it.sourceKey !in haveS }
+            dao.eraseOperations(); dao.eraseTransfers(); dao.eraseRecurring(); dao.eraseBudgets()
+            dao.eraseTrips(); dao.eraseCategories(); dao.eraseAccounts()
+            dao.clearMerchantRules(); dao.eraseSourceRules()
+            n = restore(dao, c.copy(merchantRules = c.merchantRules + extraM, sourceRules = c.sourceRules + extraS), full = true)
+            if (knText != null) {
+                val kn = db.kn()
+                kn.eraseRules(); kn.eraseProductAliases(); kn.eraseProducts(); kn.eraseMerchantAliases(); kn.eraseMerchants()
+                val live = dao.categoriesOnce().filter { !it.deleted }.map { it.id }.toHashSet()
+                rep = com.kurmashev.moneta.knowledge.KnowledgeBackup.restore(kn, knText) { it in live }
+            }
+        }
+        return n to rep
+    }
+
     /** Слияние: из копии берём запись, если её нет на телефоне или в копии она новее. Ничего не удаляем. */
-    suspend fun restore(dao: MonetaDao, c: Content): Int {
+    suspend fun restore(dao: MonetaDao, c: Content, full: Boolean = false): Int {
         var n = 0
         val issues = ArrayList<RestoreIssues.Issue>()
         // 1.7: сравнение — со всеми записями телефона, включая удалённые и закрытые: удалённое на телефоне
@@ -220,6 +278,22 @@ object Backup {
         DupDecisions.merge(c.dupDecisions)
         // v7: иконка приложения; неизвестный идентификатор — классическая (AppIcons.parse)
         c.settings["tripRules"]?.let { TripRules.merge(it) }          // режимы привязки поездок: свои не перезаписываются
+        val app = com.kurmashev.moneta.MonetaApp.instance
+        c.settings[PrefsBackup.GAME]?.let { PrefsBackup.mergeGame(app, it) }   // «Мой прогресс»: объединение, ничего не теряется
+        c.settings[Purpose.PREFS]?.let { Purpose.merge(app, it) }             // метки назначения: свои на телефоне главнее
+        c.settings[PrefsBackup.APPEARANCE]?.let {                                // оформление: только если на телефоне его не меняли
+            // (полное восстановление — всегда: порядок и вид счетов, тема, стиль иконок)
+            if (PrefsBackup.restoreAppearance(app, it, force = full)) try { com.kurmashev.moneta.ui.Appearance.load() } catch (_: Exception) {}
+        }
+        // 1.7.5: настройки приложения, Icon Studio, свой период, фото-иконки. Обычное восстановление — только недостающее
+        c.settings[PrefsBackup.APP]?.let { PrefsBackup.restorePrefs(app, PrefsBackup.APP, it, overwrite = full, only = PrefsBackup.APP_KEYS) }
+        c.settings[PrefsBackup.ICONSTUDIO]?.let { PrefsBackup.restorePrefs(app, PrefsBackup.ICONSTUDIO, it, overwrite = full) }
+        c.settings[PrefsBackup.PERIOD]?.let { PrefsBackup.restorePrefs(app, PrefsBackup.PERIOD, it, overwrite = full) }
+        c.settings[PrefsBackup.ICON_FILES]?.let {
+            if (PrefsBackup.restoreIconFiles(app, it, overwrite = full) > 0) try { com.kurmashev.moneta.ui.IconFiles.clearCache() } catch (_: Exception) {}
+        }
+        // основная валюта: суммы операций копии посчитаны в её валюте — при полном восстановлении берём её
+        if (full && c.base.isNotBlank() && c.base != app.prefs.baseCurrency) app.prefs.baseCurrency = c.base
         c.settings["appIcon"]?.let { id ->
             try { com.kurmashev.moneta.ui.AppIcons.apply(com.kurmashev.moneta.MonetaApp.instance, id) } catch (_: Exception) {}
         }

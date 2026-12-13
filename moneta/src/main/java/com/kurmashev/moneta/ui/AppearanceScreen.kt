@@ -69,8 +69,8 @@ fun AppearanceScreen(onAppIcon: () -> Unit = {}, onBack: () -> Unit) {
             Segmented(listOf("Цветные: + зелёные, − красные" to true, "Обычные" to false), Appearance.coloredAmounts) { set { Appearance.coloredAmounts = it } }
             Section("Шапка экранов")
             Segmented(listOf("Цветная" to false, "Минимальная" to true), Appearance.flatHeader) { set { Appearance.flatHeader = it } }
-            Section("Иконки категорий")
-            Segmented(listOf("Мягкие" to true, "Яркие круги" to false), Appearance.softIcons) { set { Appearance.softIcons = it } }
+            Section("Иконки")
+            IconStyleSettings { Appearance.save() }
             Section("Цвета категорий")
             Segmented(listOf("Спокойные" to true, "Как есть" to false), Appearance.calmColors) { set { Appearance.calmColors = it } }
             Section("Диаграмма на главной")
@@ -81,6 +81,19 @@ fun AppearanceScreen(onAppIcon: () -> Unit = {}, onBack: () -> Unit) {
             Segmented(listOf("A−" to 0.9f, "A" to 1f, "A+" to 1.12f, "A++" to 1.25f), Appearance.fontScale) { set { Appearance.fontScale = it } }
             Section("Шрифт")
             Segmented(listOf("Manrope" to true, "Системный" to false), Appearance.brandFont) { set { Appearance.brandFont = it } }
+            Section("После записи операции")
+            Segmented(listOf("Плашка с анимацией" to true, "Без анимации" to false), Appearance.saveAnim) { set { Appearance.saveAnim = it } }
+            Section("Виброотклик")
+            Segmented(listOf("Включён" to true, "Выключен" to false), Appearance.haptics) { set { Appearance.haptics = it } }
+            Section("Звук при записи")
+            Segmented(listOf("Выключен" to false, "Короткий сигнал" to true), Appearance.sounds) { set { Appearance.sounds = it }; if (it) SaveSound.play() }
+            Text("Если в системе включено «Удалить анимации», карточка появляется без движения. Сигнал звучит по громкости мультимедиа.",
+                color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            Section("Мой прогресс: уровни и достижения")
+            Segmented(listOf("Включён" to true, "Выключен" to false), Appearance.game) { set { Appearance.game = it } }
+            Text("Опыт начисляется за аккуратный учёт: записи, чеки, сверки и обзоры. Траты на него не влияют. " +
+                "Выключите, если не нужно, — данные учёта от этого не меняются.",
+                color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(24.dp))
             Text("Настройки сохраняются сразу и действуют на всех экранах.", color = C.Dim, fontSize = 12.sp,
                 modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)

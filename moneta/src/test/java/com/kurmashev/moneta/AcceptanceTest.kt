@@ -31,6 +31,9 @@ import org.robolectric.annotation.Config
  * миграция v7 → v8 на данных, подтверждение чека (идемпотентность, одно списание, привязка к уведомлению, удаление),
  * обработка уведомлений через PushProcessor с базой (счёт из заголовка, перевод из двух уведомлений, чек → уведомление).
  */
+
+/** Таблицы журнала уведомлений появились в v11 — в схемах более ранних версий их нет */
+private val V11_TABLES = listOf("push_log", "push_link", "transfer_routes")
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AcceptanceTest {
@@ -55,7 +58,7 @@ class AcceptanceTest {
         }
         tmp.close()
         val added = listOf("aliases", "accountId`, `toAccountId", "reason", "status", "attempts", "error", "resultJson", "model", "createdAt", "checksum")
-        return sql.map { s ->
+        return sql.filter { s -> V11_TABLES.none { s.contains("`$it`") } }.map { s ->
             var t = s
             if (t.contains("TABLE `accounts`")) t = t.replace(Regex(",\\s*`aliases` TEXT NOT NULL"), "")
                 .replace(Regex(",\\s*`kind` TEXT NOT NULL"), "").replace(Regex(",\\s*`favorite` INTEGER NOT NULL"), "")
@@ -83,7 +86,7 @@ class AcceptanceTest {
 
         // Room откроет базу v7, выполнит все миграции и сверит схему с сущностями — при расхождении будет исключение
         val db = Room.databaseBuilder(ctx, AppDb::class.java, "mig.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
             .allowMainThreadQueries().build()
         val d = db.dao()
         val a = d.accountsOnce().single()

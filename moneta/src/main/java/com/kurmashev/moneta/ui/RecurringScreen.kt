@@ -134,7 +134,7 @@ private fun RecurringDialog(r: RecurringEntity?, s: Recurring.Suggestion?, onClo
     var catMenu by remember { mutableStateOf(false) }
     val acc = accounts.firstOrNull { it.id == accId } ?: accounts.firstOrNull()
     val typeCats = cats.filter { it.type == type && it.parentId == null }
-    val cat = typeCats.firstOrNull { it.id == catId } ?: typeCats.firstOrNull { it.icon == "bills" || it.icon == "home" } ?: typeCats.firstOrNull()
+    val cat = typeCats.firstOrNull { it.id == catId } ?: typeCats.firstOrNull { com.kurmashev.moneta.data.IconLook.roleOf(it.icon).let { r -> r == "bills" || r == "home" } } ?: typeCats.firstOrNull()
 
     AlertDialog(
         onDismissRequest = onClose, containerColor = C.Card,

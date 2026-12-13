@@ -59,6 +59,7 @@ fun AddScreen(
     initialType: String, editId: String?, onTransfer: () -> Unit = {}, onCategories: () -> Unit = {},
     presetCategory: String? = null, presetAccount: String? = null, viewFrom: Long = 0L, viewTo: Long = 0L,
     onReceipt: (String) -> Unit = {},
+    onPushLog: (String) -> Unit = {},
     onDone: () -> Unit
 ) {
     val dao = MonetaApp.dao
@@ -88,6 +89,7 @@ fun AddScreen(
     var saving by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<OperationEntity?>(null) }
     var askDelete by remember { mutableStateOf(false) }
+    var convert by remember { mutableStateOf(false) }
     var accDialog by remember { mutableStateOf(false) }
     var calcOpen by remember { mutableStateOf(false) }
     var allCats by remember { mutableStateOf(false) }
@@ -121,9 +123,9 @@ fun AddScreen(
 
     val account = accounts.firstOrNull { it.id == accountId } ?: accounts.firstOrNull()
     // предложение поездки для новой операции: пересчитывается при смене даты, счёта и категории, пока владелец не выбрал сам
-    LaunchedEffect(date, account?.id, categoryId, trips) {
+    LaunchedEffect(date, account?.id, categoryId, trips, comment) {
         if (editId == null && !tripTouched) {
-            val s = TripRules.suggest(date, account, categoryId, false, trips, Store.ops.value)
+            val s = TripRules.suggest(date, account, categoryId, false, trips, Store.ops.value, comment, cats)
             tripId = s?.takeIf { it.confident }?.trip?.id; tripOffer = s?.trip?.id
         }
     }
@@ -186,13 +188,26 @@ fun AddScreen(
         saving = true
         scope.launch {
             val e = editing
-            if (e != null && e.source == Source.PUSH && e.categoryId != op.categoryId && op.comment.isNotBlank()) {
-                dao.upsertMerchantRule(MerchantRuleEntity(op.comment.trim().lowercase(), op.type, op.categoryId))
+            val placed = try {
+                if (e != null && e.source == Source.PUSH && e.categoryId != op.categoryId && op.comment.isNotBlank()) {
+                    dao.upsertMerchantRule(MerchantRuleEntity(op.comment.trim().lowercase(), op.type, op.categoryId))
+                }
+                // «#Проезд» в комментарии (или тег из импорта) → подкатегория «Проезд» выбранной категории,
+                // если подкатегория не выбрана вручную
+                TagsToSubs.place(dao, op).also { dao.upsertOperation(it) }
+            } catch (x: Exception) {
+                // UX-002: при неуспешной записи подтверждения нет
+                saving = false; Haptic.error(hView)
+                Toast.makeText(ctx, "Не удалось сохранить операцию", Toast.LENGTH_LONG).show()
+                return@launch
             }
-            // «#Проезд» в комментарии (или тег из импорта) → подкатегория «Проезд» выбранной категории,
-            // если подкатегория не выбрана вручную
-            dao.upsertOperation(TagsToSubs.place(dao, op))
-            Haptic.success(hView)
+            // UX-002: подтверждение — только после записи; экран закрывается сразу, плашка не задерживает
+            val lines = try {
+                SaveSummary.build(placed, e != null, dao.categoriesOnce(), dao.operationsOnce(), Store.budgets.value,
+                    Store.rates.value, Store.trips.value, base)
+                    .let { l -> if (e == null && Appearance.game && Progress.settings(com.kurmashev.moneta.MonetaApp.instance).showXp && placed.receiptId == null && placed.amount != 0.0) l.copy(xp = Progress.XP_OP) else l }
+            } catch (_: Exception) { null }
+            if (lines != null) SaveFeedback.post(hView, lines) else Haptic.success(hView)
             prefs.lastAccountId = account.id
             // открыт старый период, а запись — на сегодня: подскажем, где её искать (дату тайно не меняем)
             if (viewTo > 0 && editing == null && (op.date < viewFrom || op.date >= viewTo))
@@ -303,6 +318,28 @@ fun AddScreen(
                         Text(symbol(base) + if (amount != null && rate != null) "  ≈ ${money(amount * rate, base)}" else "",
                             color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
                         IconButton({ rateOpen = false }) { Icon(Icons.Filled.Check, "Готово", tint = C.Gold) }
+                    }
+                }
+
+                // ---- UX-003: быстрый ввод — частые покупки. Нажатие только заполняет форму, записывает «Сохранить» ----
+                if (editId == null) {
+                    val tpl = remember(allOps, type, cats) {
+                        QuickInput.templates(allOps, type).filter { t -> cats.any { it.id == t.categoryId && !it.deleted } }
+                    }
+                    if (tpl.isNotEmpty()) {
+                        Label("Быстро: частые покупки")
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            tpl.forEach { t ->
+                                val name = if (t.comment.length > 18) t.comment.take(17) + "…" else t.comment
+                                ZeniFilterChip("$name · ${money(t.amount, t.currency)}", t.comment == comment.trim() && t.categoryId == categoryId) {
+                                    categoryId = t.categoryId; comment = t.comment; subSearch = null
+                                    val acc = accounts.firstOrNull { it.id == t.accountId }
+                                    if (acc != null && acc.id != account?.id) { accountId = acc.id; rateEdited = false }
+                                    // сумму подставляем, только если её ещё не ввели и валюта та же
+                                    if (expr.isBlank() && (acc ?: account)?.currency == t.currency) expr = money(t.amount).replace(" ", "")
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -432,6 +469,19 @@ fun AddScreen(
                 // ---- Комментарий ----
                 Label("Комментарий")
                 BasicField(comment, { comment = it }, "Магазин, заметка…", Modifier.fillMaxWidth())
+                // UX-003: прежние записи с таким продавцом — категория и подкатегория одним нажатием
+                if (comment.trim().length >= 2) {
+                    val hints = remember(allOps, type, comment, categoryId) {
+                        QuickInput.matches(allOps, type, comment).filter { t -> t.categoryId != categoryId && cats.any { it.id == t.categoryId && !it.deleted } }
+                    }
+                    if (hints.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        hints.forEach { t ->
+                            val c = cats.first { it.id == t.categoryId }
+                            Pill("${t.comment} → ${fullName(c, cats)}", false) { categoryId = t.categoryId; comment = t.comment; subSearch = null }
+                        }
+                    }
+                }
 
                 // UI-006: продавец и связанный чек — если операция пришла из чека
                 val rid = editing?.receiptId
@@ -451,6 +501,30 @@ fun AddScreen(
                         }
                     }
                 }
+                // BANK-002: операция записана по уведомлению банка — переход к нему в журнале
+                editing?.let { e ->
+                    val pushLogs by remember(e.id) { dao.logsOfRef(e.id) }.collectAsState(emptyList())
+                    pushLogs.forEach { pl -> PushLogLink(pl) { onPushLog(pl.id) } }
+                    // BANK-003 ч.2: доход/расход, который на деле перевод или возврат — изменить с предпросмотром
+                    if ((e.type == OpType.INCOME || e.type == OpType.EXPENSE) && OpConvert.blockReason(e) == null) {
+                        ConvertLink(if (e.type == OpType.INCOME) "Это не доход? Перевод или возврат" else "Это не расход? Перевод на свой счёт") { convert = true }
+                        if (convert) ConvertOpDialog(e, onDismiss = { convert = false }) { convert = false; onDone() }
+                    }
+                }
+                // BANK-001: покупка в другой валюте — исходная стоимость и фактический курс банка из уведомления
+                editing?.let { e -> com.kurmashev.moneta.push.Fx.parse(e.tags)?.let { fx ->
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card)
+                        .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.CurrencyExchange, null, tint = C.Gold)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Покупка: ${money(fx.amount, fx.currency)}", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, style = Tnum)
+                            Text("Списано ${money(e.amount, e.currency)} · курс банка ${String.format(java.util.Locale("ru"), "%.2f", fx.rate)} ${symbol(e.currency)} за 1 ${symbol(fx.currency)}",
+                                color = C.Dim, fontSize = 12.sp, style = Tnum)
+                        }
+                    }
+                } }
                 Spacer(Modifier.height(8.dp))
             }
 

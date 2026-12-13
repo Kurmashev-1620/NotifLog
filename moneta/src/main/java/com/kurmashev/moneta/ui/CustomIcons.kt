@@ -132,6 +132,9 @@ object IconFiles {
     private val cache = HashMap<String, ImageBitmap?>()
     private fun dir(ctx: Context) = File(ctx.filesDir, "icons").apply { mkdirs() }
 
+    /** После восстановления иконок из копии — перечитать файлы */
+    fun clearCache() = cache.clear()
+
     fun load(key: String): ImageBitmap? = cache.getOrPut(key) {
         val f = File(dir(MonetaApp.instance), key.removePrefix("img:") + ".webp")
         if (f.exists()) BitmapFactory.decodeFile(f.path)?.asImageBitmap() else null

@@ -30,6 +30,9 @@ import org.robolectric.annotation.Config
  * нормализация и единицы, поиск товаров и продавцов, дерево групп, правила, журнал, копия знаний и манифест.
  * Товары и продавцы в тестах — тестовые (в рабочую базу ничего не добавляется).
  */
+
+/** Таблицы журнала уведомлений появились в v11 — в схемах более ранних версий их нет */
+private val V11_TABLES = listOf("push_log", "push_link", "transfer_routes")
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class KnowledgeTest {
@@ -58,7 +61,7 @@ class KnowledgeTest {
             while (c.moveToNext()) sql += c.getString(0)
         }
         tmp.close()
-        return sql.filter { !it.contains("`kn_") && !it.contains(" kn_") }.also { l -> assertTrue(l.none { it.contains("kn_") }) }
+        return sql.filter { s -> V11_TABLES.none { s.contains("`$it`") } }.filter { !it.contains("`kn_") && !it.contains(" kn_") }.also { l -> assertTrue(l.none { it.contains("kn_") }) }
     }
 
     private fun fillV9(w: SupportSQLiteDatabase) {
@@ -101,7 +104,7 @@ class KnowledgeTest {
         assertEquals(sizeBefore, ctx.getDatabasePath(name).length())
         // миграция Room (проверяет схему kn_* целиком)
         val m = Room.databaseBuilder(ctx, AppDb::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
             .allowMainThreadQueries().build()
         MigrationGuard.afterOpen(ctx, m, name)
         val r = MigrationGuard.report(ctx, name)!!
@@ -439,7 +442,7 @@ class KnowledgeTest {
         assertFalse("незавершённое — нет", "o-uncommitted" in ids)
         // копия пригодна для восстановления: открывается Room и проходит миграцию с теми же данными
         val m = Room.databaseBuilder(ctx, AppDb::class.java, dst.path)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
             .allowMainThreadQueries().build()
         runBlocking { assertTrue(m.dao().operationsOnce().any { it.id == "o-wal" }) }
         m.close()
@@ -454,7 +457,7 @@ class KnowledgeTest {
         MigrationGuard.beforeOpen(ctx, name)
         assertEquals("ok", MigrationGuard.report(ctx, name)?.snapshotCheck ?: p.getString(MigrationGuard.key(MigrationGuard.SNAPSHOT_OK, name), null))
         val m = Room.databaseBuilder(ctx, AppDb::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
             .allowMainThreadQueries().build()
         // имитация порчи при обновлении: изменились сумма одной операции и курс
         m.openHelper.writableDatabase.execSQL("UPDATE operations SET amount = 650.26 WHERE id = 'o1'")

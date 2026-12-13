@@ -39,8 +39,39 @@ data class Parsed(
     /** Отдельно указанная комиссия («комиссия 150 ₸») — не входит в amount */
     val fee: Double = 0.0,
     /** Похоже на перевод (между счетами или другому человеку) */
-    val transfer: Boolean = false
+    val transfer: Boolean = false,
+    /**
+     * BANK-001. Вторая сумма в другой валюте рядом с основной: «23,20 $ (11 001,44 ₸)».
+     * Какая из них — списание со счёта, решает [resolve] по валюте счёта (или валюте остатка).
+     */
+    val alt: Pair<Double, String>? = null,
+    /** Валюта доступного остатка («Доступно: 25 127,40 ₸») — подсказка, в какой валюте счёт */
+    val balanceCurrency: String = "",
+    /** Исходная сумма покупки в другой валюте, когда списание со счёта известно (23,20 USD) */
+    val origAmount: Double? = null,
+    val origCurrency: String = "",
+    /** Валюта комиссии, если указана рядом с ней («комиссия 1 110 ₸»); пусто — не указана */
+    val feeCurrency: String = ""
 ) {
+    /** Фактический курс банка: сколько единиц валюты счёта за единицу валюты покупки (11 001,44 / 23,20 = 474,20) */
+    val bankRate: Double?
+        get() = origAmount?.takeIf { it > 0.0 && amount > 0.0 }?.let { amount / it }
+
+    /**
+     * BANK-001. Две суммы в разных валютах → списание = сумма в валюте счёта, другая — исходная стоимость покупки.
+     * Валюта счёта: известный счёт, иначе валюта доступного остатка. Не узнали — без изменений (пойдёт на проверку).
+     * Рыночный курс здесь не используется: курс — только из двух сумм банка.
+     */
+    fun resolve(accountCurrency: String?): Parsed {
+        val a = alt ?: return this
+        val target = accountCurrency?.takeIf { it.isNotEmpty() } ?: balanceCurrency.takeIf { it.isNotEmpty() } ?: return this
+        return when (target) {
+            currency -> copy(alt = null, origAmount = a.first, origCurrency = a.second)
+            a.second -> copy(amount = a.first, currency = a.second, alt = null, origAmount = amount, origCurrency = currency)
+            else -> this
+        }
+    }
+
     /** Уверенно финансовое — сразу в операции, иначе — на проверку */
     val confident: Boolean
         get() = score >= Classifier.CONFIRM_SCORE && type != TxType.UNKNOWN
@@ -59,6 +90,11 @@ object Classifier {
 
     private val CUR_NUM = Regex("(?<!\\p{L})$CUR\\s?:?\\s?$NUM")
     private val NUM_CUR = Regex("$NUM\\s?$CUR(?!\\p{L})")
+    // Вторая сумма той же операции: «(…)», «/ …», «≈ …», «= …» без других слов между суммами
+    private val PAIR_PAREN = Regex("\\s*\\(\\s*[≈~]?\\s*")
+    private val PAIR_SEP = Regex("\\s*[/≈=]\\s*")
+    // Валюта сразу после суммы остатка: «Доступно: 25 127,40 ₸»
+    private val BAL_CUR = Regex("^\\s?$CUR(?!\\p{L})")
     private val AMOUNT_WORD = Regex("(amount|amt|сумма|сумму)[^\\d]{0,10}$NUM")
     private val BALANCE =
         Regex("(avl\\.? ?bal|available balance|balance|bal\\.|bal:|баланс|остаток|доступно)[^\\d]{0,20}$NUM")
@@ -166,15 +202,16 @@ object Classifier {
         val bal = BALANCE.find(t)
         val balance = bal?.groupValues?.last()?.let { parseNum(it) }
         val balRange = bal?.range
+        val balanceCurrency = balRange?.let { r -> BAL_CUR.find(t.substring(r.last + 1))?.groupValues?.get(1)?.let { normCurrency(it) } } ?: ""
 
-        data class Hit(val start: Int, val numRange: IntRange, val num: String, val cur: String)
+        data class Hit(val start: Int, val end: Int, val numRange: IntRange, val num: String, val cur: String)
 
         val hits = ArrayList<Hit>()
         CUR_NUM.findAll(t).forEach { m ->
-            hits.add(Hit(m.range.first, m.groups[2]!!.range, m.groupValues[2], m.groupValues[1]))
+            hits.add(Hit(m.range.first, m.range.last + 1, m.groups[2]!!.range, m.groupValues[2], m.groupValues[1]))
         }
         NUM_CUR.findAll(t).forEach { m ->
-            hits.add(Hit(m.range.first, m.groups[1]!!.range, m.groupValues[1], m.groupValues[2]))
+            hits.add(Hit(m.range.first, m.range.last + 1, m.groups[1]!!.range, m.groupValues[1], m.groupValues[2]))
         }
         hits.sortBy { it.start }
         val inBalance = { r: IntRange -> balRange != null && r.first >= balRange.first && r.last <= balRange.last }
@@ -199,6 +236,8 @@ object Classifier {
 
         var amount: Double
         val currency: String
+        var alt: Pair<Double, String>? = null
+        var pairEnd = -1
         if (hit != null) {
             amount = parseNum(hit.num) ?: return null
             currency = normCurrency(hit.cur)
@@ -206,6 +245,22 @@ object Classifier {
                 val fees = clean.filter { it.start > subtotal.start && FEE_LABEL.containsMatchIn(label(it)) }
                 amount += fees.sumOf { parseNum(it.num) ?: 0.0 }
                 estimated = true // итог посчитан, а не взят из текста — пусть пользователь проверит
+            } else {
+                // BANK-001: сразу за суммой — та же операция в другой валюте, в скобках или через «/», «≈», «=»:
+                // «Покупка: 23,20 $ (11 001,44 ₸)». Скобки сами по себе не доказательство: нужна другая валюта,
+                // ничего между суммами, и это не комиссия/остаток.
+                val next = clean.getOrNull(clean.indexOf(hit) + 1)
+                if (next != null && next !in feeHits && next.start >= hit.end) {
+                    val between = t.substring(hit.end, next.start)
+                    val after = t.substring(next.end)
+                    val paired = (PAIR_PAREN.matches(between) && after.trimStart().startsWith(")")) || PAIR_SEP.matches(between)
+                    val c2 = normCurrency(next.cur)
+                    val a2 = parseNum(next.num)
+                    if (paired && currency.isNotEmpty() && c2.isNotEmpty() && c2 != currency && a2 != null && a2 > 0.0) {
+                        alt = a2 to c2
+                        pairEnd = next.end + after.indexOf(')').let { if (it >= 0 && PAIR_PAREN.matches(between)) it + 1 else 0 }
+                    }
+                }
             }
         } else {
             val aw = AMOUNT_WORD.find(t) ?: return null   // суммы нет — не финансовое
@@ -260,10 +315,16 @@ object Classifier {
         if (estimated) score -= 3 // посчитанный итог — всегда на проверку
         if (score <= 0) return null
 
-        val fee = if (kind == TxKind.PLAIN && finalType == TxType.EXPENSE && total == null && subtotal == null && hit !in feeHits)
-            feeHits.firstOrNull()?.let { parseNum(it.num) } ?: 0.0 else 0.0
+        // комиссия отдельной суммой — у покупки и у снятия наличных (за границей банк часто берёт её отдельно)
+        val feeHit = if ((kind == TxKind.PLAIN || kind == TxKind.WITHDRAWAL) && finalType == TxType.EXPENSE &&
+            total == null && subtotal == null && hit !in feeHits) feeHits.firstOrNull() else null
+        val fee = feeHit?.let { parseNum(it.num) } ?: 0.0
+        val feeCurrency = feeHit?.let { normCurrency(it.cur) } ?: ""
         val transfer = kind == TxKind.PLAIN && TRANSFER.containsMatchIn(t)
-        return Parsed(amount, currency, finalType, balance, merchant(orig, finalType, title, app), score, kind, fee, transfer)
+        // продавец после пары сумм: «23,20 $ (11 001,44 ₸)\nOPENAI *CHATGPT SUBSCR» — только если обычным способом не нашли
+        val shop = merchant(orig, finalType, title, app).ifEmpty { if (pairEnd in 1..orig.length) afterPair(orig.substring(pairEnd)) else "" }
+        return Parsed(amount, currency, finalType, balance, shop, score, kind, fee, transfer,
+            alt = alt, balanceCurrency = balanceCurrency, feeCurrency = feeCurrency)
     }
 
     private fun firstIndex(t: String, en: Regex, ru: List<String>): Int {
@@ -303,6 +364,15 @@ object Classifier {
         // Раньше здесь подставлялся заголовок уведомления — а это часто название счёта («Kaspi Gold»),
         // которое попадало в комментарий. Не знаем продавца — оставляем пусто.
         return ""
+    }
+
+    /** Продавец сразу после пары сумм (BANK-001): первая строка текста после закрывающей скобки */
+    private val AFTER_PAIR = Regex("^\\s*[,;:—-]?\\s*([\\p{L}][\\p{L}\\p{N} .&'_*-]{1,40}?)(?=[.,;\\n]|$)")
+    private fun afterPair(rest: String): String {
+        val s = AFTER_PAIR.find(rest)?.groupValues?.get(1)?.trim()?.trimEnd('.', ',') ?: return ""
+        if (s.length < 2 || SKIP_MERCHANT.any { s.lowercase().startsWith(it) } ||
+            Regex("^(доступно|остаток|баланс|available|bal|комисси)", RegexOption.IGNORE_CASE).containsMatchIn(s)) return ""
+        return s.take(30)
     }
 
     private val AFTER_AMOUNT = Regex(

@@ -18,7 +18,7 @@ object Special {
     /** Счёт наличных в нужной валюте (кошелёк) — или создаём «Наличные ₸» */
     suspend fun cash(dao: MonetaDao, currency: String): AccountEntity {
         val accs = dao.accountsOnce().filter { it.currency == currency }
-        accs.firstOrNull { it.icon == "wallet" || it.name.lowercase().let { n -> "налич" in n || "кошел" in n || "cash" in n } }?.let { return it }
+        accs.firstOrNull { IconLook.roleOf(it.icon) == "wallet" || it.name.lowercase().let { n -> "налич" in n || "кошел" in n || "cash" in n } }?.let { return it }
         val a = AccountEntity(name = "Наличные ${symbol(currency)}", currency = currency, icon = "wallet")
         dao.upsertAccount(a)
         return a

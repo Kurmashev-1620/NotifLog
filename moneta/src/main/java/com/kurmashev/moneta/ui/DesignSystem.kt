@@ -122,12 +122,14 @@ val Tnum: TextStyle
 
 /** Виброотклик (ТЗ 5.3, легенда haptic): лёгкий — выбор, успех — один короткий, ошибка — двойной */
 object Haptic {
-    fun tick(v: View) { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+    fun tick(v: View) { if (Appearance.haptics) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
     fun success(v: View) {
+        if (!Appearance.haptics) return
         if (Build.VERSION.SDK_INT >= 30) v.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         else v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
     }
     fun error(v: View) {
+        if (!Appearance.haptics) return
         if (Build.VERSION.SDK_INT >= 30) v.performHapticFeedback(HapticFeedbackConstants.REJECT)
         else v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
