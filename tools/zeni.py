@@ -536,7 +536,7 @@ def issues(state="open"):
 
 def field(body, name):
     m = re.search(rf"^###\s*{re.escape(name)}\s*\n+(.+?)(?=\n###|\Z)", body or "", re.S | re.M)
-    v = (m.group(1).strip() if m else "")
+    v = (m.group(1) if m else "").split("\n---")[0].strip()  # подпись, которую добавляют некоторые агенты, — не часть поля
     return "" if v in ("_No response_", "None") else v.replace("\n", " ")
 
 
@@ -556,7 +556,7 @@ def cmd_tasks(a):
                     f"{label(i, 'module:')} | {field(i['body'], 'Зависимости') or '—'} | {field(i['body'], 'Версия базы данных') or '—'} | "
                     f"{field(i['body'], 'Результаты тестов') or '—'} |")
     text = ("# TASKS.md — реестр задач (генерируется автоматически)\n\n"
-            "**Не редактировать.** Источник — GitHub Issues с меткой `zeni-task`; файл пересобирает workflow `task-sync` "
+            "**Не редактировать.** Источник — GitHub Issues с меткой `zeni-task`; файл пересобирает workflow `ZENI state` "
             "(`python3 tools/zeni.py tasks`). Блокировки — `python3 tools/zeni.py status` (ветка `zeni-locks`). Правила — AGENTS.md.\n\n"
             f"Обновлено: {iso(now())}\n\n"
             "| ID | Задача | Приоритет | Статус | Агент | Сессия | Ветка | Компоненты | Зависимости | БД | Тесты |\n"
