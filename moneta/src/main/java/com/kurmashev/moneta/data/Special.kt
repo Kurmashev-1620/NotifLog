@@ -16,8 +16,10 @@ object Special {
     suspend fun cashback(dao: MonetaDao) = category(dao, OpType.INCOME, "Кешбэк", "refund", 0xFF4FBF8A, listOf("кэшбэк", "cashback", "бонусы"))
 
     /** Счёт наличных в нужной валюте (кошелёк) — или создаём «Наличные ₸» */
-    suspend fun cash(dao: MonetaDao, currency: String): AccountEntity {
-        val accs = dao.accountsOnce().filter { it.currency == currency }
+    suspend fun cash(dao: MonetaDao, currency: String, exclude: String? = null): AccountEntity {
+        // exclude — счёт, на который вносятся наличные: перевод «счёт → тот же счёт» бессмыслен
+        // (иконка кошелька стоит у счетов по умолчанию, поэтому сам счёт мог оказаться «наличными»)
+        val accs = dao.accountsOnce().filter { it.currency == currency && it.id != exclude }
         accs.firstOrNull { IconLook.roleOf(it.icon) == "wallet" || it.name.lowercase().let { n -> "налич" in n || "кошел" in n || "cash" in n } }?.let { return it }
         val a = AccountEntity(name = "Наличные ${symbol(currency)}", currency = currency, icon = "wallet")
         dao.upsertAccount(a)

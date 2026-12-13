@@ -562,7 +562,7 @@ object PushProcessor {
 
     /** BANK-003: «Внесение собственных наличных» — перевод из кошелька наличных в валюте счёта (не доход) */
     suspend fun confirmCashDeposit(dao: MonetaDao, item: PushItemEntity, account: AccountEntity, amount: Double) {
-        val cash = Special.cash(dao, account.currency)
+        val cash = Special.cash(dao, account.currency, exclude = account.id)
         confirmTransfer(dao, item, cash, account, amount, amount, comment = "Внесение наличных")
     }
 
