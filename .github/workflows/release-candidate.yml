@@ -1,0 +1,38 @@
+# Релизная сборка для проверки обновления поверх установленной ZENI (тот же Application ID и подпись выпуска).
+# Только артефакт — ничего не публикует. Запуск вручную.
+name: Release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: "Ветка или коммит (обычно integration)", required: true, default: "integration" }
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-candidate
+  cancel-in-progress: false
+
+jobs:
+  rc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: release-candidate   # здесь (после SECURITY-001) будут секреты подписи
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.ref }}", fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: true }
+      - name: Тесты и релизная сборка
+        run: chmod +x gradlew && ./gradlew :moneta:testDebugUnitTest :moneta:assembleRelease
+      - name: Подпись совпадает с выпуском, версия БД не ниже выпущенной
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: bash tools/release-checks.sh moneta/build/outputs/apk/release/moneta-release.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZENI-RC-${{ github.run_number }}
+          path: moneta/build/outputs/apk/release/moneta-release.apk
+          retention-days: 7

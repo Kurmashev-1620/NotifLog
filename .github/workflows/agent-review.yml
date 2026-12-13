@@ -1,0 +1,29 @@
+# Независимая проверка (AGENT-008): статус agent-review = отзыв ZENI-REVIEW другого логического агента на текущий коммит.
+name: Agent review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions:
+  statuses: write
+  pull-requests: read
+  issues: read
+  contents: read
+
+concurrency:
+  group: agent-review-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true   # каждый запуск пересчитывает статус целиком — отменённый ничего не теряет
+
+jobs:
+  review:
+    if: github.event_name == 'pull_request' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, sparse-checkout: "tools\n.zeni" }
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: python3 tools/zeni.py review-check --pr ${{ github.event.pull_request.number || github.event.issue.number }}

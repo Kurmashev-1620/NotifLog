@@ -1,0 +1,46 @@
+# ZENI DEV — тестовое приложение (Application ID .dev, отладочная подпись). Ставится рядом с основной ZENI.
+# Собирается вручную для любой ветки и автоматически при изменении кода в integration.
+name: DEV APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: "Ветка или коммит", required: false, default: "" }
+  push:
+    branches: [integration]
+    paths: ["moneta/**", "*.gradle.kts", "gradle/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-apk-${{ inputs.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dev:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.ref || github.ref }}" }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: true }
+      - name: Сборка ZENI DEV
+        env:
+          GITHUB_REF_NAME: ${{ inputs.ref || github.ref_name }}
+        run: chmod +x gradlew && ./gradlew :moneta:assembleDev
+      - name: Имя артефакта
+        id: n
+        run: |
+          DB=$(grep -oP '^\s*version\s*=\s*\K\d+' moneta/src/main/java/com/kurmashev/moneta/data/AppDb.kt | head -1)
+          REF=$(echo "${{ inputs.ref || github.ref_name }}" | tr '/' '-')
+          echo "name=ZENI-DEV-${REF}-$(git rev-parse --short HEAD)-db${DB}" >> "$GITHUB_OUTPUT"
+          echo "ZENI DEV: ветка ${{ inputs.ref || github.ref_name }}, коммит $(git rev-parse --short HEAD), Room v${DB}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.n.outputs.name }}
+          path: moneta/build/outputs/apk/dev/*.apk
+          retention-days: 14

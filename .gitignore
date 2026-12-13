@@ -22,6 +22,8 @@ output-metadata.json
 *.jks
 *.keystore
 !app/notiflog.keystore
+# открытый отладочный ключ ZENI DEV (не секрет)
+!moneta/dev.keystore
 keystore.properties
 signing.properties
 *.p12

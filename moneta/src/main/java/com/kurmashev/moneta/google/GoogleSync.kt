@@ -1,5 +1,6 @@
 package com.kurmashev.moneta.google
 
+import com.kurmashev.moneta.Env
 import android.content.Context
 import com.kurmashev.moneta.MonetaApp
 import androidx.room.withTransaction
@@ -145,7 +146,7 @@ object GoogleSync {
             }
         }
         // После переустановки приложения таблица уже может существовать — находим её
-        val q = Http.enc("appProperties has { key='moneta' and value='main' } and trashed=false")
+        val q = Http.enc("appProperties has { key='moneta' and value='${Env.driveTag("main")}' } and trashed=false")
         val found = Http.json("GET", "$DRIVE/files?q=$q&spaces=drive&fields=files(id)&pageSize=5", token)
             ?.optJSONArray("files")?.optJSONObject(0)?.optString("id")
         if (!found.isNullOrEmpty()) {
@@ -169,7 +170,7 @@ object GoogleSync {
             .put("sheets", JSONArray(listOf(sheet(0, SheetRows.DASH, 26, 0))))
         val r = Http.json("POST", SHEETS, token, body)!!
         val id = r.getString("spreadsheetId")
-        Http.json("PATCH", "$DRIVE/files/$id", token, JSONObject().put("appProperties", JSONObject().put("moneta", "main")))
+        Http.json("PATCH", "$DRIVE/files/$id", token, JSONObject().put("appProperties", JSONObject().put("moneta", Env.driveTag("main"))))
         prefs.sheetId = id
         prefs.sheetUrl = r.optString("spreadsheetUrl", "https://docs.google.com/spreadsheets/d/$id")
         return id
@@ -522,7 +523,7 @@ object GoogleSync {
 
     /** 2 — пункт «Все» в фильтрах; при переходе строки фильтров приводятся к значениям по умолчанию */
     const val PRO_LAYOUT = 3     // 3 — Travel Engine 2.0: «ID поездки» в «Операциях», итоги на листе «Путешествия»
-    const val TEST_TITLE = "ZENI — тест светлого оформления"
+    val TEST_TITLE = if (Env.DEV) "ZENI DEV — тест светлого оформления" else "ZENI — тест светлого оформления"
 
     /**
      * Тестовая таблица с оформлением Professional Light (ТЗ, раздел 11): отдельный файл на Диске, только запись из приложения —
@@ -543,7 +544,7 @@ object GoogleSync {
                     .put("sheets", JSONArray(listOf(sheet(0, SheetRows.DASH, 26, 0))))
                 val r = Http.json("POST", SHEETS, token, body)!!
                 id = r.getString("spreadsheetId")
-                Http.json("PATCH", "$DRIVE/files/$id", token, JSONObject().put("appProperties", JSONObject().put("moneta", "test")))
+                Http.json("PATCH", "$DRIVE/files/$id", token, JSONObject().put("appProperties", JSONObject().put("moneta", Env.driveTag("test"))))
                 prefs.testSheetId = id
                 prefs.testSheetUrl = r.optString("spreadsheetUrl", "https://docs.google.com/spreadsheets/d/$id")
             }
@@ -572,7 +573,7 @@ object GoogleSync {
             val day = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US).format(java.util.Date())
             val copy = Http.json("POST", "$DRIVE/files/$id/copy?fields=id", token,
                 JSONObject().put("name", "${SheetFormat.TITLE} (копия до светлого оформления $day)")
-                    .put("appProperties", JSONObject().put("moneta", "backup")))
+                    .put("appProperties", JSONObject().put("moneta", Env.driveTag("backup"))))
             if (copy?.optString("id").isNullOrEmpty()) throw java.io.IOException("не удалось сделать копию таблицы перед новым оформлением")
             prefs.lightBackupDone = (prefs.lightBackupDone.split(';').filter { it.isNotEmpty() } + id).joinToString(";")
         }
@@ -701,12 +702,12 @@ object GoogleSync {
                 if (f != null && !f.optBoolean("trashed")) return known
             } catch (e: GoogleApiException) { if (e.code != 404) throw e }
         }
-        val q = Http.enc("appProperties has { key='moneta' and value='receipts' } and trashed=false")
+        val q = Http.enc("appProperties has { key='moneta' and value='${Env.driveTag("receipts")}' } and trashed=false")
         val found = Http.json("GET", "$DRIVE/files?q=$q&spaces=drive&fields=files(id)&pageSize=5", token)
             ?.optJSONArray("files")?.optJSONObject(0)?.optString("id")
         val id = if (!found.isNullOrEmpty()) found else Http.json("POST", "$DRIVE/files?fields=id", token, JSONObject()
-            .put("name", "ZENI — чеки").put("mimeType", "application/vnd.google-apps.folder")
-            .put("appProperties", JSONObject().put("moneta", "receipts")))!!.getString("id")
+            .put("name", if (Env.DEV) "ZENI DEV — чеки" else "ZENI — чеки").put("mimeType", "application/vnd.google-apps.folder")
+            .put("appProperties", JSONObject().put("moneta", Env.driveTag("receipts"))))!!.getString("id")
         prefs.receiptsFolderId = id
         return id
     }
@@ -740,7 +741,7 @@ object GoogleSync {
         val r = Http.json("GET", "$DRIVE/files?spaces=appDataFolder&fields=files(id,name)&pageSize=200&orderBy=name%20desc", token)
         val arr = r?.optJSONArray("files") ?: return emptyList()
         return (0 until arr.length()).map { arr.getJSONObject(it) }.map { BackupFile(it.getString("id"), it.getString("name")) }
-            .filter { it.name.startsWith("moneta-backup-") || it.name.startsWith(V9_FINAL_PREFIX) }
+            .filter { it.name.startsWith(Env.FINANCE_PREFIX) || it.name.startsWith(V9_FINAL_PREFIX) }
     }
 
     /** Фото чека после восстановления на новом телефоне: берём с Google Диска по driveFileId */
@@ -778,9 +779,9 @@ object GoogleSync {
         }
     }
 
-    const val KNOWLEDGE_PREFIX = "zeni-knowledge-"
+    val KNOWLEDGE_PREFIX = Env.backupPrefix("zeni-knowledge-")
     /** Последняя проверенная копия, сделанная версией с базой v9: хранится отдельно, не перезаписывается и не удаляется */
-    const val V9_FINAL_PREFIX = "zeni-v9-final-"
+    val V9_FINAL_PREFIX = Env.backupPrefix("zeni-v9-final-")
 
     /**
      * Перед первой копией из базы v10: последняя копия v9 на Диске (формат ≤ 7) сохраняется отдельным файлом
@@ -791,20 +792,20 @@ object GoogleSync {
         val p = MonetaApp.instance.getSharedPreferences("moneta", 0)
         if (p.getBoolean("v9final.done", false)) return true
         if (files.any { it.name.startsWith(V9_FINAL_PREFIX) }) { p.edit().putBoolean("v9final.done", true).apply(); return true }
-        val last = files.filter { it.name.startsWith("moneta-backup-") }.maxByOrNull { it.name }
+        val last = files.filter { it.name.startsWith(Env.FINANCE_PREFIX) }.maxByOrNull { it.name }
             ?: run { p.edit().putBoolean("v9final.done", true).apply(); return true }
         val text = try { downloadBackup(token, last.id) } catch (_: Exception) { return false }
         val o = try { JSONObject(text) } catch (_: Exception) { null }
         val ver = o?.optInt("version", 1) ?: return false
         if (ver >= 8) { p.edit().putBoolean("v9final.done", true).apply(); return true }   // уже копия из v10
         try { Backup.fromJson(text) } catch (_: Exception) { return false }                // проверка: копия читается целиком
-        val name = V9_FINAL_PREFIX + last.name.removePrefix("moneta-backup-")
+        val name = V9_FINAL_PREFIX + last.name.removePrefix(Env.FINANCE_PREFIX)
         putAppData(token, files, name, text)
         p.edit().putBoolean("v9final.done", true).putString("v9final.name", name)
             .putString("v9final.sha", com.kurmashev.moneta.knowledge.KnowledgeBackup.sha256(text)).apply()
         return true
     }
-    const val MANIFEST_PREFIX = "zeni-manifest-"
+    val MANIFEST_PREFIX = Env.backupPrefix("zeni-manifest-")
 
     /**
      * Резервная копия (1.7): одно поколение — финансы (moneta-backup-ДАТА.json), знания (zeni-knowledge-ДАТА.json)
@@ -822,7 +823,7 @@ object GoogleSync {
                 MonetaApp.instance.prefs.tripRules.takeIf { it.isNotBlank() }?.let { "tripRules" to it }).toMap(),
             generation)
         val knowledge = com.kurmashev.moneta.knowledge.KnowledgeBackup.toJson(MonetaApp.instance.db.kn(), generation)
-        val finName = "moneta-backup-$day.json"
+        val finName = "${Env.FINANCE_PREFIX}$day.json"
         val knName = "$KNOWLEDGE_PREFIX$day.json"
         val manName = "$MANIFEST_PREFIX$day.json"
         val files = listAppData(token)
@@ -835,7 +836,7 @@ object GoogleSync {
         // Храним: все за 30 дней, по одной на неделю 12 недель, по одной на месяц 12 месяцев — для каждого вида файлов отдельно
         val all = listAppData(token)
         val today = Rates.day(System.currentTimeMillis())
-        listOf("moneta-backup-", KNOWLEDGE_PREFIX, MANIFEST_PREFIX).forEach { prefix ->
+        listOf(Env.FINANCE_PREFIX, KNOWLEDGE_PREFIX, MANIFEST_PREFIX).forEach { prefix ->
             val group = all.filter { it.name.startsWith(prefix) }
             val keep = com.kurmashev.moneta.data.Retention.keep(group.map { it.name }, today)
             group.filter { it.name !in keep }.forEach {
@@ -856,7 +857,7 @@ object GoogleSync {
             com.kurmashev.moneta.data.RestoreIssues.setNotes(listOf("копия версии с базой v9 — только финансы"))
             return "Восстановлено записей: $n" + restoreIssuesLine()
         }
-        val day = finance.name.removePrefix("moneta-backup-").removeSuffix(".json")
+        val day = finance.name.removePrefix(Env.FINANCE_PREFIX).removeSuffix(".json")
         val all = listAppData(token)
         suspend fun text(name: String) = all.firstOrNull { it.name == name }?.let { try { downloadBackup(token, it.id) } catch (_: Exception) { null } }
         val finText = try { downloadBackup(token, finance.id) } catch (_: Exception) { null }

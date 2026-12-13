@@ -1,0 +1,205 @@
+{
+  "_comment": "Карта компонентов ZENI → файлы (glob от корня репозитория, ** — любые подкаталоги). Файл кода, не попавший ни в один компонент, CI не пропустит — сначала добавьте его сюда (компонент ci-cd). shared: общий компонент, берётся на короткое время. also_check: при изменении компонента эти компоненты не должны быть заняты другой задачей (транзитивные зависимости).",
+  "src": "moneta/src/main/java/com/kurmashev/moneta/",
+  "always_allowed": [
+    "*.md",
+    "docs/**",
+    "design/**"
+  ],
+  "modules": {
+    "financial-core": {
+      "paths": [
+        "{src}data/Logic.kt",
+        "{src}data/Store.kt",
+        "{src}data/Rates.kt",
+        "{src}data/BaseCurrency.kt",
+        "{src}data/Integrity.kt",
+        "{src}data/Special.kt",
+        "{src}data/TagsToSubs.kt",
+        "{src}data/Analytics.kt",
+        "{src}data/Candles.kt",
+        "{src}data/Budgets.kt",
+        "{src}data/Recurring.kt",
+        "{src}data/DupDecisions.kt",
+        "{src}data/RuleIssues.kt",
+        "{src}data/Countries.kt",
+        "{src}data/Seed.kt"
+      ],
+      "also_check": [
+        "database"
+      ],
+      "owner_approval": true
+    },
+    "bank-engine": {
+      "paths": [
+        "{src}push/**",
+        "{src}data/PushLog.kt",
+        "{src}data/OpConvert.kt",
+        "{src}ui/PushScreen.kt",
+        "{src}ui/PushLogScreen.kt",
+        "{src}ui/ConvertDialog.kt",
+        "{src}ui/TransferScreen.kt"
+      ],
+      "also_check": [
+        "financial-core"
+      ],
+      "owner_approval": true
+    },
+    "receipt-engine": {
+      "paths": [
+        "{src}receipt/**",
+        "{src}ui/ScanScreen.kt",
+        "{src}ui/ReceiptDupScreen.kt",
+        "{src}ui/SmartReview.kt"
+      ],
+      "also_check": [
+        "knowledge-engine"
+      ]
+    },
+    "travel-engine": {
+      "paths": [
+        "{src}data/Trips.kt",
+        "{src}ui/TripScreen.kt",
+        "{src}ui/TripPicker.kt"
+      ]
+    },
+    "knowledge-engine": {
+      "paths": [
+        "{src}knowledge/**",
+        "{src}ui/MerchantPicker.kt",
+        "{src}ui/CollectionScreen.kt",
+        "{src}ui/InsightsScreen.kt"
+      ]
+    },
+    "database": {
+      "paths": [
+        "{src}data/AppDb.kt",
+        "{src}data/Entities.kt",
+        "{src}data/MigrationGuard.kt",
+        "moneta/schemas/**",
+        "docs/decisions/DB-SCHEMAS.md"
+      ],
+      "also_check": [
+        "backup",
+        "google-sheets"
+      ],
+      "owner_approval": true
+    },
+    "backup": {
+      "paths": [
+        "{src}data/Backup.kt",
+        "{src}data/PrefsBackup.kt",
+        "{src}data/Import.kt",
+        "{src}data/Export.kt",
+        "{src}data/RestoreIssues.kt",
+        "{src}data/SecretStore.kt",
+        "{src}ui/ImportScreen.kt",
+        "{src}ui/ExportDialog.kt"
+      ],
+      "shared": true
+    },
+    "google-sheets": {
+      "paths": [
+        "{src}google/**",
+        "{src}ui/GoogleScreen.kt"
+      ]
+    },
+    "icon-studio": {
+      "paths": [
+        "{src}ui/IconStudio.kt",
+        "{src}ui/IconLibrary.kt",
+        "{src}data/IconLook.kt",
+        "{src}ui/AppIcons.kt",
+        "{src}ui/CustomIcons.kt"
+      ]
+    },
+    "gamification": {
+      "paths": [
+        "{src}data/Progress.kt",
+        "{src}ui/ZeniScreens.kt",
+        "{src}ui/SaveFeedback.kt"
+      ]
+    },
+    "daily": {
+      "paths": [
+        "{src}data/Daily.kt",
+        "{src}data/Wrapped.kt",
+        "{src}data/Purpose.kt",
+        "{src}data/QuickInput.kt",
+        "{src}ui/WrappedScreen.kt",
+        "{src}ui/PurposeDialog.kt"
+      ]
+    },
+    "ui-design-system": {
+      "paths": [
+        "{src}ui/Theme.kt",
+        "{src}ui/DesignSystem.kt",
+        "{src}ui/AppearanceScreen.kt",
+        "{src}ui/DeleteConfirm.kt",
+        "{src}ui/DeleteAccount.kt",
+        "moneta/src/main/res/**",
+        "moneta/src/dev/res/**"
+      ]
+    },
+    "app-shell": {
+      "paths": [
+        "{src}MonetaApp.kt",
+        "{src}Env.kt",
+        "{src}ui/ZeniActivity.kt",
+        "{src}ui/HomeScreen.kt",
+        "{src}ui/AddScreen.kt",
+        "{src}ui/OtherScreens.kt",
+        "{src}ui/AccountScreen.kt",
+        "{src}ui/AnalyticsScreen.kt",
+        "{src}ui/BudgetsScreen.kt",
+        "{src}ui/CandlesScreen.kt",
+        "{src}ui/CategoriesScreen.kt",
+        "{src}ui/CategoryScreen.kt",
+        "{src}ui/RecurringScreen.kt",
+        "{src}ui/StatusScreen.kt",
+        "{src}widget/**",
+        "moneta/src/main/AndroidManifest.xml",
+        "moneta/src/dev/**"
+      ],
+      "shared": true
+    },
+    "tests": {
+      "paths": [
+        "moneta/src/test/**",
+        "moneta/src/androidTest/**"
+      ]
+    },
+    "ci-cd": {
+      "paths": [
+        ".github/**",
+        "tools/**",
+        ".zeni/**",
+        "gradle/**",
+        "gradlew",
+        "gradlew.bat",
+        "*.gradle.kts",
+        "moneta/*.gradle.kts",
+        "moneta/proguard-rules.pro",
+        ".gitignore",
+        "gradle.properties",
+        "moneta/dev.keystore"
+      ]
+    },
+    "release": {
+      "paths": [
+        "{src}update/**",
+        "{src}ui/UpdateUi.kt",
+        ".github/workflows/release.yml",
+        ".github/workflows/release-candidate.yml"
+      ],
+      "owner_approval": true
+    },
+    "legacy": {
+      "paths": [
+        "app/**",
+        "finapp/**",
+        "settings.gradle.kts"
+      ]
+    }
+  }
+}

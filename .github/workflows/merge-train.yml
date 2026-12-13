@@ -1,0 +1,43 @@
+# Последовательная очередь интеграции (AGENT-010) вместо Merge Queue (недоступна личным репозиториям).
+# PR с меткой queue:ready в integration объединяются по одному; перед объединением PR обновляется от integration
+# и проверяется заново на объединённом коде. Каждый запуск идемпотентен и просматривает всю очередь, поэтому
+# ожидающий запуск, который GitHub отменяет при поступлении нового (concurrency), ничего не теряет.
+name: Merge train
+
+on:
+  pull_request:
+    types: [labeled]
+  workflow_run:
+    workflows: ["PR check"]
+    types: [completed]
+  status:
+  push:
+    branches: [integration]
+  schedule:
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  checks: read
+  statuses: read
+
+concurrency:
+  group: merge-train
+  cancel-in-progress: false
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, sparse-checkout: "tools\n.zeni" }
+      - name: Итерация очереди
+        env:
+          # Изменения, сделанные встроенным токеном, не запускают другие workflow (правило GitHub).
+          # Чтобы обновлённый от integration PR перепроверялся автоматически, нужен токен ZENI_BOT_TOKEN (docs/GITHUB-SETUP.md).
+          GITHUB_TOKEN: ${{ secrets.ZENI_BOT_TOKEN || github.token }}
+        run: python3 tools/zeni.py train --base integration | tee -a "$GITHUB_STEP_SUMMARY"

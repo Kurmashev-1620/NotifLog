@@ -1,0 +1,32 @@
+# TASKS.md (из GitHub Issues) и отчёт о расходе CI — в служебной ветке zeni-state.
+# Коммиты этой ветки содержат только два файла, поэтому не запускают других проверок.
+name: ZENI state
+
+on:
+  issues:
+    types: [opened, edited, closed, reopened, labeled, unlabeled, assigned, unassigned]
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: read
+  actions: read
+
+concurrency:
+  group: zeni-state
+  cancel-in-progress: true   # каждый запуск пересобирает всё заново — отменённый ничего не теряет
+
+jobs:
+  state:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, sparse-checkout: "tools\n.zeni" }
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          git config user.name zeni-state; git config user.email zeni-state@users.noreply.github.com
+          python3 tools/zeni.py state
+          python3 tools/zeni.py ci-usage --days 7 >> "$GITHUB_STEP_SUMMARY"

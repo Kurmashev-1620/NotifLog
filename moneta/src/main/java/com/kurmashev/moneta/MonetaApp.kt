@@ -164,6 +164,11 @@ class Prefs(ctx: Context) {
         get() = p.getString("lastTransferTo", "") ?: ""
         set(v) = p.edit().putString("lastTransferTo", v).apply()
 
+    /** ZENI DEV: обрабатывать уведомления банков (по умолчанию выключено; в основной ZENI не используется) */
+    var devPushOn: Boolean
+        get() = p.getBoolean("devPushOn", false)
+        set(v) = p.edit().putBoolean("devPushOn", v).apply()
+
     /** Travel Engine 2.0: режимы привязки поездок (JSON { tripId: { mode } }) — TripRules */
     var tripRules: String
         get() = p.getString("tripRules", "") ?: ""

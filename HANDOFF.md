@@ -4,6 +4,42 @@
 
 ---
 
+## 13.12.2026 — Claude (Opus 5.5): INFRA-001, инфраструктура трёх агентов, ZENI DEV, раздельный выпуск
+
+**Задача:** INFRA-001 (ADR-001 принят владельцем с дополнениями). **Ветка:** `agent/claude/INFRA-001` (от `main` a3bd6b4).
+**Сессия:** claude-20261213-elsv. **Блокировка:** INFRA-001 + ci-cd, app-shell, google-sheets, release, database,
+ui-design-system, bank-engine. Влита в main: нет (PR в `main`, ждёт проверки).
+
+**Сделано:**
+- `tools/zeni.py` — реестр блокировок (ветка `zeni-locks`, compare-and-swap): Task/Module/Schema/Release Lock, атомарный захват
+  задачи со всеми компонентами, продление, передача (handoff/takeover), защита от освобождения чужой блокировки, журнал,
+  обнаружение устаревших, takeover просроченной — только с решением владельца; guard (проверка PR), review-check, train,
+  tasks/state, ci-usage. `.zeni/modules.json`, `.zeni/agents.json`.
+- `tools/zeni_selftest.py` — сценарии AGENT-015 на тестовом реестре `zeni-locks-test`: **12/12 пройдено** (локально, против
+  GitHub); нагрузка: 6 одновременных захватов одной задачи → 1 владелец; 5 одновременных разных → все 5, ничего не потеряно.
+- CI: `build.yml` удалён (каждый push собирал подписанный APK, push в main публиковал выпуск). Новые: PR check (guard + tests),
+  Agent review, Merge train, DEV APK, Release candidate, Release (вручную, main, окружение `release`), ZENI state, Infra selftest.
+  `tools/release-checks.sh` — подпись и версия БД не ниже выпущенной.
+- ZENI DEV: сборка `dev` (`com.kurmashev.moneta.dev`, «ZENI DEV», фиолетовая иконка с плашкой DEV, открытый ключ
+  `moneta/dev.keystore`), `Env.kt`: свои метки и префиксы файлов на Диске (DEV не найдёт основную таблицу и не удалит
+  настоящие копии), уведомления банков выключены по умолчанию (включаются в «Состояние ZENI»), обновление из GitHub отключено,
+  сведения о ветке/коммите/версии/Room на экране «Состояние ZENI». Основная ZENI: Application ID, подпись, имена файлов — прежние.
+- Room: `exportSchema = true`, схемы в `moneta/schemas` (создаются CI), реестр `docs/decisions/DB-SCHEMAS.md`, v11 закреплена.
+- Документы: AGENTS.md §3 (новый процесс), CLAUDE.md, README.md, TASKS.md (указатель), docs/agents/LOCKS.md, CI.md, DUET-CHECK.md,
+  docs/GITHUB-SETUP.md (инструкция владельцу), шаблоны Issue и PR.
+
+**Решения:** реестр — ветка, а не `refs/zeni-locks/*` (прокси облачной сессии Claude не пропускает нестандартные ссылки и удаление
+веток; единый реестр даёт атомарность «задача + все компоненты»). Коммиты реестров содержат только данные — CI не запускают.
+
+**Известные проблемы / не проверено:** сборка и тесты новой конфигурации — в CI этого PR; файл схемы `10.json` появится в артефакте
+`room-schemas` и должен быть закоммичен; DEV на телефоне не проверена; Google в DEV не заработает без OAuth-клиента для
+`com.kurmashev.moneta.dev` (SHA-1 `CB:69:F4:DB:04:55:13:6B:AC:3B:8B:F2:D8:DD:8F:A1:2E:94:D3:85`) — лучше в отдельном проекте Google Cloud;
+импорт обезличенных тестовых данных в DEV — не сделан (DEV-002). Ветку `zeni-locks-test` (тестовый реестр) из сессии Claude удалить нельзя — она нужна самопроверке.
+
+**Следующему агенту:** после влития — владелец выполняет docs/GITHUB-SETUP.md; затем BANK-PORT в ветке Claude.
+
+---
+
 ## 13.12.2026 (ночь) — Claude (Opus 5.5): AGENT-001, архитектура координации трёх агентов
 
 **Ветка:** `agent/claude/AGENT-001` (от `docs/coordination` 33e5297). Только документация. Влита в main: нет.

@@ -1,0 +1,11 @@
+{
+  "_comment": "Логические агенты ZENI. Это не учётные записи GitHub: все агенты сейчас работают через одну учётную запись владельца. Для перехода на GitHub App / отдельные учётные записи заполнить github_login — проверки начнут сверять ещё и автора пуша.",
+  "agents": {
+    "claude":      {"name": "Claude",      "github_login": null, "zones": ["financial-core", "bank-engine", "travel-engine", "knowledge-engine", "database"]},
+    "codex":       {"name": "OpenAI Codex", "github_login": null, "zones": ["ci-cd", "release", "google-sheets", "tests"]},
+    "duet-claude": {"name": "Claude Duet", "github_login": null, "zones": ["icon-studio", "ui-design-system", "gamification", "daily"]}
+  },
+  "lock_ttl_hours": 24,
+  "registry_branch": "zeni-locks",
+  "owner": "Kurmashev-1620"
+}

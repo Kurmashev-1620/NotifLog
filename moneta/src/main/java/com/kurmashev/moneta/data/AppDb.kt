@@ -383,7 +383,7 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         com.kurmashev.moneta.knowledge.KnProduct::class, com.kurmashev.moneta.knowledge.KnProductAlias::class,
         com.kurmashev.moneta.knowledge.KnTaxon::class, com.kurmashev.moneta.knowledge.KnRule::class, com.kurmashev.moneta.knowledge.KnLog::class],
     version = 10,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): MonetaDao

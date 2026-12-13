@@ -1,0 +1,40 @@
+name: Задача ZENI
+description: Задача для агента (claude / codex / duet-claude). Состояние задачи — в этом Issue.
+title: "[ID-000] "
+labels: ["zeni-task", "status:backlog"]
+body:
+  - type: markdown
+    attributes:
+      value: "Заголовок начинается с постоянного ID: `[BANK-003] Переводы`. Статус, агент, приоритет и компоненты — метками `status:*`, `agent:*`, `priority:*`, `module:*`. Блокировка — `python3 tools/zeni.py acquire` (метки блокировкой не являются)."
+  - type: textarea
+    id: desc
+    attributes: { label: Описание }
+    validations: { required: true }
+  - type: dropdown
+    id: prio
+    attributes: { label: Приоритет, options: [P0, P1, P2, P3] }
+  - type: input
+    id: session
+    attributes: { label: Рабочая сессия, description: "Заполняет агент: zeni.py session new" }
+  - type: input
+    id: branch
+    attributes: { label: Ветка, placeholder: "agent/claude/BANK-003" }
+  - type: input
+    id: base
+    attributes: { label: Базовый коммит }
+  - type: input
+    id: modules
+    attributes: { label: Разрешённые компоненты, description: "Из .zeni/modules.json, через запятую" }
+  - type: input
+    id: deps
+    attributes: { label: Зависимости, placeholder: "#12, #15" }
+  - type: textarea
+    id: accept
+    attributes: { label: Критерии приёмки }
+    validations: { required: true }
+  - type: input
+    id: db
+    attributes: { label: Версия базы данных, placeholder: "без изменения (v11) / v11 → v12, утверждено #N" }
+  - type: textarea
+    id: tests
+    attributes: { label: Результаты тестов, description: "Заполняет агент: CI run, число тестов, что проверено на телефоне" }

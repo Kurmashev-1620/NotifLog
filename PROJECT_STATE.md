@@ -9,6 +9,9 @@
 | Приложение | ZENI 1.7.1 (`moneta/build.gradle.kts`: `versionName = "1.7.1"`) |
 | Последний выпуск | сборка **209**, 09.12.2026, тег `moneta-209`, коммит `b897d14` на `main` |
 | Номер сборки | `versionCode = GITHUB_RUN_NUMBER + 100` (выставляет CI) |
+| Выпуск | только вручную workflow `Release` из `main` с подтверждением владельца (с INFRA-001; push в `main` не публикует) |
+| ZENI DEV | тестовое приложение `com.kurmashev.moneta.dev`, workflow `DEV APK` (с INFRA-001) |
+| Координация агентов | Issues `zeni-task`, блокировки `tools/zeni.py` (ветка `zeni-locks`), AGENTS.md §3 |
 | База данных | Room **v10** (19 таблиц, см. ARCHITECTURE.md §4) |
 | Android | minSdk 26, targetSdk 34, compileSdk 34 |
 | Тесты | на `main`: 166 юнит-тестов в 20 файлах (`moneta/src/test`), все зелёные (CI run 48236813615) |

@@ -32,8 +32,9 @@ GitHub Releases этого репозитория (встроенный меха
 ./gradlew :moneta:assembleRelease        # APK: moneta/build/outputs/apk/release/moneta-release.apk
 ```
 
-Обычный путь — GitHub Actions: каждый push в любую ветку запускает тесты и сборку, APK доступен как artifact `ZENI-apk`.
-Push в `main` дополнительно публикует выпуск «ZENI x (сборка N)», который приложение находит и предлагает установить.
+Обычный путь — GitHub Actions: Pull Request проверяется workflow `PR check` (блокировки, область изменений, схема БД, тесты,
+сборка ZENI DEV). Тестовое приложение ZENI DEV (`.dev`, ставится рядом с ZENI) — workflow `DEV APK`. Стабильный выпуск —
+только вручную workflow `Release` из `main` с подтверждением владельца; push в `main` ничего не публикует. Подробно — docs/agents/CI.md.
 
 ## Документация
 
@@ -48,7 +49,10 @@ Push в `main` дополнительно публикует выпуск «ZENI
 | [ROADMAP.md](ROADMAP.md) | Что дальше |
 | [BUGS.md](BUGS.md) | Известные ошибки и ограничения |
 | [CHANGELOG.md](CHANGELOG.md) | История версий |
-| [TASKS.md](TASKS.md) | Реестр активных задач: кто, в какой ветке, статус |
+| [TASKS.md](TASKS.md) | Где реестр задач: GitHub Issues + сводка в ветке `zeni-state` |
+| [docs/agents/LOCKS.md](docs/agents/LOCKS.md) | Задачи, блокировки, передача работы между агентами |
+| [docs/GITHUB-SETUP.md](docs/GITHUB-SETUP.md) | Настройки GitHub для владельца |
+| [docs/decisions/](docs/decisions/) | Архитектурные решения (ADR), реестр схем БД |
 | [docs/ZENI-BRANCHES.md](docs/ZENI-BRANCHES.md) | Сравнение веток Claude и Codex, совместимость сборок |
 | [docs/SECURITY-001.md](docs/SECURITY-001.md) | План безопасной инфраструктуры |
 | [HANDOFF.md](HANDOFF.md) | Передача между сессиями: что сделано, что дальше |

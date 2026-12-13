@@ -4,6 +4,10 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Сведения о сборке для ZENI DEV: ветка и коммит (CI задаёт GITHUB_HEAD_REF/GITHUB_REF_NAME и GITHUB_SHA)
+val gitBranch = (System.getenv("GITHUB_HEAD_REF")?.takeIf { it.isNotBlank() } ?: System.getenv("GITHUB_REF_NAME") ?: "local")
+val gitSha = (System.getenv("GITHUB_SHA") ?: "local").take(7)
+
 android {
     namespace = "com.kurmashev.moneta"
     testOptions { unitTests { isIncludeAndroidResources = true; isReturnDefaultValues = true } }
@@ -16,7 +20,12 @@ android {
         // Номер сборки GitHub Actions — каждая новая сборка «новее» предыдущей, обновление ставится поверх
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 9
         versionName = "1.7.1"
+        manifestPlaceholders["appLabel"] = "ZENI"
+        buildConfigField("boolean", "DEV", "false")
+        buildConfigField("String", "GIT_BRANCH", "\"$gitBranch\"")
+        buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
     }
+
 
     signingConfigs {
         create("fixed") {
@@ -24,6 +33,13 @@ android {
             storePassword = "notiflog"
             keyAlias = "notiflog"
             keyPassword = "notiflog"
+        }
+        // ZENI DEV: открытый отладочный ключ (не секрет, только для тестовой сборки с Application ID .dev)
+        create("dev") {
+            storeFile = file("dev.keystore")
+            storePassword = "zenidev"
+            keyAlias = "zenidev"
+            keyPassword = "zenidev"
         }
     }
 
@@ -35,9 +51,19 @@ android {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // ZENI DEV — отдельное тестовое приложение рядом с основной ZENI: своя база, настройки, иконка, подпись
+        create("dev") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            signingConfig = signingConfigs.getByName("dev")
+            matchingFallbacks += listOf("debug")
+            manifestPlaceholders["appLabel"] = "ZENI DEV"
+            buildConfigField("boolean", "DEV", "true")
+        }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
 
     compileOptions {
@@ -48,6 +74,9 @@ android {
 
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
 }
+
+// Экспорт схем Room в moneta/schemas — CI сверяет их (docs/decisions/DB-SCHEMAS.md)
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 dependencies {
     val bom = platform("androidx.compose:compose-bom:2024.06.00")

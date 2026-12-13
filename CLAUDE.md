@@ -4,14 +4,18 @@
 
 ## Перед началом работы
 
-1. Прочитать `AGENTS.md`, затем `TASKS.md`, последнюю запись в `HANDOFF.md` и `PROJECT_STATE.md`.
+1. Прочитать `AGENTS.md` (§3 — порядок начала сессии), Issue своей задачи, `PROJECT_STATE.md`, запись `HANDOFF.md` по задаче.
+   Блокировки — `python3 tools/zeni.py status`.
 2. Сверить ветку и коммит из HANDOFF.md с `git log` — запись могла устареть.
 
 ## Особенности работы Claude в этом проекте
 
-- Обычная среда — облачная сессия без Android SDK: сборка и тесты — через GitHub Actions (`gh run watch <id> --exit-status`),
+- Обычная среда — облачная сессия без Android SDK: тесты — через черновой PR (`PR check`), `gh run watch <id> --exit-status`,
   ошибки — `gh run view <id> --log-failed | grep -E "^e: |FAILED"`.
-- GraphQL GitHub из облачной сессии недоступен — использовать REST (`gh api repos/Kurmashev-1620/NotifLog/...`).
+- GraphQL GitHub из облачной сессии недоступен — использовать REST (`gh api repos/Kurmashev-1620/NotifLog/...`); PR —
+  `gh api repos/Kurmashev-1620/NotifLog/pulls -f title=… -f head=… -f base=…`.
+- Прокси облачной сессии не пропускает push в нестандартные ссылки и удаление веток — поэтому реестр блокировок сделан веткой
+  `zeni-locks` (обычный push с проверкой прежнего значения).
 - Google Таблицу владельца можно читать через коннектор Google Sheets (если он подключён в сессии) — для проверки ошибок
   формул (#REF!, #ERROR!, #NUM!) и сверки итогов. Изменять таблицу владельца напрямую нельзя — только через приложение.
 - Подпись коммитов (в конце сообщения):

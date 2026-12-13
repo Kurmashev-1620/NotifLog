@@ -223,7 +223,7 @@ fun GoogleScreen(onBack: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(b.name.removePrefix("moneta-backup-").removePrefix(GoogleSync.V9_FINAL_PREFIX).removeSuffix(".json"), color = C.Text)
+                                Text(b.name.removePrefix(com.kurmashev.moneta.Env.FINANCE_PREFIX).removePrefix(GoogleSync.V9_FINAL_PREFIX).removeSuffix(".json"), color = C.Text)
                                 if (b.name.startsWith(GoogleSync.V9_FINAL_PREFIX))
                                     Text("последняя копия версии с базой v9 — хранится отдельно", color = C.Dim, fontSize = 12.sp)
                             }
@@ -268,7 +268,7 @@ fun GoogleScreen(onBack: () -> Unit) {
             onDismissRequest = { restoreAsk = null }, containerColor = C.Card,
             title = { Text("Восстановить из копии?", color = C.Text) },
             text = {
-                Text("Копия от ${b.name.removePrefix("moneta-backup-").removeSuffix(".json")}. " +
+                Text("Копия от ${b.name.removePrefix(com.kurmashev.moneta.Env.FINANCE_PREFIX).removeSuffix(".json")}. " +
                     "Записи, которых нет на телефоне, добавятся; более новые версии заменят старые. Ничего не удаляется.", color = C.Dim)
             },
             confirmButton = {
