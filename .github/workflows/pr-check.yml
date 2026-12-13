@@ -70,6 +70,8 @@ jobs:
         run: |
           if [ -n "$(git status --porcelain moneta/schemas)" ]; then
             git status --porcelain moneta/schemas
+            # для сред, где артефакты недоступны: схема в журнале (base64 tar.gz между метками)
+            echo "ROOM-SCHEMAS-BEGIN $(tar czf - moneta/schemas | base64 -w0) ROOM-SCHEMAS-END"
             echo "Схема Room изменилась или не закоммичена. Изменение схемы — только с новой утверждённой версией (docs/decisions/DB-SCHEMAS.md). Сгенерированные файлы — в артефакте room-schemas."
             exit 1; fi
       - uses: actions/upload-artifact@v4
