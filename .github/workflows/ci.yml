@@ -5,6 +5,7 @@ name: CI
 
 on:
   push:
+    branches: ["**"]   # метки (теги) не проверяются
     paths-ignore: ["**.md", "docs/**", "design/**"]
   workflow_dispatch:
 
@@ -34,10 +35,12 @@ jobs:
       - name: Все тесты + тесты изоляции DEV + сборка ZENI DEV
         run: |
           export ZENI_VERSION_CODE=$(( ($(date +%s) - 1767225600) / 60 ))   # DEV: минуты с 01.01.2026
-          T=":moneta:testDebugUnitTest :moneta:testDevUnitTest --tests com.kurmashev.moneta.EnvTest :moneta:assembleDev"
           chmod +x gradlew
           # Robolectric иногда не может скачать android-all (сбой сети) — один повтор
-          ./gradlew $T || { grep -rq "MavenArtifactFetcher" moneta/build/reports/tests 2>/dev/null && ./gradlew $T; }
+          run() { ./gradlew "$@" || { grep -rq "MavenArtifactFetcher" moneta/build/reports/tests 2>/dev/null && ./gradlew "$@"; }; }
+          # Варианты по очереди: оба пишут схему Room в один каталог, одновременно — «Empty schema file»
+          run :moneta:testDebugUnitTest
+          run :moneta:testDevUnitTest --tests com.kurmashev.moneta.EnvTest :moneta:assembleDev
       - name: Схема Room совпадает с утверждённой (moneta/schemas)
         run: |
           if [ -n "$(git status --porcelain moneta/schemas)" ]; then

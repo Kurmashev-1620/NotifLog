@@ -25,7 +25,7 @@ jobs:
       - name: Номер сборки = последний выпуск + 1 (не ниже 265)
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          LAST=$(gh release list --limit 1 --json tagName -q '.[0].tagName' | sed 's/^moneta-//')
+          LAST=$(gh release list --limit 100 --json tagName -q '.[].tagName' | grep -oP '^moneta-\K\d+$' | sort -n | tail -1)   # только выпуски moneta-N (архивные метки не в счёт)
           MIN=265   # выше всех распространявшихся сборок основного приложения до 13.12.2026 (максимум — 264)
           VC=$(( ${LAST:-0} + 1 )); [ "$VC" -ge "$MIN" ] || VC=$MIN
           echo "ZENI_VERSION_CODE=$VC" >> "$GITHUB_ENV"; echo "Номер сборки: $VC"
