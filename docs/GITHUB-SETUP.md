@@ -1,87 +1,140 @@
-# Настройка GitHub для ZENI — пошаговая инструкция для владельца
+# Настройка GitHub для ZENI — с телефона
 
-Делается в браузере на github.com под вашей учётной записью. Сессии Claude эти настройки недоступны.
-Репозиторий: личный (`Kurmashev-1620/NotifLog`), публичный, тариф Free — доступность указана для этого случая.
-**Важно:** при переводе репозитория в приватный (SECURITY-001) на тарифе Free перестают действовать rulesets,
-защита веток и подтверждение окружений — до перехода решите, нужен ли GitHub Pro (платный) или другой вариант (см. конец).
+Для владельца. Всё делается в браузере телефона. Приложение GitHub Mobile настроек репозитория не показывает.
+Репозиторий личный, публичный, тариф Free: всё ниже доступно бесплатно. Исключение — Merge Queue (шаг 7).
 
-## 0. Сначала: влить ветку инфраструктуры
-Перед шагами 1–3 должна быть влита ветка `agent/claude/INFRA-001` (иначе обязательных проверок ещё нет) и создана ветка `integration`.
+**Подготовка.** Откройте в Chrome `https://github.com/Kurmashev-1620/NotifLog`, затем меню ⋮ → **«Версия для ПК»**.
+В мобильной вёрстке GitHub часть настроек спрятана. Ниже «Settings» — это вкладка репозитория (⚙ Settings в верхнем ряду вкладок).
 
-## 1. Rulesets для `main` (запрет прямого push и force push) — доступно ✓
-Settings → Rules → Rulesets → **New ruleset → New branch ruleset**
-1. Ruleset name: `main`. Enforcement status: **Active**.
-2. Bypass list: **оставить пустым** (иначе агент с вашим токеном сможет обойти правила).
-3. Target branches → Add target → **Include default branch**.
-4. Отметить:
-   - **Restrict deletions**
-   - **Require a pull request before merging** → Required approvals: **0** (автор не может одобрить свой PR, а все агенты — одна
-     учётная запись; независимость обеспечивает проверка `agent-review`)
-   - **Require status checks to pass** → **Require branches to be up to date before merging** → Add checks:
-     `guard`, `tests`, `agent-review` (появятся в списке после первого PR с новой проверкой)
-   - **Block force pushes**
-5. Create.
+**Порядок важен:** сначала влейте PR #1 (шаг 0), иначе проверок, которые нужно сделать обязательными, ещё нет.
 
-## 2. Ruleset для `integration` — доступно ✓
-То же, что шаг 1, но Ruleset name `integration`, Target branches → Add target → Include by pattern → `integration`.
-«Require branches to be up to date» обязательно — это и есть последовательная очередь (каждый PR перепроверяется на коде
-после предыдущего объединения).
+---
 
-Не добавлять в rulesets служебные ветки `zeni-locks`, `zeni-locks-test`, `zeni-state` — в них пишут скрипты.
+## 0. Влить PR #1
+- Путь: `https://github.com/Kurmashev-1620/NotifLog/pull/1` → внизу **Merge pull request** → **Confirm merge**.
+- Назначение: в `main` появятся новые проверки, блокировки и раздельный выпуск. Старый `build.yml` удаляется этим же
+  объединением, поэтому объединение **ничего не публикует**.
+- Проверка `review` у PR #1 красная. Так задумано: скрипт отзыва берётся из `main`, а в `main` его ещё нет.
+  Объединению это не мешает, пока шаги 1–2 не выполнены.
 
-## 3. Branch Protection (классическая) — доступно ✓, но не нужна
-Rulesets из шагов 1–2 её заменяют. Если когда-то включали — Settings → Branches → удалить старые правила, чтобы не конфликтовали.
+## 1. Защита `main`
+Путь: **Settings → Rules → Rulesets → New ruleset → New branch ruleset**.
 
-## 4. Merge Queue — ✗ недоступна (только для репозиториев организаций)
-Замена (бесплатно, уже в репозитории): workflow **Merge train**. Поставьте на готовый PR метку `queue:ready` — он будет
-обновлён от `integration`, перепроверен и объединён; PR объединяются строго по одному.
+| Поле | Значение | Зачем |
+|---|---|---|
+| Ruleset Name | `main` | — |
+| Enforcement status | **Active** | правило действует |
+| Bypass list | **пусто** | никто, даже ваш токен, которым пользуются агенты, не обойдёт правила |
+| Target branches → Add target | **Include default branch** | правило для `main` |
+| Restrict deletions | ✅ | `main` нельзя удалить |
+| Require a pull request before merging | ✅, Required approvals: **0** | **запрет прямого push**: изменения в `main` только через PR. Одобрений 0, потому что все агенты работают через одну учётную запись (автор не может одобрить свой PR); независимый отзыв проверяет `agent-review` |
+| Require status checks to pass | ✅ | **обязательные проверки CI** |
+| → Require branches to be up to date before merging | ✅ | PR проверяется на коде после последнего объединения |
+| → Add checks | `guard`, `tests` | см. «Ввод agent-review» ниже |
+| Block force pushes | ✅ | **запрет force push**: историю `main` нельзя переписать |
 
-## 5. Ограничение прав GitHub Actions — доступно ✓
-Settings → Actions → General:
-1. Actions permissions: **Allow all actions and reusable workflows** (оставить) .
-2. Workflow permissions: **Read repository contents and packages permissions**. Галочку «Allow GitHub Actions to create and
-   approve pull requests» — **снять**. (Workflow сами запрашивают нужные права.)
-3. Fork pull request workflows: «Require approval for all external contributors».
+Нажмите **Create**.
 
-## 6. Подтверждение стабильного выпуска — доступно ✓ (публичный репозиторий)
-Settings → Environments → **New environment** → `release` → Configure:
-1. **Required reviewers** → добавить себя (`Kurmashev-1620`). Prevent self-review — не отмечать (вы и запускаете, и подтверждаете).
-2. Deployment branches and tags → **Selected branches** → Add rule → `main`.
-3. Save.
+## 2. Защита `integration`
+Сначала нужна сама ветка `integration` (задача #7). До неё шаг 2 пропустите.
+Путь тот же: **New branch ruleset**. Ruleset Name `integration`, Target → **Include by pattern** → `integration`.
+Остальные значения — как в шаге 1. Через «актуальную ветку» работает очередь: после каждого объединения следующий PR
+перепроверяется заново.
 
-Создайте так же окружение `release-candidate` (без reviewers, только ветки `integration`, `main`) — туда позже переедут
-секреты подписи (SECURITY-001).
+## 3. Защита служебных веток
+Путь: **New branch ruleset**. Name `zeni-service`, Target → Include by pattern → `zeni-*`.
+Отметить только **Restrict deletions** и **Block force pushes**. PR и проверки **не** включать: в эти ветки пишут скрипты.
+Зачем: реестр блокировок (`zeni-locks`) и сводку задач (`zeni-state`) нельзя случайно удалить или затереть.
+Скрипты пишут туда только «вперёд», без force push, поэтому правило им не мешает.
 
-Выпуск: Actions → **Release** → Run workflow (ветка `main`) → ввести versionName → GitHub попросит подтверждение → Approve.
-Обычный push в `main` больше ничего не публикует.
+## 4. Разрешения GitHub Actions
+Путь: **Settings → Actions → General**.
 
-## 7. Токен для очереди интеграции — бесплатно, рекомендуется
-Изменения, сделанные встроенным токеном Actions, не запускают другие проверки (правило GitHub): без своего токена очередь
-обновит PR, но перепроверка начнётся только при следующем push агента.
-1. Аватар → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
-2. Name `ZENI merge train`, Expiration 90 дней, Repository access → Only select repositories → `NotifLog`.
-3. Permissions → Repository: **Contents: Read and write**, **Pull requests: Read and write**, **Commit statuses: Read**,
-   **Checks: Read**, **Issues: Read and write**. Generate.
-4. Репозиторий → Settings → Secrets and variables → Actions → New repository secret → Name `ZENI_BOT_TOKEN`, вставить токен.
-Через 90 дней — продлить.
+| Раздел | Значение | Зачем |
+|---|---|---|
+| Actions permissions | Allow all actions and reusable workflows (оставить) | — |
+| Fork pull request workflows from outside collaborators | **Require approval for all outside collaborators** | чужие PR не запускают проверки без вас |
+| Workflow permissions | **Read repository contents and packages permissions** | по умолчанию токен Actions только читает; каждому workflow нужные права выданы в нём самом |
+| Allow GitHub Actions to create and approve pull requests | **снять** | Actions не может сам одобрять PR |
 
-## 8. GitHub Projects (доска) — доступно ✓
-1. Профиль → Projects → **New project** → шаблон **Board** → название `ZENI Development Center`.
-2. В доске: ⋯ → Settings → Custom fields: добавить поле `Agent` (Single select: claude, codex, duet-claude), `Priority` (P0–P3).
-   Поле Status: значения Backlog, Ready, Claimed, In Progress, Blocked, Review, Testing, Approved, Merged, Released.
-3. ⋯ → Workflows → **Auto-add to project** → репозиторий `NotifLog`, фильтр `is:issue label:zeni-task` → Save and turn on.
-4. Репозиторий → Projects → Link a project → выбрать доску.
-Доска — представление. Источник статуса — метки `status:*` в Issue (их читает `TASKS.md`); статус на доске двигайте
-вместе с меткой или пользуйтесь только метками.
+**Save**.
 
-## 9. Метки и задачи
-Метки (`zeni-task`, `status:*`, `agent:*`, `priority:*`, `module:*`, `queue:ready`, `owner:approved`, `handoff:approved`)
-и Issues текущих задач уже созданы. Новую задачу: Issues → New issue → «Задача ZENI».
-Ваше решение по финансовым изменениям и БД — метка `owner:approved` на PR.
+## 5. Окружение `release` (управляемый выпуск)
+Путь: **Settings → Environments → New environment** → Name `release` → **Configure environment**.
 
-## 10. Что делать после перехода в приватный репозиторий (SECURITY-001)
-На Free для приватного репозитория: rulesets/защита веток и подтверждение окружений не действуют; Actions — 2000 мин/мес.
-Варианты: (а) GitHub Pro для учётной записи — всё из шагов 1–6 продолжит работать; (б) остаться на Free — защита держится на
-проверках CI и Release Lock без принудительного запрета push (агенты обязаны соблюдать AGENTS.md); (в) перенести репозиторий
-в бесплатную организацию — появится Merge Queue только для публичных репозиториев организаций, для приватных — тоже платно.
-Решение — вместе с SECURITY-001.
+| Поле | Значение | Зачем |
+|---|---|---|
+| Required reviewers | ✅, добавить `Kurmashev-1620` | выпуск ждёт вашего нажатия «Approve» |
+| Prevent self-review | **не** отмечать | запускаете и подтверждаете вы сами |
+| Wait timer | 0 | — |
+| Deployment branches and tags | **Selected branches and tags** → Add → `main` | выпуск только из `main` |
+
+**Save protection rules.** Затем так же создайте окружение `release-candidate` без reviewers, с ветками `integration` и `main`.
+Туда по SECURITY-001 переедут секреты подписи.
+
+Как выпускать: **Actions → Release → Run workflow** (ветка `main`) → введите versionName → **Run**.
+Потом откройте запуск → **Review deployments** → отметьте `release` → **Approve and deploy**.
+Push в `main` сам ничего не публикует. Два выпуска одновременно не пойдут.
+
+## 6. ZENI_BOT_TOKEN (для очереди объединения)
+Зачем: действия встроенного токена Actions не запускают другие проверки (правило GitHub). С этим токеном очередь
+обновляет PR от `integration`, и проверка на объединённом коде запускается сама.
+
+Создание (значение токена **никуда не копируйте**, кроме поля секрета):
+1. Путь: аватар → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
+2. Token name `ZENI merge train`. **Expiration: 30 days** (продлевать вручную).
+3. Repository access: **Only select repositories** → `NotifLog`.
+4. Permissions → Repository permissions (остальное — No access):
+
+| Разрешение | Уровень | Зачем |
+|---|---|---|
+| Contents | Read and write | обновить ветку PR от `integration` и объединить PR |
+| Pull requests | Read and write | читать и объединять PR |
+| Issues | Read and write | снять метку `queue:ready` и написать комментарий |
+| Commit statuses | Read-only | читать статус `agent-review` |
+| Checks | Read-only | читать результаты `guard` и `tests` |
+| Metadata | Read-only (выставится само) | — |
+
+5. **Generate token**. Не закрывая страницу, откройте в новой вкладке `https://github.com/Kurmashev-1620/NotifLog/settings/secrets/actions`
+   → **New repository secret** → Name `ZENI_BOT_TOKEN` → Secret: вставьте токен → **Add secret**. Закройте страницу с токеном.
+6. Через 30 дней GitHub напишет на почту. Тогда **Regenerate token** и обновите секрет тем же путём.
+
+Без токена очередь всё равно работает: после обновления PR перепроверка начнётся при следующем push агента.
+
+## 7. Merge Queue — недоступна
+Встроенная очередь GitHub есть только у репозиториев организаций. Замена — workflow **Merge train**: метка `queue:ready`
+на готовом PR, дальше всё автоматически, по одному PR.
+
+## 8. GitHub Projects (доска)
+1. Путь: аватар → **Your projects → New project** → шаблон **Board** → Project name `ZENI Development Center` → **Create**.
+2. ⋯ (справа вверху) → **Settings → Custom fields → New field**:
+   - `Agent`, Single select: `claude`, `codex`, `duet-claude`;
+   - `Priority`, Single select: `P0`…`P3`.
+   - Поле **Status**: Edit → значения Backlog, Ready, Claimed, In Progress, Blocked, Review, Testing, Approved, Merged, Released.
+3. ⋯ → **Workflows → Auto-add to project** → Edit → репозиторий `NotifLog`, фильтр `is:issue label:zeni-task` → **Save and turn on**.
+4. Репозиторий → вкладка **Projects → Link a project** → выбрать доску.
+
+Доска — только представление. Источник статуса — метка `status:*` в Issue: из неё собирается `TASKS.md`.
+
+## Ввод `agent-review` (независимый отзыв) — безопасный порядок
+Проверка `agent-review` требует отзыва **другого** агента. Пока подключён только Claude, сделать её обязательной сразу
+значит заблокировать все PR. Поэтому вводим её в три этапа и не отключаем потом:
+1. **Сейчас** (шаги 1–2): обязательны `guard` и `tests`. `agent-review` уже работает и видна в каждом PR, но не блокирует.
+   В это время отзыв может дать владелец комментарием:
+   ```
+   ZENI-REVIEW
+   agent: owner
+   head: <первые 7+ символов последнего коммита PR>
+   verdict: approve
+   ```
+2. **После задачи #11** (Codex прошёл проверку подключения и может писать отзывы): Settings → Rules → Rulesets → `main` и
+   `integration` → Require status checks → Add checks → **`agent-review`** → Save. С этого момента без отзыва другого
+   агента или владельца PR не объединить.
+3. Финансовые компоненты и база дополнительно требуют метку `owner:approved` от вас.
+
+Ограничение: все агенты работают через вашу учётную запись и ваш токен. Отзыв и блокировки — это координация и журнал,
+а не защита от агента, который намеренно нарушит правила. Полную защиту дадут отдельные учётные записи или GitHub App (позже).
+
+## После перехода в приватный репозиторий (SECURITY-001)
+На тарифе Free у приватного репозитория rulesets, защита веток и подтверждение окружений **не действуют**,
+а у Actions лимит 2000 мин/мес. Решить до перехода: GitHub Pro или выпуск через публичный `ZENI-Releases` (план SECURITY-001).

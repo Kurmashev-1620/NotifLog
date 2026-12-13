@@ -200,6 +200,12 @@
         "finapp/**",
         "settings.gradle.kts"
       ]
+    },
+    "dev-tools": {
+      "paths": [
+        "{src}data/DevSeed.kt",
+        "{src}ui/DevTools.kt"
+      ]
     }
   }
 }

@@ -373,8 +373,16 @@ def cmd_release_lock(a):
 
 # ---------------------------------------------------------------- проверка PR (CI)
 
-def modules_cfg():
-    m = load_json("modules.json")
+def modules_cfg(ref=None):
+    """Карта компонентов. В проверке PR — из базовой ветки: PR не может сам себе расширить разрешённую область,
+    переписав .zeni/modules.json (изменение карты вступает в силу только после объединения)."""
+    m = None
+    if ref:
+        r = git("show", f"{ref}:.zeni/modules.json", check=False)
+        if r.returncode == 0:
+            m = json.loads(r.stdout)
+    if m is None:
+        m = load_json("modules.json")
     src = m["src"]
     for v in m["modules"].values():
         v["paths"] = [p.replace("{src}", src) for p in v["paths"]]
@@ -407,9 +415,9 @@ def approved_db_versions(ref):
 
 def cmd_guard(a):
     """Проверка PR: владелец и блокировки, разрешённые файлы, версия БД. Выход 0 — можно объединять."""
-    cfg = modules_cfg()
-    errors, notes = [], []
     base, head = a.base, a.head
+    cfg = modules_cfg(base)
+    errors, notes = [], []
     files = [f for f in git("diff", "--name-only", f"{base}...{head}").stdout.split() if f]
     branch = a.branch
     m = re.match(r"^agent/(claude|codex|duet-claude)/([A-Z][A-Z0-9-]*)$", branch or "")
@@ -639,7 +647,7 @@ def cmd_review_check(a):
             continue
         if r.get("agent") == author:
             why = f"отзыв автора ({author}) не считается"; continue
-        if not AGENT_ID.match(r.get("agent", "")):
+        if not (AGENT_ID.match(r.get("agent", "")) or r.get("agent") == "owner"):  # владелец тоже может дать отзыв
             continue
         if not sha.startswith(r.get("head", "-")[:7]) or len(r.get("head", "")) < 7:
             why = f"отзыв {r.get('agent')} относится к старому коммиту"; continue
@@ -702,6 +710,15 @@ def cmd_train(a):
         gh_api(f"issues/{n}/labels/queue:ready", "DELETE")
         gh_api(f"issues/{n}/comments", "POST", {"body": f"Очередь: проверка `{failed}` не пройдена — PR снят с очереди."})
         print(f"{failed} — снят с очереди"); return
+    # блокировка задачи могла быть потеряна после проверок (истекла, передана) — объединять нельзя
+    bm = re.match(r"^agent/(claude|codex|duet-claude)/([A-Z][A-Z0-9-]*)$", pr["head"]["ref"])
+    if bm:
+        _, st = fetch_registry()
+        lk = st["locks"].get(f"task:{bm.group(2)}")
+        if not lk or lk["agent"] != bm.group(1) or expired(lk) or lk.get("state") == "handoff":
+            gh_api(f"issues/{n}/labels/queue:ready", "DELETE")
+            gh_api(f"issues/{n}/comments", "POST", {"body": f"Очередь: блокировка задачи {bm.group(2)} отсутствует, истекла или передаётся — PR снят с очереди. Продлите или оформите передачу и верните `queue:ready`."})
+            print("нет действующей блокировки — снят с очереди"); return
     gh_api(f"pulls/{n}/merge", "PUT", {"sha": sha, "merge_method": "merge"})
     gh_api(f"issues/{n}/labels/queue:ready", "DELETE")
     print(f"#{n} объединён; следующие PR станут «устаревшими» и будут перепроверены на новом коде")
@@ -724,8 +741,12 @@ def cmd_state(a):
         blob = git("hash-object", "-w", "--stdin", input=text).stdout.strip()
         entries += f"100644 blob {blob}\t{name}\n"
     tree = git("mktree", input=entries).stdout.strip()
-    commit = git("commit-tree", tree, input=f"state {iso(now())}\n").stdout.strip()
-    git("push", "--force", REMOTE, f"{commit}:refs/heads/zeni-state")
+    prev = git("ls-remote", REMOTE, "refs/heads/zeni-state").stdout.split()
+    if prev:
+        git("fetch", "--quiet", REMOTE, "refs/heads/zeni-state")
+    commit = git("commit-tree", tree, *(["-p", prev[0]] if prev else []), input=f"state {iso(now())}\n").stdout.strip()
+    # без force: новая версия — потомок прежней, поэтому для служебных веток можно запретить force push и удаление
+    git("push", REMOTE, f"{commit}:refs/heads/zeni-state")
     print("zeni-state обновлена")
 
 

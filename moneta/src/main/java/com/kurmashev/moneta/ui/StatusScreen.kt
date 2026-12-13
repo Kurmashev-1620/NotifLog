@@ -68,15 +68,7 @@ fun StatusScreen(onBack: () -> Unit) {
                 Text("Состояние ZENI", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // ZENI DEV: какая это сборка и что включено (в основной ZENI блока нет)
-                if (com.kurmashev.moneta.Env.DEV) {
-                    Group("ZENI DEV — тестовая сборка")
-                    val dbv = remember { runCatching { MonetaApp.instance.db.openHelper.readableDatabase.version }.getOrDefault(0) }
-                    Line(Lvl.WARN, "Тестовое приложение", "${com.kurmashev.moneta.Env.buildInfo} · база Room v$dbv")
-                    Line(if (prefs.devPushOn) Lvl.WARN else Lvl.OK, "Уведомления банков в DEV",
-                        if (prefs.devPushOn) "обрабатываются" else "выключены (по умолчанию)",
-                        if (prefs.devPushOn) "Выключить" else "Включить") { prefs.devPushOn = !prefs.devPushOn; tick++ }
-                }
+                DevPanel() // ZENI DEV: сведения о сборке, уведомления, тестовый набор (в основной ZENI пусто)
                 // замечание к 1.6.7: явное предупреждение, если ключ Gemini не удалось зашифровать
                 if (prefs.secretState() == com.kurmashev.moneta.data.SecretStore.State.PLAIN_FALLBACK)
                     Text("⚠ Ключ Gemini хранится без шифрования: хранилище ключей Android на этом телефоне недоступно. " +

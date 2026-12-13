@@ -61,11 +61,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4   # кеш Gradle и зависимостей
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' && github.base_ref != 'integration' }}
-      - name: Все тесты (включая финансовые инварианты и миграции) + сборка DEV
+      - name: Все тесты (включая финансовые инварианты и миграции), тесты изоляции DEV + сборка DEV
         run: |
           chmod +x gradlew
-          ./gradlew :moneta:testDebugUnitTest :moneta:assembleDev --stacktrace || \
-          { grep -q "MavenArtifactFetcher" moneta/build/reports/tests -r 2>/dev/null && ./gradlew :moneta:testDebugUnitTest :moneta:assembleDev; }
+          T=":moneta:testDebugUnitTest :moneta:testDevUnitTest --tests com.kurmashev.moneta.EnvTest :moneta:assembleDev"
+          ./gradlew $T --stacktrace || \
+          { grep -q "MavenArtifactFetcher" moneta/build/reports/tests -r 2>/dev/null && ./gradlew $T; }
       - name: Схемы Room совпадают с закоммиченными
         run: |
           if [ -n "$(git status --porcelain moneta/schemas)" ]; then
@@ -77,6 +78,22 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: room-schemas, path: moneta/schemas, if-no-files-found: ignore }
+      - name: ZENI DEV — отдельный Application ID и название
+        id: dev
+        run: |
+          APK=$(ls moneta/build/outputs/apk/dev/*.apk | head -1)
+          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2
+          "$AAPT" dump badging "$APK" | grep -E "^package:|^application-label:" | tee -a "$GITHUB_STEP_SUMMARY"
+          "$AAPT" dump badging "$APK" | grep -q "^package: name='com.kurmashev.moneta.dev'" || { echo "DEV должен иметь Application ID com.kurmashev.moneta.dev"; exit 1; }
+          grep -q 'applicationId = "com.kurmashev.moneta"' moneta/build.gradle.kts || { echo "Application ID основной ZENI изменён"; exit 1; }
+          DB=$(grep -oP '^\s*version\s*=\s*\K\d+' moneta/src/main/java/com/kurmashev/moneta/data/AppDb.kt | head -1)
+          REF=$(echo "${{ github.head_ref || github.ref_name }}" | tr '/' '-')
+          echo "name=ZENI-DEV-${REF}-$(git rev-parse --short HEAD)-db${DB}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.dev.outputs.name }}
+          path: moneta/build/outputs/apk/dev/*.apk
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: test-report, path: moneta/build/reports/tests/ }
