@@ -1,0 +1,60 @@
+# Публикация стабильной ZENI (AGENT-013). Только вручную, только из main, только после подтверждения владельца
+# (окружение release с обязательным одобрением — настройка в docs/GITHUB-SETUP.md).
+# Обычный push в main ничего не публикует.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Введите versionName выпуска (например 1.7.5) — защита от случайного запуска"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false   # идущий выпуск не прерывается; второй запрос ждёт (GitHub хранит один ожидающий запуск — более ранний ожидающий отменяется)
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Версия совпадает с подтверждением
+        run: |
+          VN=$(grep -oP 'versionName = "\K[^"]+' moneta/build.gradle.kts)
+          [ "$VN" = "${{ inputs.confirm }}" ] || { echo "В коде $VN, подтверждено ${{ inputs.confirm }}"; exit 1; }
+      - name: Номер сборки = последний выпуск + 1 (не ниже 265)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          LAST=$(gh release list --limit 1 --json tagName -q '.[0].tagName' | sed 's/^moneta-//')
+          MIN=265   # выше всех распространявшихся сборок основного приложения до 13.12.2026 (максимум — 264)
+          VC=$(( ${LAST:-0} + 1 )); [ "$VC" -ge "$MIN" ] || VC=$MIN
+          echo "ZENI_VERSION_CODE=$VC" >> "$GITHUB_ENV"; echo "Номер сборки: $VC"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: true }
+      - name: Все тесты и релизная сборка
+        run: chmod +x gradlew && ./gradlew :moneta:testDebugUnitTest :moneta:assembleRelease
+      - name: Подпись совпадает с выпуском, версия БД не ниже выпущенной
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: bash tools/release-checks.sh moneta/build/outputs/apk/release/moneta-release.apk
+      - name: Публикация
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          VC=$ZENI_VERSION_CODE
+          VN=$(grep -oP 'versionName = "\K[^"]+' moneta/build.gradle.kts)
+          DB=$(grep -oP '^\s*version\s*=\s*\K\d+' moneta/src/main/java/com/kurmashev/moneta/data/AppDb.kt | head -1)
+          cp moneta/build/outputs/apk/release/moneta-release.apk moneta.apk
+          if gh release view --json body -q .body 2>/dev/null | grep -q "commit $GITHUB_SHA"; then echo "Коммит уже выпущен"; exit 0; fi
+          git log -1 --pretty=%B | grep -v -e '^Co-Authored-By' -e '^Claude-Session' -e '^Agent' -e '^Task:' > notes.txt
+          printf '\n\ncommit %s\ndb: v%s\n' "$GITHUB_SHA" "$DB" >> notes.txt
+          gh release create "moneta-$VC" moneta.apk --title "ZENI $VN (сборка $VC)" --notes-file notes.txt --latest
+          gh release list --limit 100 --json tagName -q '.[5:][].tagName' | xargs -r -n1 gh release delete --cleanup-tag -y

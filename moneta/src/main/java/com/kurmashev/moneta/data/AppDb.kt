@@ -484,7 +484,7 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         // v11 (ТЗ 11.12): журнал уведомлений, связи с операциями, маршруты переводов — только новые таблицы
         PushLogEntity::class, PushLinkEntity::class, TransferRouteEntity::class],
     version = 11,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): MonetaDao

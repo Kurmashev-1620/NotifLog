@@ -23,7 +23,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="ZENI"
+        android:label="${appLabel}"
         android:theme="@style/Theme.Zeni">
 
         <!-- Само приложение. Ярлыков на рабочем столе у него нет: их дают псевдонимы ниже (выбор иконки, 1.6.8) -->
@@ -42,7 +42,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher"
-            android:label="ZENI">
+            android:label="${appLabel}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -55,7 +55,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_signature"
             android:roundIcon="@mipmap/ic_launcher_signature"
-            android:label="ZENI">
+            android:label="${appLabel}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -68,7 +68,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_titanium"
             android:roundIcon="@mipmap/ic_launcher_titanium"
-            android:label="ZENI">
+            android:label="${appLabel}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -81,7 +81,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_orbit"
             android:roundIcon="@mipmap/ic_launcher_orbit"
-            android:label="ZENI">
+            android:label="${appLabel}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -94,7 +94,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_vault"
             android:roundIcon="@mipmap/ic_launcher_vault"
-            android:label="ZENI">
+            android:label="${appLabel}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -107,7 +107,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_flow"
             android:roundIcon="@mipmap/ic_launcher_flow"
-            android:label="ZENI">
+            android:label="${appLabel}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -135,7 +135,7 @@
         <receiver
             android:name=".widget.MonetaWidget"
             android:exported="false"
-            android:label="ZENI">
+            android:label="${appLabel}">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

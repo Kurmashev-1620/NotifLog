@@ -21,7 +21,7 @@ import org.json.JSONObject
  */
 object SheetFormat {
     const val LAYOUT = 5            // версия раскладки: при изменении старые таблицы перестраиваются
-    const val TITLE = "ZENI — мои финансы"
+    val TITLE = if (com.kurmashev.moneta.Env.DEV) "ZENI DEV — тестовые финансы" else "ZENI — мои финансы"
     private const val FONT = "Roboto"
     private const val WHITE = 0xFFFFFFL
 
