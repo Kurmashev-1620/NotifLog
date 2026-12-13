@@ -26,7 +26,11 @@
 | `claude/project-thread-hfjw52` | другая сессия Claude, 11–13.12 | 49 (≈10 тыс. строк) | Тестовая сборка **1.7.5**, **Room v11** (`MIGRATION_10_11`: таблицы журнала уведомлений), 271 тест, последний CI успешен (run 49085198844). Реализует ТЗ от 11.12 (`docs/ZENI-TZ.md`): BANK-001…003, Таиланд, UI-010, TRAVEL-001…009, иконки, игровые механики, Daily, Heatmap, Wrapped, история цен, Наблюдения, Коллекция, полное восстановление. Реестр — `docs/ZENI-ROADMAP.md` в этой ветке |
 | `codex/zeni` | ChatGPT Codex, 11–13.12 | 5 | Room v10, 172 теста, CI успешен (run 49049788012). Реализует первый инкремент того же ТЗ (`docs/ZENI-SPEC-2026-12-11.md`): BANK-001/003, UI-010, SAFE-001. В `docs/ZENI-BANK.md` предлагает **другую** схему Room v11 (`bank_event`, `bank_parse`, `bank_event_link`) — на согласовании |
 | `docs/agents-handoff` | Claude | 0 | Влита в `main` 13.12 (f8861a8, без сборки) |
-| `docs/coordination` | Claude | — | Реестр задач, сравнение веток, SECURITY-001. Только документация |
+| `agent/claude/INFRA-001` | Claude | PR #1 | Координация агентов, раздельный CI/выпуск, ZENI DEV, схемы Room. Ждёт проверки владельца |
+| `zeni-locks` | служебная | — | Реестр блокировок (`tools/zeni.py`). Не менять вручную |
+| `zeni-locks-test` | служебная | — | Тестовый реестр самопроверки (`tools/zeni_selftest.py`) |
+| `zeni-state` | служебная | — | Сводка `TASKS.md` и `CI-USAGE.md` (создаётся после влития INFRA-001) |
+| `docs/coordination`, `agent/claude/AGENT-001` | Claude | 0 | Влиты в `main` 13.12 (a3bd6b4, без сборки) |
 | `sc17x`, `travel20`, `sheets-professional-light`, `kn17`, `r167`, `rcpt165`, `rcpt166`, `icons168`, `polish161`, `fix162`, `design2` | — | 0 | Полностью влиты в `main`; уникальных изменений нет (проверено `git rev-list origin/main..<ветка>` = 0); не удалять до решения владельца |
 
 ### Старые ветки (не удалять до решения владельца)
