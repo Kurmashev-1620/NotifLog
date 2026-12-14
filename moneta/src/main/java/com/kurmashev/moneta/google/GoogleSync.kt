@@ -842,10 +842,23 @@ object GoogleSync {
      * оборвалась, это видно при восстановлении.
      */
     private suspend fun backup(dao: MonetaDao, token: String, base: String, sheetId: String? = null) {
+        val prefs = MonetaApp.instance.prefs
         val generation = java.util.UUID.randomUUID().toString()
         val day = Rates.day(System.currentTimeMillis())
         // счета — вместе с закрытыми: на них ссылается история переводов
         val json = financeJson(dao, base, generation)
+        val counts = BackupSafety.counts(Backup.fromJson(json))
+        // защита: последнюю исправную копию не перезаписываем внезапно опустевшими данными (решение владельца 14.12.2026)
+        val prev = BackupSafety.Counts.parse(prefs.lastCopyCounts)
+            ?: sheetId?.let { id -> try { BackupSafety.readOrder(vaultHeads(token, id)).firstOrNull()?.counts } catch (e: GoogleApiException) { if (e.code == 401) throw e; null } }
+        val shrink = BackupSafety.shrinkReason(prev, counts)
+        if (shrink != null && !prefs.allowShrinkOnce) {
+            prefs.backupHeld = "Копия не обновлена: $shrink. Последняя исправная копия сохранена."
+            android.util.Log.w("ZENI", prefs.backupHeld)
+            return
+        }
+        prefs.allowShrinkOnce = false
+        prefs.backupHeld = ""
         val knowledge = com.kurmashev.moneta.knowledge.KnowledgeBackup.toJson(MonetaApp.instance.db.kn(), generation)
         val finName = "moneta-backup-$day.json"
         val knName = "$KNOWLEDGE_PREFIX$day.json"
@@ -855,11 +868,13 @@ object GoogleSync {
         putAppData(token, files, finName, json)
         putAppData(token, files, knName, knowledge)
         val kb = com.kurmashev.moneta.knowledge.KnowledgeBackup
-        val manifest = kb.manifest(generation, listOf(
-            kb.entry(finName, "finance", Backup.VERSION, json), kb.entry(knName, "knowledge", kb.VERSION, knowledge)))
+        val manifest = JSONObject(kb.manifest(generation, listOf(
+            kb.entry(finName, "finance", Backup.VERSION, json), kb.entry(knName, "knowledge", kb.VERSION, knowledge))))
+            .put("counts", counts.json()).toString()
         putAppData(token, files, manName, manifest)
-        // та же копия — в скрытый лист таблицы: восстановить можно и без копий на Диске (и наоборот — без таблицы)
-        if (sheetId != null) try { writeVault(token, sheetId, json, knowledge, manifest, finName, knName) } catch (e: GoogleApiException) {
+        prefs.lastCopyCounts = counts.json().toString()
+        // та же копия — в скрытый лист таблицы (слоты A/B): восстановить можно и без копий на Диске (и наоборот — без таблицы)
+        if (sheetId != null) try { writeVault(token, sheetId, json, knowledge, manifest, finName, knName, counts) } catch (e: GoogleApiException) {
             if (e.code == 401) throw e
             android.util.Log.w("ZENI", "Резерв в таблице: ${e.message}")
         }
@@ -981,6 +996,68 @@ object GoogleSync {
         return back.size
     }
 
+    // ======================= Предпросмотр и проверка копий =======================
+
+    /** Что вернётся из копии на Диске — до восстановления; null — копию не прочитать (причина в problems) */
+    suspend fun previewDrive(token: String, finance: BackupFile): Pair<BackupSafety.Preview?, String?> {
+        val all = listAppData(token)
+        suspend fun text(name: String) = all.firstOrNull { it.name == name }?.let { try { downloadBackup(token, it.id) } catch (_: Exception) { null } }
+        val fin = try { downloadBackup(token, finance.id) } catch (e: Exception) { return null to "копию не удалось скачать" }
+        var kn: String? = null
+        val problems = ArrayList<String>()
+        if (finance.name.startsWith("moneta-backup-")) {
+            val day = finance.name.removePrefix("moneta-backup-").removeSuffix(".json")
+            val knName = "$KNOWLEDGE_PREFIX$day.json"
+            val kt = text(knName)
+            val chk = com.kurmashev.moneta.knowledge.KnowledgeBackup.check(text("$MANIFEST_PREFIX$day.json"), fin, kt, Backup.VERSION, finance.name, knName)
+            if (!chk.financeOk) return null to chk.problems.joinToString("; ")
+            if (chk.knowledgeOk) kn = kt
+            problems += chk.problems
+        } else if (finance.name.startsWith(SAFETY_PREFIX)) kn = text(SAFETY_KN_PREFIX + finance.name.removePrefix(SAFETY_PREFIX))
+        val p = BackupSafety.preview("копия ${backupLabel(finance.name)}", fin, kn, problems) ?: return null to "копия не читается"
+        return p to null
+    }
+
+    /** Что вернётся из резерва в таблице (последний исправный слот A/B) */
+    suspend fun previewTable(token: String): Pair<BackupSafety.Preview?, String?> {
+        val id = findSpreadsheet(token) ?: return null to "таблица ZENI на Диске не найдена"
+        val vr = readVault(token, id) ?: return null to "в таблице нет исправного резерва"
+        val fin = vr.texts["finance"] ?: return null to "резерв неполный"
+        val names = try { JSONObject(vr.texts["names"] ?: "{}") } catch (_: Exception) { JSONObject() }
+        val chk = com.kurmashev.moneta.knowledge.KnowledgeBackup.check(vr.texts["manifest"], fin, vr.texts["knowledge"], Backup.VERSION,
+            names.optString("finance", "finance"), names.optString("knowledge", "knowledge"))
+        if (!chk.financeOk) return null to chk.problems.joinToString("; ")
+        val slot = if (vr.head.slot == BackupSafety.SLOT_A) "A" else "B"
+        val p = BackupSafety.preview("резерв в таблице от ${vr.head.stamp} (слот $slot${if (vr.head.rev > 0) ", ревизия ${vr.head.rev}" else ""})",
+            fin, if (chk.knowledgeOk) vr.texts["knowledge"] else null, chk.problems + listOfNotNull(vr.note))
+            ?: return null to "резерв не читается"
+        return p to null
+    }
+
+    /**
+     * «Проверить копию»: последняя копия на Диске и последний исправный резерв в таблице скачиваются, проверяются
+     * (манифест, суммы, чтение) и сравниваются с телефоном. Ничего не меняет.
+     */
+    suspend fun verifyCopies(ctx: Context): String {
+        val token = GoogleAuth.silentToken(ctx) ?: return "Нужно заново войти в Google"
+        val dao = MonetaApp.dao
+        val phone = BackupSafety.counts(Backup.fromJson(financeJson(dao, MonetaApp.instance.prefs.baseCurrency, "check")))
+        val out = StringBuilder("На телефоне: счета ${phone.accounts}, операции ${phone.ops}, чеки ${phone.receipts}")
+        fun block(title: String, r: Pair<BackupSafety.Preview?, String?>) {
+            out.append("\n\n").append(title).append(": ")
+            val p = r.first
+            if (p == null) { out.append("НЕ ПРОЙДЕНА — ").append(r.second ?: "нет копии"); return }
+            out.append("исправна — ").append(p.label)
+            p.lines().forEach { out.append("\n• ").append(it) }
+            if (p.ops != phone.ops || p.accounts != phone.accounts) out.append("\n• отличается от телефона — сделайте копию сейчас, если это неожиданно")
+            p.problems.take(3).forEach { out.append("\n• ").append(it) }
+        }
+        val latest = listBackups(token).firstOrNull { it.name.startsWith("moneta-backup-") }
+        block("Копия на Google Диске", if (latest == null) null to "копий нет" else previewDrive(token, latest))
+        block("Резерв в Google Таблице", previewTable(token))
+        return out.toString()
+    }
+
     // ======================= Резерв в таблице (скрытый лист) =======================
 
     /** Скрытый лист с полной копией: финансы, база знаний (товары, магазины), настройки, порядок счетов, список чеков */
@@ -1019,24 +1096,66 @@ object GoogleSync {
         return stamp to out
     }
 
+    /** Шапки слотов A/B (null — слота нет или он пуст) */
+    private suspend fun vaultHeads(token: String, id: String): List<BackupSafety.Head?> = BackupSafety.SLOTS.map { slot ->
+        try { BackupSafety.parseHead(slot, read(token, id, "'${slot.title}'!A1:C1").firstOrNull()) }
+        catch (e: GoogleApiException) { if (e.code == 401) throw e; null }
+    }
+
+    /**
+     * Запись резерва в слот, который сейчас НЕ последний исправный: шапка «запись…» → данные → чтение обратно и сверка
+     * SHA-256 → шапка с ревизией и суммой. Оборвалось на любом шаге — прежний слот остаётся исправным.
+     */
     private suspend fun writeVault(token: String, id: String, finance: String, knowledge: String, manifest: String,
-                                   finName: String, knName: String) {
-        if (info(token, id).none { it.id == VAULT_ID }) {
-            Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", JSONArray().put(JSONObject().put("addSheet",
-                JSONObject().put("properties", JSONObject().put("sheetId", VAULT_ID).put("title", VAULT).put("hidden", true)
-                    .put("gridProperties", JSONObject().put("rowCount", 200).put("columnCount", 4)))))))
-        }
+                                   finName: String, knName: String, counts: BackupSafety.Counts? = null) {
+        val heads = vaultHeads(token, id)
+        val slot = BackupSafety.target(heads)
+        val rev = BackupSafety.nextRev(heads)
         val stamp = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.US).format(java.util.Date())
-        val rows = vaultRows(listOf("finance" to finance, "knowledge" to knowledge, "manifest" to manifest,
-            "names" to JSONObject().put("finance", finName).put("knowledge", knName).toString()), stamp)
+        val texts = linkedMapOf("finance" to finance, "knowledge" to knowledge, "manifest" to manifest,
+            "names" to JSONObject().put("finance", finName).put("knowledge", knName).toString())
+        val rows = vaultRows(texts.toList(), stamp).toMutableList()
+        rows[0] = BackupSafety.headRow(stamp, BackupSafety.writingMeta())
         val need = rows.size + 10
+        if (info(token, id).none { it.id == slot.sheetId }) {
+            Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", JSONArray().put(JSONObject().put("addSheet",
+                JSONObject().put("properties", JSONObject().put("sheetId", slot.sheetId).put("title", slot.title).put("hidden", true)
+                    .put("gridProperties", JSONObject().put("rowCount", maxOf(200, need)).put("columnCount", 4)))))))
+        }
         Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", JSONArray().put(JSONObject().put("updateSheetProperties",
-            JSONObject().put("properties", JSONObject().put("sheetId", VAULT_ID).put("gridProperties", JSONObject().put("rowCount", maxOf(200, need)).put("columnCount", 4)))
+            JSONObject().put("properties", JSONObject().put("sheetId", slot.sheetId).put("gridProperties", JSONObject().put("rowCount", maxOf(200, need)).put("columnCount", 4)))
                 .put("fields", "gridProperties(rowCount,columnCount)")))))
-        val range = "'$VAULT'"
-        Http.json("POST", "$SHEETS/$id/values/${Http.enc("$range!A1:D")}:clear", token, JSONObject())
+        val range = "'${slot.title}'"
+        // сначала шапка «запись…»: если дальше оборвётся, слот не будет считаться исправным
+        Http.json("PUT", "$SHEETS/$id/values/${Http.enc("$range!A1")}?valueInputOption=RAW", token,
+            JSONObject().put("values", JSONArray().put(JSONArray(rows[0]))))
+        Http.json("POST", "$SHEETS/$id/values/${Http.enc("$range!A2:D")}:clear", token, JSONObject())
         Http.json("PUT", "$SHEETS/$id/values/${Http.enc("$range!A1")}?valueInputOption=RAW", token,
             JSONObject().put("values", JSONArray(rows.map { JSONArray(it) })))
+        // чтение обратно и сверка: в таблице ровно то, что мы записали
+        val sha = BackupSafety.sha(texts)
+        val back = vaultParse(read(token, id, "$range!A1:D")).second
+        if (BackupSafety.sha(back) != sha) {
+            android.util.Log.w("ZENI", "Резерв ${slot.title}: проверка после записи не прошла — слот не отмечен исправным")
+            return
+        }
+        Http.json("PUT", "$SHEETS/$id/values/${Http.enc("$range!A1")}?valueInputOption=RAW", token, JSONObject().put("values",
+            JSONArray().put(JSONArray(BackupSafety.headRow(stamp, BackupSafety.commitMeta(rev, sha, System.currentTimeMillis(), counts))))))
+    }
+
+    /** Результат чтения резерва: тексты последнего исправного слота; note — если более новый слот оказался повреждён */
+    data class VaultRead(val head: BackupSafety.Head, val texts: Map<String, String>, val note: String?)
+
+    private suspend fun readVault(token: String, id: String): VaultRead? {
+        val heads = vaultHeads(token, id)
+        var note: String? = null
+        if (heads.any { it?.writing == true }) note = "одна из записей резерва не завершилась — она пропущена"
+        for (h in BackupSafety.readOrder(heads)) {
+            val texts = try { vaultParse(read(token, id, "'${h.slot.title}'!A1:D")).second } catch (e: GoogleApiException) { if (e.code == 401) throw e; continue }
+            if (BackupSafety.verify(h, texts)) return VaultRead(h, texts, note)
+            note = "резерв от ${h.stamp} повреждён — взят предыдущий исправный"
+        }
+        return null
     }
 
     /** Таблица ZENI на Диске, если есть (не создаёт) */
@@ -1047,16 +1166,22 @@ object GoogleSync {
             if (f != null && !f.optBoolean("trashed")) return known
         } catch (e: GoogleApiException) { if (e.code != 404) throw e }
         val q = Http.enc("appProperties has { key='moneta' and value='main' } and trashed=false")
-        return Http.json("GET", "$DRIVE/files?q=$q&spaces=drive&fields=files(id)&pageSize=5", token)
-            ?.optJSONArray("files")?.optJSONObject(0)?.optString("id")?.takeIf { it.isNotEmpty() }
+        val arr = Http.json("GET", "$DRIVE/files?q=$q&spaces=drive&fields=files(id,modifiedTime)&orderBy=modifiedTime%20desc&pageSize=10", token)
+            ?.optJSONArray("files") ?: return null
+        val ids = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("id")?.takeIf { s -> s.isNotEmpty() } }
+        if (ids.size <= 1) return ids.firstOrNull()
+        // после переустановки таблиц ZENI может быть несколько (например, копия) — берём ту, где новее исправный резерв
+        return ids.maxByOrNull { id ->
+            try { BackupSafety.readOrder(vaultHeads(token, id)).firstOrNull()?.let { h -> if (h.at > 0) h.at else 1L } ?: 0L }
+            catch (e: GoogleApiException) { if (e.code == 401) throw e; 0L }
+        } ?: ids.first()
     }
 
     /** Резерв в таблице: (id таблицы, дата резерва) или null — таблицы или резерва нет */
     suspend fun vaultInfo(token: String): Pair<String, String>? {
         val id = findSpreadsheet(token) ?: return null
-        val head = try { read(token, id, "'$VAULT'!A1:B1") } catch (e: GoogleApiException) { if (e.code == 401) throw e; return null }
-        val stamp = head.firstOrNull()?.getOrNull(1)?.toString() ?: return null
-        return id to stamp
+        val h = BackupSafety.readOrder(vaultHeads(token, id)).firstOrNull() ?: return null
+        return id to h.stamp
     }
 
     /**
@@ -1071,11 +1196,10 @@ object GoogleSync {
 
     private suspend fun restoreFromTableLocked(ctx: Context, token: String): String {
         val id = findSpreadsheet(token) ?: return "Не восстановлено: таблица ZENI на Диске не найдена. Данные телефона не изменены."
-        val rows = try { read(token, id, "'$VAULT'!A1:D") } catch (e: GoogleApiException) {
-            if (e.code == 401) throw e
-            return "Не восстановлено: в таблице нет листа резерва (он появляется после первой синхронизации новой версией). Данные телефона не изменены."
-        }
-        val (stamp, texts) = vaultParse(rows)
+        val vr = readVault(token, id)
+            ?: return "Не восстановлено: в таблице нет исправного резерва. Данные телефона не изменены."
+        val stamp = vr.head.stamp
+        val texts = vr.texts
         val fin = texts["finance"] ?: return "Не восстановлено: резерв в таблице неполный. Данные телефона не изменены."
         val names = try { JSONObject(texts["names"] ?: "{}") } catch (_: Exception) { JSONObject() }
         val kb = com.kurmashev.moneta.knowledge.KnowledgeBackup
@@ -1084,8 +1208,8 @@ object GoogleSync {
         if (!chk.financeOk) return "Не восстановлено: " + chk.problems.joinToString("; ") + ". Данные телефона не изменены."
         MonetaApp.instance.prefs.sheetId = id
         MonetaApp.instance.prefs.sheetUrl = "https://docs.google.com/spreadsheets/d/$id"
-        return restoreFullTexts(ctx, token, fin, if (chk.knowledgeOk) texts["knowledge"] else null, chk.problems,
-            "резерва в Google Таблице от ${stamp ?: "?"}")
+        return restoreFullTexts(ctx, token, fin, if (chk.knowledgeOk) texts["knowledge"] else null, chk.problems + listOfNotNull(vr.note),
+            "резерва в Google Таблице от $stamp")
     }
 
     /** Общая часть полного восстановления: копия текущего состояния на Диск, замена данных, отметки синхронизации */
@@ -1146,6 +1270,8 @@ object GoogleSync {
         }
         prefs.restoreOffer = false
         prefs.lastBackup = 0L          // следующая синхронизация сразу запишет восстановленное в копию дня
+        // владелец сам выбрал эту копию: её количества — новая точка отсчёта защиты от пустых данных
+        prefs.lastCopyCounts = BackupSafety.counts(content).json().toString(); prefs.backupHeld = ""
         prefs.dirty = true
         if (absent > 0) notes += "операций из копии нет в таблице: $absent — оставлены (возможно, их удалили позже)"
         com.kurmashev.moneta.data.RestoreIssues.setNotes(notes + (rep?.problems ?: emptyList()))

@@ -8,6 +8,8 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +55,9 @@ fun GoogleScreen(onBack: () -> Unit) {
     // список копий на Диске — отдельным окном: раньше он появлялся далеко внизу экрана и казалось, что кнопка не работает
     var driveList by remember { mutableStateOf(false) }
     var restoreChoice by remember { mutableStateOf(false) }
+    var checkResult by remember { mutableStateOf<String?>(null) }
+    var held by remember { mutableStateOf(prefs.backupHeld) }
+    LaunchedEffect(busy) { if (busy == null) held = prefs.backupHeld }
     // новая установка: пока владелец не решил про копию, синхронизация не пишет на Диск
     var offer by remember { mutableStateOf(prefs.restoreOffer) }
     // светлое оформление основной таблицы (тестовая таблица из экрана убрана 14.12.2026 — путала)
@@ -228,6 +233,21 @@ fun GoogleScreen(onBack: () -> Unit) {
                                 Text("Восстановить", color = C.Text)
                             }
                         }
+                        TextButton({
+                            busy = "Проверяю копии…"
+                            scope.launch {
+                                checkResult = try { GoogleSync.verifyCopies(ctx) } catch (e: Exception) { "Не удалось проверить: ${e.message?.take(120)}" }
+                                busy = null
+                            }
+                        }, Modifier.fillMaxWidth(), enabled = busy == null) { Text("Проверить копию", color = C.Gold) }
+                        Text("Перед большим обновлением: «Сделать сейчас», затем «Проверить копию».", color = C.Dim, fontSize = 12.sp)
+                        if (held.isNotEmpty()) {
+                            Text(held, color = C.Expense, fontSize = 13.sp)
+                            TextButton({
+                                prefs.allowShrinkOnce = true
+                                scope.launch { val t = GoogleAuth.silentToken(ctx); if (t == null) signIn() else sync(t, backupNow = true) }
+                            }, enabled = busy == null) { Text("Всё верно — обновить копию", color = C.Text) }
+                        }
                     }
                 }
                 // ---- Вид таблицы ----
@@ -280,11 +300,14 @@ fun GoogleScreen(onBack: () -> Unit) {
             onDismissRequest = { restoreAsk = null }, containerColor = C.Card,
             title = { Text("Копия от ${GoogleSync.backupLabel(b.name)}", color = C.Text) },
             text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PreviewBlock(b.name) { t -> GoogleSync.previewDrive(t, b) }
                 Text("Полностью — данные телефона заменятся данными копии: счета и их порядок, категории, магазины и правила, " +
                     "база знаний, оформление и настройки. Перед этим текущее состояние сохранится на Диске отдельной копией. " +
                     "Операции, записанные в таблицу после этой копии, вернутся при синхронизации.\n\n" +
                     "Добавить недостающее — ничего не удаляется: добавятся записи, которых нет на телефоне. " +
                     "После переустановки так могут появиться двойные категории.", color = C.Dim, fontSize = 13.sp)
+                }
             },
             confirmButton = {
                 TextButton({ fullAsk = b; restoreAsk = null }, enabled = busy == null) { Text("Полностью", color = C.Gold) }
@@ -310,6 +333,12 @@ fun GoogleScreen(onBack: () -> Unit) {
                 }
             }
         )
+    }
+    checkResult?.let { r ->
+        AlertDialog(onDismissRequest = { checkResult = null }, containerColor = C.Card,
+            title = { Text("Проверка копий", color = C.Text) },
+            text = { Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) { Text(r, color = C.Text, fontSize = 13.sp) } },
+            confirmButton = { TextButton({ checkResult = null }) { Text("Понятно", color = C.Gold) } })
     }
     if (restoreChoice) AlertDialog(onDismissRequest = { restoreChoice = false }, containerColor = C.Card,
         title = { Text("Откуда восстановить?", color = C.Text) },
@@ -357,10 +386,11 @@ fun GoogleScreen(onBack: () -> Unit) {
         onDismissRequest = { tableAsk = false }, containerColor = C.Card,
         title = { Text("Восстановить из резерва в Google Таблице?", color = C.Text) },
         text = {
-            Text("В таблице на скрытом листе «${GoogleSync.VAULT}» хранится полная копия: счета и их порядок, категории, операции, " +
-                "переводы, чеки, товары и магазины, правила, оформление и настройки. Данные телефона заменятся ею; текущее " +
-                "состояние перед этим сохранится на Диске отдельной копией. Если сохранить не получится, телефон не изменится.",
-                color = C.Dim, fontSize = 13.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PreviewBlock("table") { t -> GoogleSync.previewTable(t) }
+                Text("Данные телефона заменятся этой копией; текущее состояние перед этим сохранится на Диске отдельной копией. " +
+                    "Если сохранить не получится, телефон не изменится.", color = C.Dim, fontSize = 13.sp)
+            }
         },
         confirmButton = {
             TextButton({
@@ -423,6 +453,33 @@ private fun Info(icon: ImageVector, title: String, text: String) {
             Text(title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(text, color = C.Dim, fontSize = 14.sp)
+        }
+    }
+}
+
+
+/** Предпросмотр копии до восстановления: что именно вернётся (CLOUD-006) */
+@Composable
+private fun PreviewBlock(key: String, load: suspend (String) -> Pair<com.kurmashev.moneta.google.BackupSafety.Preview?, String?>) {
+    val ctx = LocalContext.current
+    var state by remember(key) { mutableStateOf<Pair<com.kurmashev.moneta.google.BackupSafety.Preview?, String?>?>(null) }
+    LaunchedEffect(key) {
+        state = try {
+            val t = GoogleAuth.silentToken(ctx) ?: throw Exception("нужно войти заново")
+            load(t)
+        } catch (e: Exception) { null to (e.message ?: "ошибка") }
+    }
+    val st = state
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Bg).padding(10.dp)) {
+        when {
+            st == null -> Text("Проверяю копию…", color = C.Dim, fontSize = 13.sp)
+            st.first == null -> Text("Копия не прошла проверку: ${st.second}", color = C.Expense, fontSize = 13.sp)
+            else -> {
+                val p = st.first!!
+                Text("Что вернётся — ${p.label}", color = C.Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                p.lines().forEach { Text("• $it", color = C.Text, fontSize = 13.sp) }
+                p.problems.take(3).forEach { Text("• $it", color = C.Dim, fontSize = 12.sp) }
+            }
         }
     }
 }

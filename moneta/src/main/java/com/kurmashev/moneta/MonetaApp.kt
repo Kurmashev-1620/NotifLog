@@ -122,6 +122,18 @@ class Prefs(ctx: Context) {
     var restoreOffer: Boolean
         get() = p.getBoolean("restoreOffer", false)
         set(v) = p.edit().putBoolean("restoreOffer", v).apply()
+    /** Копия не обновлена: данных на телефоне намного меньше, чем в последней исправной копии (текст причины) */
+    var backupHeld: String
+        get() = p.getString("backupHeld", "")!!
+        set(v) = p.edit().putString("backupHeld", v).apply()
+    /** Владелец подтвердил: уменьшение данных верное — один раз обновить копию несмотря на защиту */
+    var allowShrinkOnce: Boolean
+        get() = p.getBoolean("allowShrinkOnce", false)
+        set(v) = p.edit().putBoolean("allowShrinkOnce", v).apply()
+    /** Количества последней исправной копии (JSON) — для защиты от перезаписи пустыми данными */
+    var lastCopyCounts: String
+        get() = p.getString("lastCopyCounts", "")!!
+        set(v) = p.edit().putString("lastCopyCounts", v).apply()
     /** Счета и категории стандартного набора новой установки, которые после полного восстановления не возвращаются из таблицы */
     var syncSkipIds: Set<String>
         get() = p.getStringSet("syncSkipIds", emptySet())!!.toSet()
