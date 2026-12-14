@@ -283,15 +283,4 @@ private fun ItemRow(title: String, pick: Pick?, last: PriceIntel.Obs?, currency:
 }
 
 @Composable
-private fun Chip(text: String, on: Boolean, onClick: () -> Unit) =
-    Text(text, color = if (on) C.OnAccent else C.Text, fontSize = 13.sp, maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) C.Gold else C.Card).clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp))
-
-private fun plural(n: Int, one: String, few: String, many: String): String {
-    val a = n % 100; val b = n % 10
-    return when { a in 11..14 -> many; b == 1 -> one; b in 2..4 -> few; else -> many }
-}
-
-@Composable
 private fun BackHandlerCompat(onBack: () -> Unit) = androidx.activity.compose.BackHandler(onBack = onBack)

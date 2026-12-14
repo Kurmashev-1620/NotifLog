@@ -222,7 +222,7 @@ object GoogleSync {
 
         // Счета и категории: только добавляем отсутствующие (нужно при восстановлении на новом телефоне)
         // A…L: в старых таблицах столбцов «Тип» и «Избранное» нет — тогда «Не указан» и не избранный
-        for (r in read(token, id, "'${SheetRows.ACCOUNTS}'!A2:L")) {
+        for (r in read(token, id, "'${SheetRows.ACCOUNTS}'!A2:M")) {
             val aid = SheetRows.str(r.getOrNull(0)); val name = SheetRows.str(r.getOrNull(1))
             val closed = SheetRows.str(r.getOrNull(9)).isNotEmpty()
             if (name.isEmpty() || aid in goneAcc || allAcc.containsKey(aid)) continue
@@ -233,11 +233,12 @@ object GoogleSync {
                 initialBalance = SheetRows.num(r.getOrNull(3)) ?: 0.0, hidden = SheetRows.str(r.getOrNull(6)).isNotEmpty(),
                 icon = SheetRows.str(r.getOrNull(7)).ifEmpty { Importer.guessIcon(name, true) },
                 aliases = SheetRows.str(r.getOrNull(8)), deleted = closed,
-                kind = AccountKind.parse(SheetRows.str(r.getOrNull(10))), favorite = SheetRows.str(r.getOrNull(11)).isNotEmpty()
+                kind = AccountKind.parse(SheetRows.str(r.getOrNull(10))), favorite = SheetRows.str(r.getOrNull(11)).isNotEmpty(),
+                sort = SheetRows.num(r.getOrNull(12))?.toInt() ?: 0
             )
             dao.upsertAccount(a); allAcc[a.id] = a; if (!closed) accs.add(a); changes++
         }
-        val catRows = read(token, id, "'${SheetRows.CATEGORIES}'!A2:F")
+        val catRows = read(token, id, "'${SheetRows.CATEGORIES}'!A2:K")
         for (r in catRows) {
             val cid = SheetRows.str(r.getOrNull(0)); val name = SheetRows.str(r.getOrNull(1))
             val type = SheetRows.typeFrom(SheetRows.str(r.getOrNull(2)))
@@ -245,7 +246,8 @@ object GoogleSync {
             val color = SheetRows.str(r.getOrNull(4)).removePrefix("#").toLongOrNull(16)?.let { it or 0xFF000000 } ?: 0xFF9AA5A0
             val c = CategoryEntity(
                 id = cid.ifEmpty { newId() }, name = name, type = type,
-                icon = SheetRows.str(r.getOrNull(3)).ifEmpty { Importer.guessIcon(name) }, color = color
+                icon = SheetRows.str(r.getOrNull(3)).ifEmpty { Importer.guessIcon(name) }, color = color,
+                sort = SheetRows.num(r.getOrNull(10))?.toInt() ?: 0
             )
             dao.upsertCategory(c); cats.add(c); changes++
         }

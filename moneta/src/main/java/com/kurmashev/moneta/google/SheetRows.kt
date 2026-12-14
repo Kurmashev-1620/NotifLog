@@ -58,9 +58,11 @@ object SheetRows {
         "ID со счёта", "ID на счёт")
     val ACCOUNTS_HEADER = listOf("ID", "Счёт", "Валюта", "Начальный остаток", "Баланс", "Баланс в основной", "Не в итого", "Иконка", "Названия в уведомлениях", "Закрыт",
         // v9: два новых столбца в конце; тип — системный идентификатор (cash, card, bank…), пусто — «Не указан»
-        "Тип", "Избранное")
+        "Тип", "Избранное",
+        // Collection 2.0 (CLOUD-002): порядок счёта — чтобы восстановление только из таблицы вернуло порядок после перетаскивания
+        "Порядок")
     fun categoriesHeader(base: String) = listOf("ID", "Название", "Тип", "Иконка", "Цвет", "Родитель",
-        "Операций", "Всего, ${symbol(base)}", "За 12 мес., ${symbol(base)}", "Последняя")
+        "Операций", "Всего, ${symbol(base)}", "За 12 мес., ${symbol(base)}", "Последняя", "Порядок")
 
     fun typeName(t: String) = if (t == OpType.INCOME) "Доход" else "Расход"
     fun typeFrom(s: String) = if (s.trim().lowercase().startsWith("дох") || s.trim().lowercase() == "income") OpType.INCOME else OpType.EXPENSE
@@ -111,7 +113,7 @@ object SheetRows {
     fun accountRow(a: AccountEntity, balance: Double, balanceBase: Double?): List<Any> = listOf(
         a.id, a.name, a.currency, round2(a.initialBalance), round2(balance), balanceBase?.let { round2(it) } ?: "",
         if (a.hidden) "да" else "", a.icon, a.aliases, if (a.deleted) "да" else "",
-        a.kind, if (a.favorite) "да" else ""
+        a.kind, if (a.favorite) "да" else "", a.sort
     )
 
     /** Сколько операций у категории, сумма за всё время и за 12 месяцев, дата последней (для листа «Категории») */
@@ -125,7 +127,7 @@ object SheetRows {
     fun categoryRow(c: CategoryEntity, parentName: String = "", st: CatStats? = null, tz: TimeZone = TimeZone.getDefault()): List<Any> = listOf(
         c.id, c.name, typeName(c.type), c.icon, String.format("#%06X", c.color and 0xFFFFFFL), parentName
     ) + if (st == null) listOf<Any>(0, 0.0, 0.0, "") else listOf<Any>(st.count, Math.round(st.total).toDouble(),
-        Math.round(st.year).toDouble(), st.last?.let { msToSerial(startOfDay(it), tz) } ?: "")
+        Math.round(st.year).toDouble(), st.last?.let { msToSerial(startOfDay(it), tz) } ?: "") + listOf<Any>(c.sort)
 
     // ---------- Сравнение строк: что пользователь поменял на компьютере ----------
 

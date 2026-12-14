@@ -107,14 +107,19 @@ class AccountsV9Test {
     }
 
     @Test fun accountsSheet_newColumnsAtTheEnd() {
-        assertEquals(12, SheetRows.ACCOUNTS_HEADER.size)
+        assertEquals(13, SheetRows.ACCOUNTS_HEADER.size)
         assertEquals(listOf("ID", "Счёт", "Валюта", "Начальный остаток", "Баланс", "Баланс в основной", "Не в итого", "Иконка",
             "Названия в уведомлениях", "Закрыт"), SheetRows.ACCOUNTS_HEADER.take(10))   // старые столбцы на своих местах
-        assertEquals(listOf("Тип", "Избранное"), SheetRows.ACCOUNTS_HEADER.drop(10))
-        val row = SheetRows.accountRow(AccountEntity(id = "a", name = "x", currency = "KZT", kind = "deposit", favorite = true), 1.0, 1.0)
-        assertEquals(12, row.size); assertEquals("deposit", row[10]); assertEquals("да", row[11])
+        assertEquals(listOf("Тип", "Избранное", "Порядок"), SheetRows.ACCOUNTS_HEADER.drop(10))
+        val row = SheetRows.accountRow(AccountEntity(id = "a", name = "x", currency = "KZT", kind = "deposit", favorite = true, sort = 7), 1.0, 1.0)
+        assertEquals(13, row.size); assertEquals("deposit", row[10]); assertEquals("да", row[11]); assertEquals(7, row[12])
         val none = SheetRows.accountRow(AccountEntity(id = "b", name = "y", currency = "KZT"), 0.0, 0.0)
         assertEquals("", none[10]); assertEquals("", none[11])
+        // категории: «Порядок» — последним столбцом, прежние на своих местах
+        val h = SheetRows.categoriesHeader("KZT")
+        assertEquals(listOf("ID", "Название", "Тип", "Иконка", "Цвет", "Родитель"), h.take(6)); assertEquals("Порядок", h.last())
+        val cr = SheetRows.categoryRow(CategoryEntity(id = "c", name = "Хлеб", type = OpType.EXPENSE, icon = "cart", color = 0, sort = 4))
+        assertEquals(h.size, cr.size); assertEquals(4, cr.last())
     }
 
     @Test fun kindParse_acceptsIdOrRussianName_unknownIsNone() {
