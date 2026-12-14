@@ -272,6 +272,10 @@ private fun ProductCardView(c: ZeniCollection.ProductCard, tl: List<Pair<PriceIn
                                     ZeniCollection.perUnit(p, o.price)?.let { (v, u) -> "${money(v, o.currency)} за $u" }).joinToString(" · "),
                                     color = C.Dim, fontSize = 12.sp)
                                 if (dl != null) Text(deltaLine(dl, o.currency), color = deltaColor(dl), fontSize = 12.sp)
+                                // PRICE-002: скидка и обычная цена этой покупки; разница обычных цен — если известна у обеих
+                                listOfNotNull(PriceIntel.obsNote(o) { money(it, o.currency) },
+                                    dl?.regular?.let { r -> if (r.dir == PriceIntel.Dir.SAME) "обычная цена не изменилась" else "обычная " + PriceIntel.deltaText(r) { money(it, o.currency) } })
+                                    .takeIf { it.isNotEmpty() }?.let { Text("% " + it.joinToString(" · "), color = C.Dim, fontSize = 12.sp) }
                             }
                             Text(money(o.price, o.currency), color = C.Text, fontSize = 14.sp)
                         }

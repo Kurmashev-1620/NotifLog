@@ -16,6 +16,11 @@ import java.util.TimeZone
  *  - две разные покупки по одной цене — два наблюдения.
  * Сравнение — с предыдущим наблюдением того же товара в том же магазине и той же валюте, по дате покупки.
  * Цена — за единицу (price позиции; если её нет — сумма / количество). Округление — только при показе.
+ *
+ * Обычная цена и скидка (PRICE-002): сравнивается всегда фактически уплаченная цена; обычная — отдельно и только если
+ * она известна (напечатана цена до скидки или скидка строки). Неизвестная скидка не придумывается. Для позиции со скидкой
+ * уплаченная цена = сумма строки / количество (сумма — уже после скидки). Скидка на весь чек, отдельная от скидок
+ * позиций, в цены позиций не распределяется — наблюдение помечается «цена неполная».
  */
 object PriceIntel {
 
@@ -24,13 +29,27 @@ object PriceIntel {
 
     data class Obs(
         val receiptId: String, val index: Int, val date: Long, val store: String, val storeKey: String, val currency: String,
-        val qty: Double, val price: Double, val sum: Double, val source: Source, val opId: String?
-    )
+        val qty: Double, val price: Double, val sum: Double, val source: Source, val opId: String?,
+        /** Обычная цена за единицу (до скидки); null — неизвестна */
+        val regular: Double? = null,
+        /** Скидка на строку; null — скидки нет или она неизвестна */
+        val discount: Double? = null,
+        /** В чеке есть отдельная скидка на весь чек — уплаченная цена позиции без её доли */
+        val partial: Boolean = false
+    ) {
+        val discounted get() = (discount ?: 0.0) >= 0.005
+    }
+
+    /** Цена позиции: уплаченная за единицу, обычная (если известна), скидка строки */
+    data class Price(val paid: Double, val regular: Double?, val discount: Double?)
 
     enum class Dir { SAME, UP, DOWN }
 
-    /** Разница с предыдущей ценой: pct = null, если предыдущая цена нулевая (процент не определён) */
-    data class Delta(val prev: Obs, val abs: Double, val pct: Double?, val dir: Dir)
+    /**
+     * Разница с предыдущей ценой: pct = null, если предыдущая цена нулевая (процент не определён).
+     * regular — разница обычных цен, только если обычная цена известна у обеих покупок.
+     */
+    data class Delta(val prev: Obs, val abs: Double, val pct: Double?, val dir: Dir, val regular: Delta? = null)
 
     /** Статус позиции на экране проверки чека и в ручной покупке */
     enum class Status(val label: String) {
@@ -38,7 +57,8 @@ object PriceIntel {
         UP("Подорожал"), DOWN("Подешевел"), UNKNOWN_PRODUCT("Уточнить товар"), NO_PRICE("Нет сопоставимой цены")
     }
 
-    data class Check(val status: Status, val delta: Delta?)
+    /** now — цена текущей позиции (для пометки скидки на экране) */
+    data class Check(val status: Status, val delta: Delta?, val now: Price? = null)
 
     /** Ручная покупка из коллекции — чек без фото; модель «manual» отличает её от распознанного чека */
     const val MANUAL_MODEL = "manual"
@@ -51,26 +71,66 @@ object PriceIntel {
         else -> null
     }
 
+    /**
+     * Уплаченная и обычная цена позиции. Скидка известна → уплачено = сумма / количество, обычная = цена до скидки
+     * (если она больше уплаченной) или уплачено + скидка / количество. Скидки нет → обычная неизвестна (null).
+     */
+    fun price(x: com.kurmashev.moneta.receipt.ReceiptItem): Price? {
+        val disc = x.discount?.takeIf { it >= 0.005 }
+        val orig = x.priceOriginal?.takeIf { it >= 0.005 }
+        if (x.qty > 0 && x.sum > 0 && (disc != null || orig != null)) {
+            val paid = x.sum / x.qty
+            val regular = orig?.takeIf { it > paid + 0.004 } ?: disc?.let { paid + it / x.qty }
+            if (regular != null && regular > paid + 0.004) return Price(paid, regular, disc ?: (regular - paid) * x.qty)
+        }
+        return unitPrice(x)?.let { Price(it, null, null) }
+    }
+
+    /**
+     * Позиции чека со скидками: из сохранённых позиций, а у чеков, сохранённых до PRICE-002, — из ответа нейросети,
+     * если позиция совпадает с распознанной (тот же порядок и та же строка чека или название). Ничего не записывается.
+     */
+    fun withDiscounts(r: ReceiptEntity): Pair<List<com.kurmashev.moneta.receipt.ReceiptItem>, Boolean> {
+        val items = ReceiptAi.itemsFromJson(r.itemsJson)
+        if (isManual(r) || r.resultJson.isBlank()) return items to false
+        val doc = runCatching { com.kurmashev.moneta.receipt.ReceiptMath.doc(r.resultJson) }.getOrNull()
+        val docDisc = doc?.discountTotal?.let { Math.abs(it) } ?: 0.0
+        val itemDisc = doc?.items?.sumOf { (it.discount ?: 0.0).coerceAtLeast(0.0) } ?: 0.0
+        // скидка на весь чек — та же сумма, что скидки позиций, — это не отдельная скидка
+        val partial = docDisc >= 0.005 && Math.abs(docDisc - itemDisc) >= 0.011
+        if (items.any { it.priceOriginal != null || it.discount != null }) return items to partial
+        val parsed = runCatching { ReceiptAi.parse(r.resultJson).items }.getOrNull() ?: return items to partial
+        if (parsed.size != items.size) return items to partial
+        return items.mapIndexed { i, x ->
+            val p = parsed[i]
+            val same = if (x.raw != null && p.raw != null) x.raw == p.raw else x.name.trim().equals(p.name.trim(), ignoreCase = true)
+            if (same) x.copy(priceOriginal = p.priceOriginal, discount = p.discount) else x
+        } to partial
+    }
+
     /** Все наблюдения цен по товарам: productId → наблюдения (по дате, старые первыми) */
     fun observations(receipts: List<ReceiptEntity>): Map<String, List<Obs>> {
         val out = HashMap<String, MutableList<Obs>>()
         ZeniCollection.confirmed(receipts).forEach { r ->
             val src = if (isManual(r)) Source.MANUAL else Source.RECEIPT
-            ReceiptAi.itemsFromJson(r.itemsJson).forEachIndexed { i, x ->
+            val (items, partial) = withDiscounts(r)
+            items.forEachIndexed { i, x ->
                 val pid = x.productId ?: return@forEachIndexed
-                val p = unitPrice(x) ?: return@forEachIndexed       // цена неизвестна — в статистику не входит
+                val p = price(x) ?: return@forEachIndexed       // цена неизвестна — в статистику не входит
                 out.getOrPut(pid) { ArrayList() } += Obs(r.id, i, r.date, r.store, Merchants.norm(r.store), r.currency.uppercase(),
-                    x.qty, p, x.sum, src, x.opId)
+                    x.qty, p.paid, x.sum, src, x.opId, p.regular, p.discount, partial)
             }
         }
         out.values.forEach { l -> l.sortWith(compareBy<Obs> { it.date }.thenBy { it.receiptId }.thenBy { it.index }) }
         return out
     }
 
-    fun delta(prev: Obs, price: Double): Delta {
+    /** regular — обычная цена текущей покупки, если известна: тогда считается и разница обычных цен */
+    fun delta(prev: Obs, price: Double, regular: Double? = null): Delta {
         val abs = price - prev.price
         val dir = when { Math.abs(abs) < 0.005 -> Dir.SAME; abs > 0 -> Dir.UP; else -> Dir.DOWN }
-        return Delta(prev, if (dir == Dir.SAME) 0.0 else abs, if (prev.price > 0) (if (dir == Dir.SAME) 0.0 else abs / prev.price * 100.0) else null, dir)
+        val reg = if (regular != null && prev.regular != null) delta(prev.copy(price = prev.regular), regular) else null
+        return Delta(prev, if (dir == Dir.SAME) 0.0 else abs, if (prev.price > 0) (if (dir == Dir.SAME) 0.0 else abs / prev.price * 100.0) else null, dir, reg)
     }
 
     /**
@@ -103,21 +163,30 @@ object PriceIntel {
      * receiptId — текущий чек: его собственные (уже сохранённые) наблюдения не сравниваются сами с собой.
      */
     fun check(productId: String?, store: String, currency: String, price: Double?, date: Long,
-              obs: Map<String, List<Obs>>, receiptId: String? = null, tz: TimeZone = TimeZone.getDefault()): Check {
-        if (productId == null) return Check(Status.UNKNOWN_PRODUCT, null)
+              obs: Map<String, List<Obs>>, receiptId: String? = null, tz: TimeZone = TimeZone.getDefault(),
+              regular: Double? = null, discount: Double? = null): Check {
+        val now = price?.takeIf { it > 0 }?.let { Price(it, regular?.takeIf { r -> r > it + 0.004 }, discount?.takeIf { d -> d >= 0.005 }) }
+        if (productId == null) return Check(Status.UNKNOWN_PRODUCT, null, now)
         val h = obs[productId].orEmpty().filter { it.receiptId != receiptId }
-        if (h.isEmpty()) return Check(Status.NEW_PRODUCT, null)
+        if (h.isEmpty()) return Check(Status.NEW_PRODUCT, null, now)
         val key = Merchants.norm(store)
-        if (h.none { it.storeKey == key && it.currency == currency.uppercase() }) return Check(Status.FIRST_IN_STORE, null)
-        if (price == null || price <= 0) return Check(Status.NO_PRICE, null)
-        val prev = previous(h, key, currency, date, receiptId, tz) ?: return Check(Status.NO_PRICE, null)
-        val d = delta(prev, price)
-        return Check(when (d.dir) { Dir.SAME -> Status.SAME; Dir.UP -> Status.UP; Dir.DOWN -> Status.DOWN }, d)
+        if (h.none { it.storeKey == key && it.currency == currency.uppercase() }) return Check(Status.FIRST_IN_STORE, null, now)
+        if (now == null) return Check(Status.NO_PRICE, null)
+        val prev = previous(h, key, currency, date, receiptId, tz) ?: return Check(Status.NO_PRICE, null, now)
+        val d = delta(prev, now.paid, now.regular)
+        return Check(when (d.dir) { Dir.SAME -> Status.SAME; Dir.UP -> Status.UP; Dir.DOWN -> Status.DOWN }, d, now)
+    }
+
+    /** Статус позиции чека до сохранения — с её обычной ценой и скидкой, если они напечатаны */
+    fun check(productId: String?, store: String, currency: String, item: com.kurmashev.moneta.receipt.ReceiptItem, date: Long,
+              obs: Map<String, List<Obs>>, receiptId: String? = null, tz: TimeZone = TimeZone.getDefault()): Check {
+        val p = price(item)
+        return check(productId, store, currency, p?.paid, date, obs, receiptId, tz, p?.regular, p?.discount)
     }
 
     /** История товара с изменением каждой цены относительно предыдущей в том же магазине и валюте (новые первыми) */
     fun timeline(history: List<Obs>, tz: TimeZone = TimeZone.getDefault()): List<Pair<Obs, Delta?>> =
-        history.map { o -> o to previous(history, o.storeKey, o.currency, o.date, o.receiptId, tz)?.let { delta(it, o.price) } }
+        history.map { o -> o to previous(history, o.storeKey, o.currency, o.date, o.receiptId, tz)?.let { delta(it, o.price, o.regular) } }
             .sortedByDescending { it.first.date }
 
     /** Последняя известная цена товара в магазине (подсказка для ручной покупки — не наблюдение) */
@@ -144,4 +213,25 @@ object PriceIntel {
         val pct = d.pct?.let { " / $sign" + "%.2f".format(Math.abs(it)).trimEnd('0').trimEnd(',', '.') + "%" } ?: ""
         return sign + money(Math.abs(d.abs)) + pct
     }
+
+    /**
+     * Пояснение к сравнению, когда в нём участвует скидка (PRICE-002): «сейчас скидка −20 ₸, обычная 100 ₸»,
+     * «в прошлый раз была скидка, обычная 100 ₸», «обычная цена не изменилась» / «обычная +10 ₸ / +10%».
+     * null — скидок нет, пояснять нечего.
+     */
+    fun discountNote(now: Price?, d: Delta?, money: (Double) -> String): String? {
+        val parts = ArrayList<String>()
+        if (now?.regular != null) parts += "сейчас скидка" + (now.discount?.let { " −" + money(it) } ?: "") + ", обычная " + money(now.regular)
+        val prev = d?.prev
+        if (prev != null && prev.discounted && prev.regular != null) parts += "в прошлый раз была скидка, обычная " + money(prev.regular)
+        d?.regular?.let { r -> parts += if (r.dir == Dir.SAME) "обычная цена не изменилась" else "обычная " + deltaText(r, money) }
+        if (prev?.partial == true) parts += "прошлая цена без скидки на весь чек"
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    }
+
+    /** Пояснение к наблюдению в истории: «скидка −20 ₸, обычная 100 ₸», «скидка на весь чек не учтена» */
+    fun obsNote(o: Obs, money: (Double) -> String): String? = listOfNotNull(
+        if (o.discounted && o.regular != null) "скидка −" + money(o.discount!!) + ", обычная " + money(o.regular) else null,
+        if (o.partial) "скидка на весь чек не учтена в цене" else null
+    ).takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }

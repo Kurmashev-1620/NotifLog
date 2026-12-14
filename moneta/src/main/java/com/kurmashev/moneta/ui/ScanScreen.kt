@@ -1533,7 +1533,7 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                                 color = C.Mint, fontSize = 12.sp)
                             res?.let { rr -> if (k !in resolved || k in manual) SmartChips(rr, if (k in manual) SmartClassifier.Basis.MANUAL.label else null) }
                             PriceLine(com.kurmashev.moneta.knowledge.PriceIntel.check(it.productId ?: res?.product?.id, store, currency,
-                                it.price.takeIf { p -> p > 0 } ?: (if (it.qty > 0 && it.sum > 0) it.sum / it.qty else null), date, priceObs, r.id), currency)
+                                it, date, priceObs, r.id), currency)
                         }
                         Text(money(it.sum), color = C.Text)
                         IconButton({ items.removeAt(i); if (expanded == k) expanded = null }) { Icon(Icons.Filled.Close, "Убрать", tint = C.Dim, modifier = Modifier.size(18.dp)) }
@@ -1833,7 +1833,11 @@ internal fun PriceLine(c: com.kurmashev.moneta.knowledge.PriceIntel.Check, curre
         PriceIntel.Status.NEW_PRODUCT -> "★ Новый товар" to C.Gold
         PriceIntel.Status.FIRST_IN_STORE -> "Впервые в этом магазине" to C.Gold
         PriceIntel.Status.NO_PRICE -> "Нет сопоставимой цены" to C.Dim
-        PriceIntel.Status.UNKNOWN_PRODUCT -> return
+        PriceIntel.Status.UNKNOWN_PRODUCT -> null to C.Dim
     }
-    Text(text, color = color, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    if (text != null) Text(text, color = color, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    // PRICE-002: сравнивается уплаченная цена; скидка и обычная цена — отдельной строкой
+    PriceIntel.discountNote(c.now, c.delta) { money(it, currency) }?.let {
+        Text("% $it", color = C.Dim, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
 }

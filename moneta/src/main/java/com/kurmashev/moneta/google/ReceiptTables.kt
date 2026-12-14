@@ -22,7 +22,9 @@ object ReceiptTables {
     val ITEMS_HEADER = listOf("ID позиции", "ID чека", "Дата", "Магазин", "ID продавца", "Товар", "Кол-во", "Цена", "Сумма",
         "Валюта", "Категория", "Подкатегория", "ID операции", "Счёт",
         // Collection 2.0: товар коллекции, источник цены и изменение к прошлой цене того же товара в этом магазине
-        "ID товара", "Источник", "Изменение цены, %")
+        "ID товара", "Источник", "Изменение цены, %",
+        // PRICE-002: цена за единицу до скидки и скидка строки — только если напечатаны в чеке (иначе пусто)
+        "Цена до скидки", "Скидка")
 
     val MERCHANTS_HEADER = listOf("ID продавца", "Продавец", "Варианты названий", "Категории › подкатегории", "Чеков", "Позиций",
         "Сумма", "Валюта", "Первый чек", "Последний чек")
@@ -48,7 +50,7 @@ object ReceiptTables {
             }
         }
         for (r in receipts.sortedByDescending { it.date }) {
-            val list = ReceiptAi.itemsFromJson(r.itemsJson)
+            val list = runCatching { PriceIntel.withDiscounts(r).first }.getOrElse { ReceiptAi.itemsFromJson(r.itemsJson) }
             list.forEachIndexed { i, it ->
                 val op = it.opId?.let { id -> ops[id] }?.takeIf { o -> !o.deleted }
                 // запись по позиции удалена владельцем — позиция чека остаётся (это данные документа), помечаем
@@ -60,7 +62,8 @@ object ReceiptTables {
                     it.name, it.qty, Math.round(it.price * 100) / 100.0, Math.round(it.sum * 100) / 100.0, r.currency,
                     if (gone) "запись удалена" else root?.name ?: it.category, if (cat?.parentId != null) cat.name else "",
                     it.opId ?: "", accs[op?.accountId ?: r.accountId]?.name ?: "",
-                    it.productId ?: "", if (PriceIntel.isManual(r)) "Вручную" else "Чек", change["${r.id}#${i + 1}"] ?: ""
+                    it.productId ?: "", if (PriceIntel.isManual(r)) "Вручную" else "Чек", change["${r.id}#${i + 1}"] ?: "",
+                    it.priceOriginal?.let { v -> Math.round(v * 100) / 100.0 } ?: "", it.discount?.let { v -> Math.round(v * 100) / 100.0 } ?: ""
                 )
             }
         }
@@ -109,7 +112,9 @@ object ReceiptTables {
                     ReceiptItem(SheetRows.str(it.getOrNull(5)), SheetRows.num(it.getOrNull(6)) ?: 1.0,
                         SheetRows.num(it.getOrNull(7)) ?: 0.0, SheetRows.num(it.getOrNull(8)) ?: 0.0,
                         SheetRows.str(it.getOrNull(11)).ifEmpty { root }, opId = SheetRows.str(it.getOrNull(12)).ifEmpty { null },
-                        productId = SheetRows.str(it.getOrNull(14)).ifEmpty { null })
+                        productId = SheetRows.str(it.getOrNull(14)).ifEmpty { null },
+                        priceOriginal = SheetRows.num(it.getOrNull(17))?.takeIf { v -> v >= 0.005 },
+                        discount = SheetRows.num(it.getOrNull(18))?.takeIf { v -> v >= 0.005 })
                 }
             val accName = SheetRows.str(r.getOrNull(6))
             val acc = accountsByName[accName]?.id

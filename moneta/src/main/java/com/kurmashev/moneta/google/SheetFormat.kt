@@ -59,7 +59,7 @@ object SheetFormat {
         SheetDef(4, SheetRows.CATEGORIES, false, 10),
         SheetDef(6, SheetRows.TRIPS, false, 14),
         SheetDef(5, SheetRows.RECEIPTS, false, 9),
-        SheetDef(ReceiptTables.ITEMS_ID, ReceiptTables.ITEMS, false, 17),
+        SheetDef(ReceiptTables.ITEMS_ID, ReceiptTables.ITEMS, false, 19),
         SheetDef(ReceiptTables.MERCHANTS_ID, ReceiptTables.MERCHANTS, false, 10),
         SheetDef(Boards.BUDGETS_ID, Boards.BUDGETS, true, 26),
         SheetDef(Boards.RECURRING_ID, Boards.RECURRING, true, 26)
@@ -260,9 +260,10 @@ object SheetFormat {
         // Чеки
         sheet(5, 9, listOf(1..1 to 130, 2..2 to 180, 4..4 to 70, 5..5 to 80, 6..6 to 150, 7..7 to 280, 8..8 to 420))
         // Позиции чеков и продавцы — только для просмотра, связи по ID
-        sheet(ReceiptTables.ITEMS_ID, 17, listOf(0..1 to 110, 2..2 to 90, 3..3 to 160, 4..4 to 110, 5..5 to 240, 6..8 to 80, 9..9 to 60, 10..11 to 150, 12..12 to 110, 13..13 to 140, 14..14 to 110, 15..15 to 90, 16..16 to 120))
+        sheet(ReceiptTables.ITEMS_ID, 19, listOf(0..1 to 110, 2..2 to 90, 3..3 to 160, 4..4 to 110, 5..5 to 240, 6..8 to 80, 9..9 to 60, 10..11 to 150, 12..12 to 110, 13..13 to 140, 14..14 to 110, 15..15 to 90, 16..16 to 120, 17..18 to 110))
         r += numFmt(columns(ReceiptTables.ITEMS_ID, 2, 3), "DATE", "dd.mm.yyyy")
         r += numFmt(columns(ReceiptTables.ITEMS_ID, 7, 9), "NUMBER", MONEY)
+        r += numFmt(columns(ReceiptTables.ITEMS_ID, 17, 19), "NUMBER", MONEY)
         sheet(ReceiptTables.MERCHANTS_ID, 10, listOf(0..0 to 110, 1..1 to 200, 2..2 to 260, 3..3 to 260, 4..5 to 80, 6..6 to 120, 7..7 to 60, 8..9 to 100))
         r += numFmt(columns(ReceiptTables.MERCHANTS_ID, 6, 7), "NUMBER", "#,##0.00")
         r += numFmt(columns(ReceiptTables.MERCHANTS_ID, 8, 10), "DATE", "dd.mm.yyyy")

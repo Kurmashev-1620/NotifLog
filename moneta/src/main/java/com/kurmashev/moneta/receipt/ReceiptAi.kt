@@ -23,7 +23,11 @@ data class ReceiptItem(
     /** 1.7: исходная строка, напечатанная в чеке (как есть, без перевода); null — неизвестна (старые чеки) */
     val raw: String? = null,
     /** 1.7: товар из базы знаний (kn_product.id), если владелец подтвердил связь */
-    val productId: String? = null
+    val productId: String? = null,
+    /** PRICE-002: цена за единицу до скидки, если напечатана в чеке; null — неизвестна (не придумывается) */
+    val priceOriginal: Double? = null,
+    /** PRICE-002: скидка на всю строку (положительное число), если напечатана; null — неизвестна */
+    val discount: Double? = null
 )
 
 data class ReceiptData(
@@ -320,7 +324,9 @@ ${compactTree(taxa, focus, parents)}
                 i.optString("name").trim(), i.optDouble("qty", 1.0).let { if (it.isNaN()) 1.0 else it },
                 i.optDouble("price", sum).let { if (it.isNaN()) sum else it }, sum, i.optString("category", "Другое").trim(),
                 // 1.7.x: исходная строка чека, как напечатана
-                raw = if (i.has("raw") && !i.isNull("raw")) i.optString("raw").trim().ifEmpty { null } else null
+                raw = if (i.has("raw") && !i.isNull("raw")) i.optString("raw").trim().ifEmpty { null } else null,
+                // PRICE-002: обычная цена и скидка позиции — только если нейросеть их увидела в чеке
+                priceOriginal = i.pos("price_original"), discount = i.pos("discount")
             )
         }.filter { it.name.isNotEmpty() && it.sum > 0 }
         val total = o.optDouble("total", Double.NaN).let { if (it.isNaN() || it <= 0) items.sumOf { x -> x.sum } else it }
@@ -359,7 +365,8 @@ ${compactTree(taxa, focus, parents)}
 
     fun itemsToJson(items: List<ReceiptItem>): String = JSONArray(items.map {
         JSONObject().put("name", it.name).put("qty", it.qty).put("price", it.price).put("sum", it.sum).put("category", it.category)
-            .apply { if (it.opId != null) put("opId", it.opId); if (it.raw != null) put("raw", it.raw); if (it.productId != null) put("productId", it.productId) }
+            .apply { if (it.opId != null) put("opId", it.opId); if (it.raw != null) put("raw", it.raw); if (it.productId != null) put("productId", it.productId)
+                if (it.priceOriginal != null) put("priceOriginal", it.priceOriginal); if (it.discount != null) put("discount", it.discount) }
     }).toString()
 
     fun itemsFromJson(json: String): List<ReceiptItem> = try {
@@ -368,7 +375,12 @@ ${compactTree(taxa, focus, parents)}
             ReceiptItem(it.optString("name"), it.optDouble("qty", 1.0), it.optDouble("price", 0.0), it.optDouble("sum", 0.0),
                 it.optString("category", "Другое"), if (it.has("opId")) it.optString("opId") else null,
                 if (it.has("raw") && !it.isNull("raw")) it.optString("raw") else null,
-                if (it.has("productId") && !it.isNull("productId")) it.optString("productId") else null)
+                if (it.has("productId") && !it.isNull("productId")) it.optString("productId") else null,
+                it.pos("priceOriginal"), it.pos("discount"))
         }
     } catch (_: Exception) { emptyList() }
+
+    /** Положительное число из JSON или null (нет поля, null, 0, NaN) */
+    private fun JSONObject.pos(k: String): Double? =
+        if (!has(k) || isNull(k)) null else optDouble(k, Double.NaN).takeIf { !it.isNaN() && !it.isInfinite() && it >= 0.005 }
 }
