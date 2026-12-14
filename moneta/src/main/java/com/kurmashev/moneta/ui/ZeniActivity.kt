@@ -292,6 +292,9 @@ fun AppRoot() {
             composable("collection") {
                 CollectionScreen(onBack = { nav.popBackStack() }, onReceipt = { id -> nav.navigate("receipt/$id") }, onOp = { id -> nav.navigate("edit/$id") })
             }
+            composable("collection-buy") {
+                CollectionScreen(onBack = { nav.popBackStack() }, onReceipt = { id -> nav.navigate("receipt/$id") }, onOp = { id -> nav.navigate("edit/$id") }, startBuy = true)
+            }
             composable("insights") { InsightsScreen(onBack = { nav.popBackStack() }, onOp = { id -> nav.navigate("edit/$id") }) }
             composable("progress") { ProgressScreen(onBack = { nav.popBackStack() }, onAppearance = { nav.navigate("appearance") }) }
             composable("calendar") { FinCalendarScreen(onBack = { nav.popBackStack() }, onDay = { d -> nav.navigate("daily/$d") }) }
@@ -320,6 +323,7 @@ fun AppRoot() {
                     presetCategory = a?.getString("cat")?.ifEmpty { null }, presetAccount = a?.getString("acc")?.ifEmpty { null },
                     viewFrom = a?.getLong("from") ?: 0L, viewTo = a?.getLong("to") ?: 0L,
                     onCategories = { nav.navigate("categories/$t") },
+                    onCollectionBuy = { nav.navigate("collection-buy") { popUpTo(ADD_ROUTE) { inclusive = true } } },
                     onTransfer = { nav.navigate("transfer/new") { popUpTo(ADD_ROUTE) { inclusive = true } } },
                     onDone = { nav.popBackStack() })
             }

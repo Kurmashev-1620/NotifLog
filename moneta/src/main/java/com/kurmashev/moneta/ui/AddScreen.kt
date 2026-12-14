@@ -60,6 +60,7 @@ fun AddScreen(
     presetCategory: String? = null, presetAccount: String? = null, viewFrom: Long = 0L, viewTo: Long = 0L,
     onReceipt: (String) -> Unit = {},
     onPushLog: (String) -> Unit = {},
+    onCollectionBuy: (() -> Unit)? = null,
     onDone: () -> Unit
 ) {
     val dao = MonetaApp.dao
@@ -305,6 +306,10 @@ fun AddScreen(
                     IconButton({ calcOpen = true }) { Icon(Icons.Filled.Calculate, "Калькулятор", tint = C.Gold, modifier = Modifier.size(30.dp)) }
                 }
                 HorizontalDivider(color = if (expr.isNotEmpty() && amount == null) C.Expense else C.CardHi, thickness = 2.dp)
+                // Collection 2.0: покупка из коллекции — состав и цены без чека; обычный быстрый ввод суммы остаётся как был
+                if (editId == null && type == OpType.EXPENSE && onCollectionBuy != null && expr.isEmpty())
+                    Text("🛒 Покупка из коллекции — с товарами и ценами", color = C.Gold, fontSize = 13.sp,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onCollectionBuy() }.padding(vertical = 6.dp))
                 when {
                     expr.isNotEmpty() && amount == null -> Text("Проверьте сумму", color = C.Expense, fontSize = 13.sp)
                     isExpression(expr) && amount != null -> Text("= ${money(amount, accCur)}", color = C.Gold, fontSize = 15.sp,

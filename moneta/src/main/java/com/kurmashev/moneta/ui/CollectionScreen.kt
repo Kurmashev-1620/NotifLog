@@ -39,11 +39,13 @@ internal class CollectionData(
  * Только просмотр; переход к чеку и к операции.
  */
 @Composable
-fun CollectionScreen(onBack: () -> Unit, onReceipt: (String) -> Unit, onOp: (String) -> Unit) {
+fun CollectionScreen(onBack: () -> Unit, onReceipt: (String) -> Unit, onOp: (String) -> Unit, startBuy: Boolean = false) {
     val ops by Store.ops.collectAsState()
     val cats by Store.categories.collectAsState()
     var data by remember { mutableStateOf<CollectionData?>(null) }
-    LaunchedEffect(Unit) {
+    var reload by remember { mutableStateOf(0) }
+    var buying by remember { mutableStateOf(startBuy) }
+    LaunchedEffect(reload) {
         data = try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val db = MonetaApp.instance.db; val kn = db.kn(); val dao = db.dao()
@@ -56,6 +58,11 @@ fun CollectionScreen(onBack: () -> Unit, onReceipt: (String) -> Unit, onOp: (Str
     var store by remember { mutableStateOf<String?>(null) }
     val d = data
     when {
+        buying -> {
+            if (d == null) CollectionList(null, onBack, onProduct = {}, onStore = {}, onBuy = {})
+            else ManualPurchaseScreen(d, onBack = { if (startBuy) onBack() else buying = false },
+                onSaved = { if (startBuy) onBack() else { buying = false; reload++ } })
+        }
         d != null && product != null -> {
             androidx.activity.compose.BackHandler { product = null }
             val p = d.products.firstOrNull { it.id == product }
@@ -79,7 +86,7 @@ fun CollectionScreen(onBack: () -> Unit, onReceipt: (String) -> Unit, onOp: (Str
             if (card == null) CollectionError("Не получилось показать магазин", onBack = { store = null })
             else StoreCardView(card, onBack = { store = null }, onReceipt = onReceipt)
         }
-        else -> CollectionList(d, onBack, onProduct = { product = it }, onStore = { store = it })
+        else -> CollectionList(d, onBack, onProduct = { product = it }, onStore = { store = it }, onBuy = { buying = true })
     }
 }
 
@@ -96,15 +103,31 @@ private val DF = SimpleDateFormat("d MMM yyyy", Locale("ru"))
 private fun day(ms: Long) = DF.format(Date(ms))
 
 @Composable
-internal fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (String) -> Unit, onStore: (String) -> Unit) {
+internal fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (String) -> Unit, onStore: (String) -> Unit, onBuy: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var filter by rememberSaveable { mutableStateOf(0) }        // 0 все, 1 новые, 2 подтверждённые, 3 с покупками
     var query by rememberSaveable { mutableStateOf("") }
     val now = remember { System.currentTimeMillis() }
     Column(Modifier.fillMaxSize().background(C.Bg)) {
-        ZeniTop("Коллекция", "товары и магазины", onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
+        ZeniTop("Коллекция", "моя база покупок", onBack)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (d != null) {
+                // магазины, товары и наблюдения цен — одной строкой сверху (макет A1)
+                val counts = remember(d) { runCatching {
+                    val o = PriceIntel.observations(d.receipts)
+                    Triple(ZeniCollection.confirmed(d.receipts).map { com.kurmashev.moneta.receipt.Merchants.norm(it.store) }.filter { it.isNotEmpty() }.distinct().size,
+                        d.products.count { !it.deleted }, o.values.sumOf { it.size })
+                }.getOrNull() }
+                if (counts != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(counts.first to "Магазины", counts.second to "Товары", counts.third to "Цены").forEach { (n, t) ->
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(C.Card).padding(12.dp)) {
+                            Text("$n", color = C.Gold, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            Text(t, color = C.Dim, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ColChip("Товары", tab == 0) { tab = 0 }
                 ColChip("Магазины", tab == 1) { tab = 1 }
@@ -162,8 +185,10 @@ internal fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (
                     }
                 }
             }
-            Spacer(Modifier.navigationBarsPadding().height(16.dp))
+            Spacer(Modifier.height(16.dp))
         }
+        Button(onBuy, Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp).height(54.dp),
+            shape = RoundedCornerShape(14.dp)) { Text("+  Покупка из коллекции", fontWeight = FontWeight.SemiBold, fontSize = 16.sp) }
     }
 }
 
