@@ -52,10 +52,10 @@ fun GoogleScreen(onBack: () -> Unit) {
     var tableAsk by remember { mutableStateOf(false) }
     // список копий на Диске — отдельным окном: раньше он появлялся далеко внизу экрана и казалось, что кнопка не работает
     var driveList by remember { mutableStateOf(false) }
+    var restoreChoice by remember { mutableStateOf(false) }
     // новая установка: пока владелец не решил про копию, синхронизация не пишет на Диск
     var offer by remember { mutableStateOf(prefs.restoreOffer) }
-    // Professional Light: тестовая таблица и решение для основной
-    var testUrl by remember { mutableStateOf(prefs.testSheetUrl) }
+    // светлое оформление основной таблицы (тестовая таблица из экрана убрана 14.12.2026 — путала)
     var light by remember { mutableStateOf(prefs.sheetsLight) }
     var lightAsk by remember { mutableStateOf(false) }
 
@@ -203,79 +203,45 @@ fun GoogleScreen(onBack: () -> Unit) {
                     }
                 }
                 item {
-                    Info(Icons.Filled.Info, "Как работает",
-                        "Синхронизация идёт сама:\n" +
-                            "• изменили что-то в приложении — через 3 секунды это в таблице;\n" +
-                            "• изменили таблицу на компьютере — пока приложение открыто, правки придут в течение 20 секунд, " +
-                            "когда закрыто — в течение 15 минут.\n" +
-                            "Правки в таблице на компьютере (сумма, категория, дата, комментарий), новые строки и удалённые строки " +
-                            "попадают в приложение при следующей синхронизации. Новую строку можно добавить внизу листа «Операции» — " +
-                            "колонку ID оставьте пустой.")
+                    Text("Всё синхронизируется само: записи из приложения появляются в таблице через несколько секунд, " +
+                        "правки в таблице на компьютере приходят в приложение. Кнопка нужна, только если хочется сразу.",
+                        color = C.Dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
                 }
-                // ---- Оформление таблицы: Professional Light (светлое) ----
+                // ---- Резервные копии: сделать и восстановить ----
                 item {
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Оформление таблицы", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Светлое Professional Light: «Дашборд» с графиками и фильтрами, «Финансовый обзор», строгие технические листы. " +
-                            "Данные, ID и синхронизация не меняются. Приложение остаётся тёмным.", color = C.Dim, fontSize = 12.sp)
-                        OutlinedButton({
-                            busy = "Готовлю тестовую таблицу…"; message = null
-                            scope.launch {
-                                val r = GoogleSync.runTest(ctx)
-                                busy = null; message = r.message; testUrl = prefs.testSheetUrl
-                                if (r.needSignIn) signIn()
-                            }
-                        }, Modifier.fillMaxWidth(), enabled = busy == null && on, shape = RoundedCornerShape(14.dp)) {
-                            Text(if (testUrl.isEmpty()) "Создать тестовую таблицу" else "Обновить тестовую таблицу", color = C.Text)
-                        }
-                        if (testUrl.isNotEmpty()) TextButton({ ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(testUrl))) }) {
-                            Text("Открыть тестовую таблицу", color = C.Gold)
-                        }
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Switch(light, { v -> if (v) lightAsk = true else { light = false; prefs.sheetsLight = false; prefs.sheetLayout = ""
-                                scope.launch { GoogleAuth.silentToken(ctx)?.let { sync(it) } } } },
-                                colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold), enabled = busy == null && on)
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (light) "Основная таблица — светлое оформление" else "Основная таблица — прежнее тёмное оформление", color = C.Text, fontSize = 13.sp)
+                            Icon(Icons.Filled.Backup, null, tint = C.Mint); Spacer(Modifier.width(10.dp))
+                            Text("Резервные копии", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         }
-                    }
-                }
-                item {
-                    OutlinedButton({ loadBackups() }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                        Icon(Icons.Filled.Restore, null, tint = C.Mint); Spacer(Modifier.width(6.dp))
-                        Text("Резервные копии", color = C.Text)
-                    }
-                }
-                item {
-                    OutlinedButton({ tableAsk = true }, Modifier.fillMaxWidth(), enabled = busy == null, shape = RoundedCornerShape(14.dp)) {
-                        Icon(Icons.Filled.Restore, null, tint = C.Mint); Spacer(Modifier.width(6.dp))
-                        Text("Восстановить из резерва в таблице", color = C.Text)
-                    }
-                }
-                item {
-                    OutlinedButton({
-                        scope.launch { val t = GoogleAuth.silentToken(ctx); if (t == null) signIn() else sync(t, backupNow = true) }
-                    }, Modifier.fillMaxWidth(), enabled = busy == null, shape = RoundedCornerShape(14.dp)) {
-                        Icon(Icons.Filled.Backup, null, tint = C.Mint); Spacer(Modifier.width(6.dp))
-                        Text("Сделать копию сейчас", color = C.Text)
-                    }
-                }
-                backups?.let { list ->
-                    if (list.isEmpty()) item { Text("Копий пока нет — появится после синхронизации", color = C.Dim) }
-                    items(list) { b ->
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(GoogleSync.backupLabel(b.name), color = C.Text)
-                                if (b.name.startsWith(GoogleSync.V9_FINAL_PREFIX))
-                                    Text("последняя копия версии с базой v9 — хранится отдельно", color = C.Dim, fontSize = 12.sp)
-                                if (b.name.startsWith(GoogleSync.SAFETY_PREFIX))
-                                    Text("состояние телефона перед полным восстановлением", color = C.Dim, fontSize = 12.sp)
+                        Text("Делаются сами — на Google Диск и в скрытый лист таблицы. Нужны, если удалить приложение или сменить " +
+                            "телефон: вернутся счета и их порядок, категории, чеки, товары и магазины, оформление и настройки.",
+                            color = C.Dim, fontSize = 13.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton({
+                                scope.launch { val t = GoogleAuth.silentToken(ctx); if (t == null) signIn() else sync(t, backupNow = true) }
+                            }, Modifier.weight(1f), enabled = busy == null, shape = RoundedCornerShape(14.dp)) {
+                                Text("Сделать сейчас", color = C.Text)
                             }
-                            TextButton({ restoreAsk = b }) { Text("Восстановить", color = C.Gold) }
+                            OutlinedButton({ restoreChoice = true }, Modifier.weight(1f), enabled = busy == null, shape = RoundedCornerShape(14.dp)) {
+                                Text("Восстановить", color = C.Text)
+                            }
                         }
+                    }
+                }
+                // ---- Вид таблицы ----
+                item {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Светлая таблица", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Меняет только вид Google Таблицы. Данные и приложение не меняются.", color = C.Dim, fontSize = 13.sp)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(light, { v -> if (v) lightAsk = true else { light = false; prefs.sheetsLight = false; prefs.sheetLayout = ""
+                            scope.launch { GoogleAuth.silentToken(ctx)?.let { sync(it) } } } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold), enabled = busy == null && on)
                     }
                 }
                 item {
@@ -299,10 +265,9 @@ fun GoogleScreen(onBack: () -> Unit) {
     }
 
     if (lightAsk) AlertDialog(onDismissRequest = { lightAsk = false }, containerColor = C.Card,
-        title = { Text("Светлое оформление основной таблицы?", color = C.Text) },
-        text = { Text("Сначала на Диске будет сделана копия таблицы. Затем: «Дашборд» и «Финансовый обзор» в начале, остальные листы — " +
-            "строгие таблицы, «Обзор» станет «Финансовым обзором», в «Операциях» появится столбец «Категория (верхний уровень)». " +
-            "Данные, ID, столбцы и синхронизация не меняются. Лист «Анализ» сохранится в конце. Вернуть тёмное — выключателем.",
+        title = { Text("Сделать таблицу светлой?", color = C.Text) },
+        text = { Text("Сначала на Диске сохранится копия таблицы. Затем таблица станет светлой, в начале появятся «Дашборд» " +
+            "с графиками и «Финансовый обзор». Ваши записи не меняются. Вернуть тёмную — тем же переключателем.",
             color = C.Dim, fontSize = 13.sp) },
         confirmButton = { TextButton({
             lightAsk = false; light = true; prefs.sheetsLight = true
@@ -346,6 +311,26 @@ fun GoogleScreen(onBack: () -> Unit) {
             }
         )
     }
+    if (restoreChoice) AlertDialog(onDismissRequest = { restoreChoice = false }, containerColor = C.Card,
+        title = { Text("Откуда восстановить?", color = C.Text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Перед восстановлением текущие данные телефона сохранятся на Диске отдельной копией.", color = C.Dim, fontSize = 13.sp)
+                OutlinedButton({ restoreChoice = false; loadBackups() }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Text("С Google Диска", color = C.Text)
+                        Text("выбрать дату копии", color = C.Dim, fontSize = 12.sp)
+                    }
+                }
+                OutlinedButton({ restoreChoice = false; tableAsk = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Text("Из Google Таблицы", color = C.Text)
+                        Text("последняя копия из скрытого листа", color = C.Dim, fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ restoreChoice = false }) { Text("Отмена", color = C.Dim) } })
     if (driveList) AlertDialog(onDismissRequest = { driveList = false }, containerColor = C.Card,
         title = { Text("Копии на Диске", color = C.Text) },
         text = {
