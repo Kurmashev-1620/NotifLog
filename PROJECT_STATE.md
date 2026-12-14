@@ -16,6 +16,7 @@
 | CI | `ci.yml` на каждый push (тесты, миграции, схема); `release-candidate.yml` — релизный APK при изменении `main` (артефакт); выпуск — только вручную (`release.yml`) |
 | Разработка | один разработчик — Claude, одна постоянная ветка `main` (CLAUDE.md) |
 
+Collection 2.0 — в работе в ветке `collection-2` (ROADMAP.md, `docs/ZENI-COLLECTION-2-AUDIT.md`).
 Состав 1.7.5 и статус требований — ROADMAP.md; что умеет приложение — FEATURES.md.
 
 ## Что проверено и как
