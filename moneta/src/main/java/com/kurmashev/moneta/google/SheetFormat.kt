@@ -165,7 +165,9 @@ object SheetFormat {
             s.charts.forEach { r += JSONObject().put("deleteEmbeddedObject", JSONObject().put("objectId", it)) }
         }
         SHEETS.forEachIndexed { index, d ->
-            val grid = JSONObject().put("hideGridlines", d.board).put("frozenRowCount", if (d.board) 0 else 1)
+            // столбцы не закреплены: светлое оформление закрепляет их, а объединение ячеек поперёк границы закрепления
+            // Google отклоняет («Нельзя объединять закреплённые и незакреплённые столбцы») при возврате к тёмному
+            val grid = JSONObject().put("hideGridlines", d.board).put("frozenRowCount", if (d.board) 0 else 1).put("frozenColumnCount", 0)
             if (have[d.id] == null) {
                 r += JSONObject().put("addSheet", JSONObject().put("properties", JSONObject()
                     .put("sheetId", d.id).put("title", d.title).put("index", index)
@@ -173,7 +175,7 @@ object SheetFormat {
             } else {
                 r += JSONObject().put("updateSheetProperties", JSONObject()
                     .put("properties", JSONObject().put("sheetId", d.id).put("index", index).put("gridProperties", grid))
-                    .put("fields", "index,tabColor,gridProperties.hideGridlines,gridProperties.frozenRowCount"))
+                    .put("fields", "index,tabColor,gridProperties.hideGridlines,gridProperties.frozenRowCount,gridProperties.frozenColumnCount"))
                 if (have.getValue(d.id).columns < d.cols) r += JSONObject().put("updateSheetProperties", JSONObject()
                     .put("properties", JSONObject().put("sheetId", d.id).put("gridProperties", JSONObject().put("columnCount", d.cols)))
                     .put("fields", "gridProperties.columnCount"))

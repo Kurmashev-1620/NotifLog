@@ -192,4 +192,17 @@ class ProSheetsTest {
         assertTrue(Pro.recurringRows(i).isEmpty())
         assertTrue(rows.single().all { it !is String || !it.startsWith("=") })                           // значения, не формулы
     }
+
+    @Test fun backToDark_unfreezesColumnsBeforeMerging() {
+        // таблица была в светлом оформлении (столбцы закреплены) — тёмное снимает закрепление столбцов до объединения ячеек
+        val existing = SheetFormat.SHEETS.map { SheetFormat.SheetInfo(it.id, it.title, emptyList(), 0, emptyList(), 26) }
+        val all = SheetFormat.layout(existing).let { r -> (0 until r.length()).map { r.getJSONObject(it) } }
+        val firstMerge = all.indexOfFirst { it.has("mergeCells") }
+        SheetFormat.SHEETS.forEach { d ->
+            val unfreeze = all.indexOfFirst { o -> o.optJSONObject("updateSheetProperties")?.let { u ->
+                u.getJSONObject("properties").optInt("sheetId", -1) == d.id && u.getString("fields").contains("frozenColumnCount") &&
+                    u.getJSONObject("properties").getJSONObject("gridProperties").optInt("frozenColumnCount", -1) == 0 } == true }
+            assertTrue("лист ${d.title}", unfreeze >= 0 && (firstMerge < 0 || unfreeze < firstMerge))
+        }
+    }
 }
