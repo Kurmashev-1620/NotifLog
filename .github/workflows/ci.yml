@@ -1,6 +1,6 @@
 # Проверка каждого push: все тесты (финансовое ядро, миграции Room, уведомления, чеки, путешествия, Google Sheets,
-# Knowledge Engine, копии), тесты изоляции ZENI DEV, сверка схемы Room, сборка ZENI DEV (артефакт).
-# Ничего не публикует. Изменения только в документации CI не запускают.
+# Knowledge Engine, копии), проверка миграций и сверка схемы Room. Ничего не публикует. Тестовый APK для телефона —
+# workflow Release candidate (сам при изменении main или вручную для любой ветки). Изменения только в документации CI не запускают.
 name: CI
 
 on:
@@ -32,15 +32,11 @@ jobs:
           for v in $(seq 2 $N); do grep -q "MIGRATION_$((v-1))_$v\b" $F || { echo "Нет MIGRATION_$((v-1))_$v"; exit 1; }; done
           ! grep -rq fallbackToDestructiveMigration moneta/src/main || { echo "fallbackToDestructiveMigration запрещён"; exit 1; }
           grep -q "^| v$N |.*утвержден" docs/decisions/DB-SCHEMAS.md || { echo "v$N нет среди утверждённых в docs/decisions/DB-SCHEMAS.md"; exit 1; }
-      - name: Все тесты + тесты изоляции DEV + сборка ZENI DEV
+      - name: Все тесты
         run: |
-          export ZENI_VERSION_CODE=$(( ($(date +%s) - 1767225600) / 60 ))   # DEV: минуты с 01.01.2026
           chmod +x gradlew
           # Robolectric иногда не может скачать android-all (сбой сети) — один повтор
-          run() { ./gradlew "$@" || { grep -rq "MavenArtifactFetcher" moneta/build/reports/tests 2>/dev/null && ./gradlew "$@"; }; }
-          # Варианты по очереди: оба пишут схему Room в один каталог, одновременно — «Empty schema file»
-          run :moneta:testDebugUnitTest
-          run :moneta:testDevUnitTest --tests com.kurmashev.moneta.EnvTest :moneta:assembleDev
+          ./gradlew :moneta:testDebugUnitTest || { grep -rq "MavenArtifactFetcher" moneta/build/reports/tests 2>/dev/null && ./gradlew :moneta:testDebugUnitTest; }
       - name: Схема Room совпадает с утверждённой (moneta/schemas)
         run: |
           if [ -n "$(git status --porcelain moneta/schemas)" ]; then
@@ -48,21 +44,6 @@ jobs:
             echo "ROOM-SCHEMAS-BEGIN $(tar czf - moneta/schemas | base64 -w0) ROOM-SCHEMAS-END"
             echo "Схема Room изменилась или не закоммичена: изменение схемы — только с новой утверждённой версией (docs/decisions/DB-SCHEMAS.md)"
             exit 1; fi
-      - name: ZENI DEV — отдельный Application ID; основная ZENI — прежний
-        id: dev
-        run: |
-          APK=$(ls moneta/build/outputs/apk/dev/*.apk | head -1)
-          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2
-          "$AAPT" dump badging "$APK" | grep -E "^package:|^application-label:" | tee -a "$GITHUB_STEP_SUMMARY"
-          "$AAPT" dump badging "$APK" | grep -q "^package: name='com.kurmashev.moneta.dev'" || exit 1
-          grep -q 'applicationId = "com.kurmashev.moneta"' moneta/build.gradle.kts || { echo "Application ID основной ZENI изменён"; exit 1; }
-          DB=$(grep -oP '^\s*version\s*=\s*\K\d+' moneta/src/main/java/com/kurmashev/moneta/data/AppDb.kt | head -1)
-          echo "name=ZENI-DEV-$(echo ${{ github.ref_name }} | tr '/' '-')-${GITHUB_SHA::7}-db${DB}" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.dev.outputs.name }}
-          path: moneta/build/outputs/apk/dev/*.apk
-          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: test-report, path: moneta/build/reports/tests/ }

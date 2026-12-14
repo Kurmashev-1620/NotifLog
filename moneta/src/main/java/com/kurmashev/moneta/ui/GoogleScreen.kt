@@ -49,6 +49,7 @@ fun GoogleScreen(onBack: () -> Unit) {
     var backups by remember { mutableStateOf<List<GoogleSync.BackupFile>?>(null) }
     var restoreAsk by remember { mutableStateOf<GoogleSync.BackupFile?>(null) }
     var fullAsk by remember { mutableStateOf<GoogleSync.BackupFile?>(null) }
+    var tableAsk by remember { mutableStateOf(false) }
     // новая установка: пока владелец не решил про копию, синхронизация не пишет на Диск
     var offer by remember { mutableStateOf(prefs.restoreOffer) }
     // Professional Light: тестовая таблица и решение для основной
@@ -148,12 +149,15 @@ fun GoogleScreen(onBack: () -> Unit) {
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp)) {
                         Text("Восстановить копию с Диска?", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(4.dp))
-                        Text("Это новая установка ZENI. Если на Диске есть копия, её можно восстановить полностью: счета и их порядок, " +
-                            "категории, магазины и правила, чеки, оформление и настройки. Пока вы не решите, ZENI не меняет " +
-                            "ни таблицу, ни копии на Диске.", color = C.Dim, fontSize = 13.sp)
+                        Text("Это новая установка ZENI. Восстановить можно полностью — из копии на Диске или из резерва в Google " +
+                            "Таблице: счета и их порядок, категории, товары и магазины, правила, чеки, оформление и настройки. " +
+                            "Пока вы не решите, ZENI не меняет ни таблицу, ни копии на Диске.", color = C.Dim, fontSize = 13.sp)
                         Spacer(Modifier.height(8.dp))
                         Row {
-                            TextButton({ loadBackups() }) { Text("Показать копии", color = C.Gold) }
+                            TextButton({ loadBackups() }) { Text("Копии на Диске", color = C.Gold) }
+                            TextButton({ tableAsk = true }, enabled = busy == null) { Text("Из таблицы", color = C.Gold) }
+                        }
+                        Row {
                             Spacer(Modifier.weight(1f))
                             TextButton({
                                 prefs.restoreOffer = false; offer = false
@@ -231,6 +235,12 @@ fun GoogleScreen(onBack: () -> Unit) {
                     OutlinedButton({ loadBackups() }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                         Icon(Icons.Filled.Restore, null, tint = C.Mint); Spacer(Modifier.width(6.dp))
                         Text("Резервные копии", color = C.Text)
+                    }
+                }
+                item {
+                    OutlinedButton({ tableAsk = true }, Modifier.fillMaxWidth(), enabled = busy == null, shape = RoundedCornerShape(14.dp)) {
+                        Icon(Icons.Filled.Restore, null, tint = C.Mint); Spacer(Modifier.width(6.dp))
+                        Text("Восстановить из резерва в таблице", color = C.Text)
                     }
                 }
                 item {
@@ -327,6 +337,35 @@ fun GoogleScreen(onBack: () -> Unit) {
             }
         )
     }
+    if (tableAsk) AlertDialog(
+        onDismissRequest = { tableAsk = false }, containerColor = C.Card,
+        title = { Text("Восстановить из резерва в Google Таблице?", color = C.Text) },
+        text = {
+            Text("В таблице на скрытом листе «${GoogleSync.VAULT}» хранится полная копия: счета и их порядок, категории, операции, " +
+                "переводы, чеки, товары и магазины, правила, оформление и настройки. Данные телефона заменятся ею; текущее " +
+                "состояние перед этим сохранится на Диске отдельной копией. Если сохранить не получится, телефон не изменится.",
+                color = C.Dim, fontSize = 13.sp)
+        },
+        confirmButton = {
+            TextButton({
+                tableAsk = false
+                busy = "Восстановление из таблицы… не закрывайте ZENI"
+                message = null
+                scope.launch {
+                    try {
+                        val t = GoogleAuth.silentToken(ctx) ?: throw Exception("нужно войти заново")
+                        message = GoogleSync.restoreFromTable(ctx, t)
+                        SyncWorker.soon(ctx, 3)
+                    } catch (e: Exception) {
+                        message = "Не удалось: ${e.message}"
+                    }
+                    offer = prefs.restoreOffer
+                    busy = null
+                }
+            }) { Text("Восстановить", color = C.Gold) }
+        },
+        dismissButton = { TextButton({ tableAsk = false }) { Text("Отмена", color = C.Dim) } }
+    )
     fullAsk?.let { b ->
         AlertDialog(
             onDismissRequest = { fullAsk = null }, containerColor = C.Card,

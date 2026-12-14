@@ -1,6 +1,5 @@
 package com.kurmashev.moneta.google
 
-import com.kurmashev.moneta.Env
 import android.content.Context
 import com.kurmashev.moneta.MonetaApp
 import androidx.room.withTransaction
@@ -54,7 +53,8 @@ object GoogleSync {
             if (prefs.googleEmail.isEmpty()) prefs.googleEmail = email(token) ?: ""
             // Новая установка: на Диске есть копии — ничего не пишем ни в таблицу, ни в копии, пока владелец не решит
             if (prefs.restoreOffer) {
-                if (listBackups(token).any { !it.name.startsWith(SAFETY_PREFIX) }) return@withLock Result(false, RESTORE_OFFER_MESSAGE)
+                if (listBackups(token).any { !it.name.startsWith(SAFETY_PREFIX) } || vaultInfo(token) != null)
+                    return@withLock Result(false, RESTORE_OFFER_MESSAGE)
                 prefs.restoreOffer = false
             }
 
@@ -76,8 +76,8 @@ object GoogleSync {
             // Запоминаем версию таблицы после нашей записи — так поймём, что её потом поменяли на компьютере
             prefs.sheetVersion = version(token, id)
             // Резервная копия — не чаще раза в час (синхронизация бывает часто)
-            if (forceBackup || System.currentTimeMillis() - prefs.lastBackup > 3_600_000L) {
-                backup(dao, token, base)
+            if (forceBackup || created || System.currentTimeMillis() - prefs.lastBackup > 3_600_000L) {
+                backup(dao, token, base, id)
                 prefs.lastBackup = System.currentTimeMillis()
             }
 
@@ -151,7 +151,7 @@ object GoogleSync {
             }
         }
         // После переустановки приложения таблица уже может существовать — находим её
-        val q = Http.enc("appProperties has { key='moneta' and value='${Env.driveTag("main")}' } and trashed=false")
+        val q = Http.enc("appProperties has { key='moneta' and value='main' } and trashed=false")
         val found = Http.json("GET", "$DRIVE/files?q=$q&spaces=drive&fields=files(id)&pageSize=5", token)
             ?.optJSONArray("files")?.optJSONObject(0)?.optString("id")
         if (!found.isNullOrEmpty()) {
@@ -175,7 +175,7 @@ object GoogleSync {
             .put("sheets", JSONArray(listOf(sheet(0, SheetRows.DASH, 26, 0))))
         val r = Http.json("POST", SHEETS, token, body)!!
         val id = r.getString("spreadsheetId")
-        Http.json("PATCH", "$DRIVE/files/$id", token, JSONObject().put("appProperties", JSONObject().put("moneta", Env.driveTag("main"))))
+        Http.json("PATCH", "$DRIVE/files/$id", token, JSONObject().put("appProperties", JSONObject().put("moneta", "main")))
         prefs.sheetId = id
         prefs.sheetUrl = r.optString("spreadsheetUrl", "https://docs.google.com/spreadsheets/d/$id")
         return id
@@ -530,7 +530,7 @@ object GoogleSync {
 
     /** 2 — пункт «Все» в фильтрах; при переходе строки фильтров приводятся к значениям по умолчанию */
     const val PRO_LAYOUT = 3     // 3 — Travel Engine 2.0: «ID поездки» в «Операциях», итоги на листе «Путешествия»
-    val TEST_TITLE = if (Env.DEV) "ZENI DEV — тест светлого оформления" else "ZENI — тест светлого оформления"
+    const val TEST_TITLE = "ZENI — тест светлого оформления"
 
     /**
      * Тестовая таблица с оформлением Professional Light (ТЗ, раздел 11): отдельный файл на Диске, только запись из приложения —
@@ -551,7 +551,7 @@ object GoogleSync {
                     .put("sheets", JSONArray(listOf(sheet(0, SheetRows.DASH, 26, 0))))
                 val r = Http.json("POST", SHEETS, token, body)!!
                 id = r.getString("spreadsheetId")
-                Http.json("PATCH", "$DRIVE/files/$id", token, JSONObject().put("appProperties", JSONObject().put("moneta", Env.driveTag("test"))))
+                Http.json("PATCH", "$DRIVE/files/$id", token, JSONObject().put("appProperties", JSONObject().put("moneta", "test")))
                 prefs.testSheetId = id
                 prefs.testSheetUrl = r.optString("spreadsheetUrl", "https://docs.google.com/spreadsheets/d/$id")
             }
@@ -580,7 +580,7 @@ object GoogleSync {
             val day = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US).format(java.util.Date())
             val copy = Http.json("POST", "$DRIVE/files/$id/copy?fields=id", token,
                 JSONObject().put("name", "${SheetFormat.TITLE} (копия до светлого оформления $day)")
-                    .put("appProperties", JSONObject().put("moneta", Env.driveTag("backup"))))
+                    .put("appProperties", JSONObject().put("moneta", "backup")))
             if (copy?.optString("id").isNullOrEmpty()) throw java.io.IOException("не удалось сделать копию таблицы перед новым оформлением")
             prefs.lightBackupDone = (prefs.lightBackupDone.split(';').filter { it.isNotEmpty() } + id).joinToString(";")
         }
@@ -709,12 +709,12 @@ object GoogleSync {
                 if (f != null && !f.optBoolean("trashed")) return known
             } catch (e: GoogleApiException) { if (e.code != 404) throw e }
         }
-        val q = Http.enc("appProperties has { key='moneta' and value='${Env.driveTag("receipts")}' } and trashed=false")
+        val q = Http.enc("appProperties has { key='moneta' and value='receipts' } and trashed=false")
         val found = Http.json("GET", "$DRIVE/files?q=$q&spaces=drive&fields=files(id)&pageSize=5", token)
             ?.optJSONArray("files")?.optJSONObject(0)?.optString("id")
         val id = if (!found.isNullOrEmpty()) found else Http.json("POST", "$DRIVE/files?fields=id", token, JSONObject()
-            .put("name", if (Env.DEV) "ZENI DEV — чеки" else "ZENI — чеки").put("mimeType", "application/vnd.google-apps.folder")
-            .put("appProperties", JSONObject().put("moneta", Env.driveTag("receipts"))))!!.getString("id")
+            .put("name", "ZENI — чеки").put("mimeType", "application/vnd.google-apps.folder")
+            .put("appProperties", JSONObject().put("moneta", "receipts")))!!.getString("id")
         prefs.receiptsFolderId = id
         return id
     }
@@ -748,7 +748,7 @@ object GoogleSync {
         val r = Http.json("GET", "$DRIVE/files?spaces=appDataFolder&fields=files(id,name)&pageSize=200&orderBy=name%20desc", token)
         val arr = r?.optJSONArray("files") ?: return emptyList()
         return (0 until arr.length()).map { arr.getJSONObject(it) }.map { BackupFile(it.getString("id"), it.getString("name")) }
-            .filter { it.name.startsWith(Env.FINANCE_PREFIX) || it.name.startsWith(V9_FINAL_PREFIX) ||
+            .filter { it.name.startsWith("moneta-backup-") || it.name.startsWith(V9_FINAL_PREFIX) ||
                 (it.name.startsWith(SAFETY_PREFIX) && !it.name.startsWith(SAFETY_KN_PREFIX)) }
     }
 
@@ -756,8 +756,8 @@ object GoogleSync {
         "или нажмите «Начать без копии». До вашего решения ZENI не меняет ни таблицу, ни копии на Диске."
 
     /** Состояние телефона перед полным восстановлением: отдельные файлы, их не перезаписывает копия дня и не удаляет хранение */
-    val SAFETY_PREFIX = Env.backupPrefix("zeni-safety-")
-    val SAFETY_KN_PREFIX = Env.backupPrefix("zeni-safety-kn-")
+    const val SAFETY_PREFIX = "zeni-safety-"
+    const val SAFETY_KN_PREFIX = "zeni-safety-kn-"
 
     /** Дата или время копии для экрана */
     fun backupLabel(name: String): String = when {
@@ -765,7 +765,7 @@ object GoogleSync {
             // 2026-12-13-1530 → 2026-12-13 15:30
             if (t.length == 15) t.substring(0, 10) + " " + t.substring(11, 13) + ":" + t.substring(13) else t
         }
-        else -> name.removePrefix(Env.FINANCE_PREFIX).removePrefix(V9_FINAL_PREFIX).removeSuffix(".json")
+        else -> name.removePrefix("moneta-backup-").removePrefix(V9_FINAL_PREFIX).removeSuffix(".json")
     }
 
     /** Фото чека после восстановления на новом телефоне: берём с Google Диска по driveFileId */
@@ -803,9 +803,9 @@ object GoogleSync {
         }
     }
 
-    val KNOWLEDGE_PREFIX = Env.backupPrefix("zeni-knowledge-")
+    const val KNOWLEDGE_PREFIX = "zeni-knowledge-"
     /** Последняя проверенная копия, сделанная версией с базой v9: хранится отдельно, не перезаписывается и не удаляется */
-    val V9_FINAL_PREFIX = Env.backupPrefix("zeni-v9-final-")
+    const val V9_FINAL_PREFIX = "zeni-v9-final-"
 
     /**
      * Перед первой копией из базы v10: последняя копия v9 на Диске (формат ≤ 7) сохраняется отдельным файлом
@@ -816,33 +816,33 @@ object GoogleSync {
         val p = MonetaApp.instance.getSharedPreferences("moneta", 0)
         if (p.getBoolean("v9final.done", false)) return true
         if (files.any { it.name.startsWith(V9_FINAL_PREFIX) }) { p.edit().putBoolean("v9final.done", true).apply(); return true }
-        val last = files.filter { it.name.startsWith(Env.FINANCE_PREFIX) }.maxByOrNull { it.name }
+        val last = files.filter { it.name.startsWith("moneta-backup-") }.maxByOrNull { it.name }
             ?: run { p.edit().putBoolean("v9final.done", true).apply(); return true }
         val text = try { downloadBackup(token, last.id) } catch (_: Exception) { return false }
         val o = try { JSONObject(text) } catch (_: Exception) { null }
         val ver = o?.optInt("version", 1) ?: return false
         if (ver >= 8) { p.edit().putBoolean("v9final.done", true).apply(); return true }   // уже копия из v10
         try { Backup.fromJson(text) } catch (_: Exception) { return false }                // проверка: копия читается целиком
-        val name = V9_FINAL_PREFIX + last.name.removePrefix(Env.FINANCE_PREFIX)
+        val name = V9_FINAL_PREFIX + last.name.removePrefix("moneta-backup-")
         putAppData(token, files, name, text)
         p.edit().putBoolean("v9final.done", true).putString("v9final.name", name)
             .putString("v9final.sha", com.kurmashev.moneta.knowledge.KnowledgeBackup.sha256(text)).apply()
         return true
     }
-    val MANIFEST_PREFIX = Env.backupPrefix("zeni-manifest-")
+    const val MANIFEST_PREFIX = "zeni-manifest-"
 
     /**
      * Резервная копия (1.7): одно поколение — финансы (moneta-backup-ДАТА.json), знания (zeni-knowledge-ДАТА.json)
      * и манифест (zeni-manifest-ДАТА.json) с контрольными суммами. Манифест пишется последним: если загрузка
      * оборвалась, это видно при восстановлении.
      */
-    private suspend fun backup(dao: MonetaDao, token: String, base: String) {
+    private suspend fun backup(dao: MonetaDao, token: String, base: String, sheetId: String? = null) {
         val generation = java.util.UUID.randomUUID().toString()
         val day = Rates.day(System.currentTimeMillis())
         // счета — вместе с закрытыми: на них ссылается история переводов
         val json = financeJson(dao, base, generation)
         val knowledge = com.kurmashev.moneta.knowledge.KnowledgeBackup.toJson(MonetaApp.instance.db.kn(), generation)
-        val finName = "${Env.FINANCE_PREFIX}$day.json"
+        val finName = "moneta-backup-$day.json"
         val knName = "$KNOWLEDGE_PREFIX$day.json"
         val manName = "$MANIFEST_PREFIX$day.json"
         val files = listAppData(token)
@@ -850,12 +850,18 @@ object GoogleSync {
         putAppData(token, files, finName, json)
         putAppData(token, files, knName, knowledge)
         val kb = com.kurmashev.moneta.knowledge.KnowledgeBackup
-        putAppData(token, files, manName, kb.manifest(generation, listOf(
-            kb.entry(finName, "finance", Backup.VERSION, json), kb.entry(knName, "knowledge", kb.VERSION, knowledge))))
+        val manifest = kb.manifest(generation, listOf(
+            kb.entry(finName, "finance", Backup.VERSION, json), kb.entry(knName, "knowledge", kb.VERSION, knowledge)))
+        putAppData(token, files, manName, manifest)
+        // та же копия — в скрытый лист таблицы: восстановить можно и без копий на Диске (и наоборот — без таблицы)
+        if (sheetId != null) try { writeVault(token, sheetId, json, knowledge, manifest, finName, knName) } catch (e: GoogleApiException) {
+            if (e.code == 401) throw e
+            android.util.Log.w("ZENI", "Резерв в таблице: ${e.message}")
+        }
         // Храним: все за 30 дней, по одной на неделю 12 недель, по одной на месяц 12 месяцев — для каждого вида файлов отдельно
         val all = listAppData(token)
         val today = Rates.day(System.currentTimeMillis())
-        listOf(Env.FINANCE_PREFIX, KNOWLEDGE_PREFIX, MANIFEST_PREFIX).forEach { prefix ->
+        listOf("moneta-backup-", KNOWLEDGE_PREFIX, MANIFEST_PREFIX).forEach { prefix ->
             val group = all.filter { it.name.startsWith(prefix) }
             val keep = com.kurmashev.moneta.data.Retention.keep(group.map { it.name }, today)
             group.filter { it.name !in keep }.forEach {
@@ -876,7 +882,7 @@ object GoogleSync {
             com.kurmashev.moneta.data.RestoreIssues.setNotes(listOf("копия версии с базой v9 — только финансы"))
             return "Восстановлено записей: $n" + restoreIssuesLine()
         }
-        val day = finance.name.removePrefix(Env.FINANCE_PREFIX).removeSuffix(".json")
+        val day = finance.name.removePrefix("moneta-backup-").removeSuffix(".json")
         val all = listAppData(token)
         suspend fun text(name: String) = all.firstOrNull { it.name == name }?.let { try { downloadBackup(token, it.id) } catch (_: Exception) { null } }
         val finText = try { downloadBackup(token, finance.id) } catch (_: Exception) { null }
@@ -939,7 +945,7 @@ object GoogleSync {
                     knText = text(SAFETY_KN_PREFIX + finance.name.removePrefix(SAFETY_PREFIX))?.takeIf { t -> try { JSONObject(t).optString("kind") == "knowledge" } catch (_: Exception) { false } }
                 }
                 else -> {
-                    val day = finance.name.removePrefix(Env.FINANCE_PREFIX).removeSuffix(".json")
+                    val day = finance.name.removePrefix("moneta-backup-").removeSuffix(".json")
                     val knName = "$KNOWLEDGE_PREFIX$day.json"
                     val kt = text(knName)
                     val chk = kb.check(text("$MANIFEST_PREFIX$day.json"), finText, kt, Backup.VERSION, finance.name, knName)
@@ -948,70 +954,188 @@ object GoogleSync {
                     notes += chk.problems
                 }
             }
-            val content = try { Backup.fromJson(finText) } catch (_: Exception) { null }
-                ?: return@withLock "Не восстановлено: копия не читается. Данные телефона не изменены."
-            if (content.accounts.isEmpty() && content.ops.isEmpty()) return@withLock "Не восстановлено: в копии нет ни счетов, ни операций. Данные телефона не изменены."
-
-            // текущее состояние — отдельной копией на Диск; без неё ничего не меняем
-            val dao = MonetaApp.dao
-            val db = MonetaApp.instance.db
-            val stamp = java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(java.util.Date())
-            val gen = java.util.UUID.randomUUID().toString()
-            val safeName = "$SAFETY_PREFIX$stamp.json"
-            try {
-                putAppData(token, all, safeName, financeJson(dao, prefs.baseCurrency, gen))
-                putAppData(token, all, "$SAFETY_KN_PREFIX$stamp.json", kb.toJson(db.kn(), gen))
-            } catch (e: Exception) {
-                return@withLock "Не восстановлено: не удалось сохранить текущее состояние на Диск (${e.message?.take(80)}). Данные телефона не изменены."
-            }
-            if (listAppData(token).none { it.name == safeName })
-                return@withLock "Не восстановлено: копия текущего состояния не появилась на Диске. Данные телефона не изменены."
-
-            // стандартный набор новой установки, которого нет в копии, — не возвращать из таблицы при синхронизации
-            val accIds = content.accounts.map { it.id }.toHashSet()
-            val catIds = content.categories.map { it.id }.toHashSet()
-            val seedIds = dao.allAccountsOnce().filter { it.id !in accIds && it.name in Seed.ACCOUNT_NAMES }.map { it.id } +
-                dao.categoriesOnce().filter { c -> c.id !in catIds && c.name in (if (c.type == OpType.INCOME) Seed.INCOME_NAMES else Seed.EXPENSE_NAMES) }.map { it.id }
-
-            val (n, rep) = try { Backup.replaceAll(db, content, knText) } catch (e: Exception) {
-                // транзакция отменена целиком: записи телефона прежние
-                return@withLock "Не восстановлено: ошибка при замене данных (${e.message?.take(120)}). Изменения отменены, записи телефона прежние."
-            }
-            prefs.syncSkipIds = prefs.syncSkipIds + seedIds
-
-            // отметки синхронизации: как будто восстановленное только что записано в таблицу
-            var absent = 0
-            val sheetId = prefs.sheetId
-            if (sheetId.isNotEmpty()) {
-                val ids = try {
-                    read(token, sheetId, "'${SheetRows.OPS}'!A2:A").map { SheetRows.str(it.getOrNull(0)) }.filter { it.isNotEmpty() }.toHashSet()
-                } catch (_: Exception) { null }
-                if (ids != null && ids.isNotEmpty()) {
-                    val tz = TimeZone.getDefault()
-                    val cats = dao.categoriesOnce().associateBy { it.id }
-                    val accs = dao.allAccountsOnce().associateBy { it.id }
-                    val h = HashMap<String, String>()
-                    dao.operationsOnce().forEach { o ->
-                        if (o.id in ids) h[o.id] = SheetRows.hash(SheetRows.opRow(o, cats, accs, tz), OPS_W) else absent++
-                    }
-                    saveHashes(ctx, sheetId, h)
-                } else hashFile(ctx, sheetId).delete()
-            }
-            prefs.restoreOffer = false
-            prefs.lastBackup = 0L          // следующая синхронизация сразу запишет восстановленное в копию дня
-            prefs.dirty = true
-            if (absent > 0) notes += "операций из копии нет в таблице: $absent — оставлены (возможно, их удалили позже)"
-            com.kurmashev.moneta.data.RestoreIssues.setNotes(notes + (rep?.problems ?: emptyList()))
-            val out = StringBuilder("Восстановлено полностью из копии ${backupLabel(finance.name)}: записей $n.")
-            out.append("\nСостояние до восстановления сохранено на Диске: копия ${backupLabel(safeName)}.")
-            if (rep != null) out.append("\nБаза знаний: ${rep.added} записей")
-            else if (!finance.name.startsWith(V9_FINAL_PREFIX)) out.append("\nБаза знаний в этой копии не найдена или не прошла проверку — не менялась")
-            if (absent > 0) out.append("\nОпераций из копии нет в таблице: $absent — оставлены, проверьте (возможно, вы их удаляли позже)")
-            out.append("\nСейчас синхронизация добавит операции, записанные в таблицу после этой копии.")
-            out.toString() + restoreIssuesLine()
+            return@withLock restoreFullTexts(ctx, token, finText, knText, notes, "копии ${backupLabel(finance.name)}",
+                v9 = finance.name.startsWith(V9_FINAL_PREFIX), all = all)
         } finally {
             quietUntil = System.currentTimeMillis() + 4000
         }
+    }
+
+    // ======================= Резерв в таблице (скрытый лист) =======================
+
+    /** Скрытый лист с полной копией: финансы, база знаний (товары, магазины), настройки, порядок счетов, список чеков */
+    const val VAULT_ID = 90
+    const val VAULT = "ZENI · резерв"
+    /** В ячейке Google Таблицы не больше 50 000 символов — режем с запасом */
+    private const val VAULT_CHUNK = 40_000
+
+    /** Строки листа: служебная шапка, затем [вид, номер части, всего частей, текст] */
+    fun vaultRows(parts: List<Pair<String, String>>, stamp: String): List<List<Any>> {
+        val rows = ArrayList<List<Any>>()
+        rows += listOf("ZENI — резервная копия. Не редактировать: лист читает восстановление.", stamp, "", "")
+        parts.forEach { (kind, text) ->
+            val chunks = text.chunked(VAULT_CHUNK).ifEmpty { listOf("") }
+            chunks.forEachIndexed { i, c -> rows += listOf(kind, i + 1, chunks.size, c) }
+        }
+        return rows
+    }
+
+    /** Собрать тексты обратно; часть потеряна или повреждена — вида нет в ответе (восстановление его не возьмёт) */
+    fun vaultParse(rows: List<List<Any?>>): Pair<String?, Map<String, String>> {
+        val stamp = rows.firstOrNull()?.getOrNull(1)?.toString()
+        val by = HashMap<String, MutableList<Triple<Int, Int, String>>>()
+        rows.drop(1).forEach { r ->
+            val kind = r.getOrNull(0)?.toString().orEmpty()
+            val i = (r.getOrNull(1) as? Number)?.toInt() ?: r.getOrNull(1)?.toString()?.toDoubleOrNull()?.toInt()
+            val n = (r.getOrNull(2) as? Number)?.toInt() ?: r.getOrNull(2)?.toString()?.toDoubleOrNull()?.toInt()
+            if (kind.isNotEmpty() && i != null && n != null) by.getOrPut(kind) { ArrayList() } += Triple(i, n, r.getOrNull(3)?.toString().orEmpty())
+        }
+        val out = HashMap<String, String>()
+        by.forEach { (kind, list) ->
+            val n = list.first().second
+            val sorted = list.sortedBy { it.first }
+            if (sorted.size == n && sorted.map { it.first } == (1..n).toList()) out[kind] = sorted.joinToString("") { it.third }
+        }
+        return stamp to out
+    }
+
+    private suspend fun writeVault(token: String, id: String, finance: String, knowledge: String, manifest: String,
+                                   finName: String, knName: String) {
+        if (info(token, id).none { it.id == VAULT_ID }) {
+            Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", JSONArray().put(JSONObject().put("addSheet",
+                JSONObject().put("properties", JSONObject().put("sheetId", VAULT_ID).put("title", VAULT).put("hidden", true)
+                    .put("gridProperties", JSONObject().put("rowCount", 200).put("columnCount", 4)))))))
+        }
+        val stamp = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.US).format(java.util.Date())
+        val rows = vaultRows(listOf("finance" to finance, "knowledge" to knowledge, "manifest" to manifest,
+            "names" to JSONObject().put("finance", finName).put("knowledge", knName).toString()), stamp)
+        val need = rows.size + 10
+        Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", JSONArray().put(JSONObject().put("updateSheetProperties",
+            JSONObject().put("properties", JSONObject().put("sheetId", VAULT_ID).put("gridProperties", JSONObject().put("rowCount", maxOf(200, need)).put("columnCount", 4)))
+                .put("fields", "gridProperties(rowCount,columnCount)")))))
+        val range = "'$VAULT'"
+        Http.json("POST", "$SHEETS/$id/values/${Http.enc("$range!A1:D")}:clear", token, JSONObject())
+        Http.json("PUT", "$SHEETS/$id/values/${Http.enc("$range!A1")}?valueInputOption=RAW", token,
+            JSONObject().put("values", JSONArray(rows.map { JSONArray(it) })))
+    }
+
+    /** Таблица ZENI на Диске, если есть (не создаёт) */
+    private suspend fun findSpreadsheet(token: String): String? {
+        val known = MonetaApp.instance.prefs.sheetId
+        if (known.isNotEmpty()) try {
+            val f = Http.json("GET", "$DRIVE/files/$known?fields=id,trashed", token)
+            if (f != null && !f.optBoolean("trashed")) return known
+        } catch (e: GoogleApiException) { if (e.code != 404) throw e }
+        val q = Http.enc("appProperties has { key='moneta' and value='main' } and trashed=false")
+        return Http.json("GET", "$DRIVE/files?q=$q&spaces=drive&fields=files(id)&pageSize=5", token)
+            ?.optJSONArray("files")?.optJSONObject(0)?.optString("id")?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Резерв в таблице: (id таблицы, дата резерва) или null — таблицы или резерва нет */
+    suspend fun vaultInfo(token: String): Pair<String, String>? {
+        val id = findSpreadsheet(token) ?: return null
+        val head = try { read(token, id, "'$VAULT'!A1:B1") } catch (e: GoogleApiException) { if (e.code == 401) throw e; return null }
+        val stamp = head.firstOrNull()?.getOrNull(1)?.toString() ?: return null
+        return id to stamp
+    }
+
+    /**
+     * Полное восстановление из резерва в таблице (когда удалено приложение, а копий на Диске нет или они старее).
+     * Проверка — как у копии на Диске (манифест и суммы), затем общий путь полного восстановления.
+     */
+    suspend fun restoreFromTable(ctx: Context, token: String): String = mutex.withLock {
+        com.kurmashev.moneta.data.MigrationGuard.syncBlockReason(ctx)?.let { return@withLock "Не восстановлено: $it" }
+        quietUntil = Long.MAX_VALUE
+        try { restoreFromTableLocked(ctx, token) } finally { quietUntil = System.currentTimeMillis() + 4000 }
+    }
+
+    private suspend fun restoreFromTableLocked(ctx: Context, token: String): String {
+        val id = findSpreadsheet(token) ?: return "Не восстановлено: таблица ZENI на Диске не найдена. Данные телефона не изменены."
+        val rows = try { read(token, id, "'$VAULT'!A1:D") } catch (e: GoogleApiException) {
+            if (e.code == 401) throw e
+            return "Не восстановлено: в таблице нет листа резерва (он появляется после первой синхронизации новой версией). Данные телефона не изменены."
+        }
+        val (stamp, texts) = vaultParse(rows)
+        val fin = texts["finance"] ?: return "Не восстановлено: резерв в таблице неполный. Данные телефона не изменены."
+        val names = try { JSONObject(texts["names"] ?: "{}") } catch (_: Exception) { JSONObject() }
+        val kb = com.kurmashev.moneta.knowledge.KnowledgeBackup
+        val finName = names.optString("finance", "finance"); val knName = names.optString("knowledge", "knowledge")
+        val chk = kb.check(texts["manifest"], fin, texts["knowledge"], Backup.VERSION, finName, knName)
+        if (!chk.financeOk) return "Не восстановлено: " + chk.problems.joinToString("; ") + ". Данные телефона не изменены."
+        MonetaApp.instance.prefs.sheetId = id
+        MonetaApp.instance.prefs.sheetUrl = "https://docs.google.com/spreadsheets/d/$id"
+        return restoreFullTexts(ctx, token, fin, if (chk.knowledgeOk) texts["knowledge"] else null, chk.problems,
+            "резерва в Google Таблице от ${stamp ?: "?"}")
+    }
+
+    /** Общая часть полного восстановления: копия текущего состояния на Диск, замена данных, отметки синхронизации */
+    private suspend fun restoreFullTexts(ctx: Context, token: String, finText: String, knText: String?, notes0: List<String>,
+                                         label: String, v9: Boolean = false, all: List<BackupFile>? = null): String {
+        val prefs = MonetaApp.instance.prefs
+        val kb = com.kurmashev.moneta.knowledge.KnowledgeBackup
+        val notes = ArrayList(notes0)
+        val all = all ?: listAppData(token)
+        val content = try { Backup.fromJson(finText) } catch (_: Exception) { null }
+            ?: return "Не восстановлено: копия не читается. Данные телефона не изменены."
+        if (content.accounts.isEmpty() && content.ops.isEmpty()) return "Не восстановлено: в копии нет ни счетов, ни операций. Данные телефона не изменены."
+
+        // текущее состояние — отдельной копией на Диск; без неё ничего не меняем
+        val dao = MonetaApp.dao
+        val db = MonetaApp.instance.db
+        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(java.util.Date())
+        val gen = java.util.UUID.randomUUID().toString()
+        val safeName = "$SAFETY_PREFIX$stamp.json"
+        try {
+            putAppData(token, all, safeName, financeJson(dao, prefs.baseCurrency, gen))
+            putAppData(token, all, "$SAFETY_KN_PREFIX$stamp.json", kb.toJson(db.kn(), gen))
+        } catch (e: Exception) {
+            return "Не восстановлено: не удалось сохранить текущее состояние на Диск (${e.message?.take(80)}). Данные телефона не изменены."
+        }
+        if (listAppData(token).none { it.name == safeName })
+            return "Не восстановлено: копия текущего состояния не появилась на Диске. Данные телефона не изменены."
+
+        // стандартный набор новой установки, которого нет в копии, — не возвращать из таблицы при синхронизации
+        val accIds = content.accounts.map { it.id }.toHashSet()
+        val catIds = content.categories.map { it.id }.toHashSet()
+        val seedIds = dao.allAccountsOnce().filter { it.id !in accIds && it.name in Seed.ACCOUNT_NAMES }.map { it.id } +
+            dao.categoriesOnce().filter { c -> c.id !in catIds && c.name in (if (c.type == OpType.INCOME) Seed.INCOME_NAMES else Seed.EXPENSE_NAMES) }.map { it.id }
+
+        val (n, rep) = try { Backup.replaceAll(db, content, knText) } catch (e: Exception) {
+            // транзакция отменена целиком: записи телефона прежние
+            return "Не восстановлено: ошибка при замене данных (${e.message?.take(120)}). Изменения отменены, записи телефона прежние."
+        }
+        prefs.syncSkipIds = prefs.syncSkipIds + seedIds
+
+        // отметки синхронизации: как будто восстановленное только что записано в таблицу
+        var absent = 0
+        val sheetId = prefs.sheetId
+        if (sheetId.isNotEmpty()) {
+            val ids = try {
+                read(token, sheetId, "'${SheetRows.OPS}'!A2:A").map { SheetRows.str(it.getOrNull(0)) }.filter { it.isNotEmpty() }.toHashSet()
+            } catch (_: Exception) { null }
+            if (ids != null && ids.isNotEmpty()) {
+                val tz = TimeZone.getDefault()
+                val cats = dao.categoriesOnce().associateBy { it.id }
+                val accs = dao.allAccountsOnce().associateBy { it.id }
+                val h = HashMap<String, String>()
+                dao.operationsOnce().forEach { o ->
+                    if (o.id in ids) h[o.id] = SheetRows.hash(SheetRows.opRow(o, cats, accs, tz), OPS_W) else absent++
+                }
+                saveHashes(ctx, sheetId, h)
+            } else hashFile(ctx, sheetId).delete()
+        }
+        prefs.restoreOffer = false
+        prefs.lastBackup = 0L          // следующая синхронизация сразу запишет восстановленное в копию дня
+        prefs.dirty = true
+        if (absent > 0) notes += "операций из копии нет в таблице: $absent — оставлены (возможно, их удалили позже)"
+        com.kurmashev.moneta.data.RestoreIssues.setNotes(notes + (rep?.problems ?: emptyList()))
+        val out = StringBuilder("Восстановлено полностью из $label: записей $n.")
+        out.append("\nСостояние до восстановления сохранено на Диске: копия ${backupLabel(safeName)}.")
+        if (rep != null) out.append("\nБаза знаний: ${rep.added} записей")
+        else if (!v9) out.append("\nБаза знаний в этой копии не найдена или не прошла проверку — не менялась")
+        if (absent > 0) out.append("\nОпераций из копии нет в таблице: $absent — оставлены, проверьте (возможно, вы их удаляли позже)")
+        out.append("\nСейчас синхронизация добавит операции, записанные в таблицу после этой копии.")
+        return out.toString() + restoreIssuesLine()
     }
 
     private fun restoreIssuesLine(): String {

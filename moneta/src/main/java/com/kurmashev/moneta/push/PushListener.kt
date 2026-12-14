@@ -29,7 +29,6 @@ class PushListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
-        if (com.kurmashev.moneta.Env.DEV && !MonetaApp.instance.prefs.devPushOn) return // ZENI DEV: по умолчанию не обрабатывает
         val n = sbn.notification ?: return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
