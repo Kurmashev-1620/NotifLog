@@ -16,7 +16,7 @@ Room остаётся **v11**: всё ниже сделано без мигра�
 | COL-010 | Позже найден чек ручной покупки — связать без второго списания | ✗ | ✅ | `ManualPurchase.matches/mergeIntoReceipt`, карточка на проверке чека; тест `ManualPurchaseTest` |
 | PRICE-001 | Идентификация: псевдоним → штрихкод → имя+характеристики → кандидат | ✅ | ✅ | `Matching.kt`, `ProductMatcher` |
 | PRICE-002 | Журнал цен: сравнение с предыдущей ценой того же товара в том же магазине и валюте по дате покупки | ◐ (мин/макс/средняя) | ✅ | `knowledge/PriceIntel.kt`, тест `PriceIntelTest` |
-| PRICE-002 | Обычная цена и скидка позиции отдельно | ◐ (есть в ответе Gemini) | ◐ | `SmartClassifier.Hint.priceOriginal/discount` — в статистику пока не выводится |
+| PRICE-002 | Обычная цена и скидка позиции отдельно | ◐ (есть в ответе Gemini) | ✅ | `ReceiptItem.priceOriginal/discount` (JSON позиции), `PriceIntel.price`, `Delta.regular`, `Obs.partial`; столбцы «Цена до скидки»/«Скидка» в «Позициях»; тест `PriceDiscountTest` |
 | PRICE-003 | Статусы на проверке чека: новый, впервые в магазине, подорожал… | ✗ | ✅ | `ui/ScanScreen.kt` `PriceLine` |
 | PRICE-004 | Карточка товара: изменение, график по датам, источник чек/вручную | ◐ | ✅ | `ui/CollectionScreen.kt` `PriceChart`, `deltaLine` |
 | PRICE-005 | Сравнение магазинов | ✅ | ✅ | `ZeniCollection.storeCompare` |
