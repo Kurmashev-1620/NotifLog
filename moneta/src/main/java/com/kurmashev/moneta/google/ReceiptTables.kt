@@ -3,6 +3,7 @@ package com.kurmashev.moneta.google
 import com.kurmashev.moneta.data.*
 import com.kurmashev.moneta.receipt.Merchants
 import com.kurmashev.moneta.receipt.ReceiptAi
+import com.kurmashev.moneta.receipt.ReceiptItem
 import java.security.MessageDigest
 import java.util.TimeZone
 
@@ -74,4 +75,38 @@ object ReceiptTables {
                 )
             }
             .sortedByDescending { (it[6] as Double) }
+
+    /**
+     * Чеки из таблицы (листы «Чеки» и «Позиции») — для тех, которых нет на телефоне (после переустановки, если копия
+     * старее таблицы или её нет). Позиции и их связь с операциями — из «Позиций», фото — по ссылке на Диск (скачивается
+     * при открытии чека). Чеки, удалённые на телефоне, не возвращаются (их ID есть в базе).
+     */
+    fun fromSheet(
+        receiptRows: List<List<Any?>>, itemRows: List<List<Any?>>, known: Set<String>,
+        accountsByName: Map<String, AccountEntity>, ops: Map<String, OperationEntity>, dir: String, tz: TimeZone
+    ): List<ReceiptEntity> {
+        val itemsBy = itemRows.groupBy { SheetRows.str(it.getOrNull(1)) }
+        val photo = Regex("/file/d/([A-Za-z0-9_-]+)")
+        return receiptRows.mapNotNull { r ->
+            val id = SheetRows.str(r.getOrNull(0))
+            if (id.isEmpty() || id in known) return@mapNotNull null
+            val date = SheetRows.num(r.getOrNull(1))?.let { SheetRows.serialToMs(it, tz) } ?: return@mapNotNull null
+            val items = (itemsBy[id] ?: emptyList())
+                .sortedBy { SheetRows.str(it.getOrNull(0)).substringAfterLast('#').toIntOrNull() ?: 0 }
+                .map { it ->
+                    val root = SheetRows.str(it.getOrNull(10)).takeIf { c -> c != "запись удалена" }.orEmpty()
+                    ReceiptItem(SheetRows.str(it.getOrNull(5)), SheetRows.num(it.getOrNull(6)) ?: 1.0,
+                        SheetRows.num(it.getOrNull(7)) ?: 0.0, SheetRows.num(it.getOrNull(8)) ?: 0.0,
+                        SheetRows.str(it.getOrNull(11)).ifEmpty { root }, opId = SheetRows.str(it.getOrNull(12)).ifEmpty { null })
+                }
+            val accName = SheetRows.str(r.getOrNull(6))
+            val acc = accountsByName[accName]?.id
+                ?: items.firstNotNullOfOrNull { it.opId?.let { o -> ops[o]?.accountId } }
+                ?: ops.values.firstOrNull { it.receiptId == id }?.accountId ?: ""
+            ReceiptEntity(id = id, date = date, store = SheetRows.str(r.getOrNull(2)), total = SheetRows.num(r.getOrNull(3)) ?: 0.0,
+                currency = SheetRows.str(r.getOrNull(4)), accountId = acc, imagePath = java.io.File(dir, "$id.jpg").absolutePath,
+                itemsJson = ReceiptAi.itemsToJson(items), driveFileId = photo.find(SheetRows.str(r.getOrNull(7)))?.groupValues?.get(1),
+                status = ReceiptStatus.CONFIRMED, createdAt = date)
+        }
+    }
 }

@@ -70,6 +70,8 @@ object GoogleSync {
             }
             val hashes = if (created) HashMap() else loadHashes(ctx, id)
             val pulled = if (created) 0 else pull(dao, token, id, base, tz, hashes)
+            val receiptsBack = if (created) 0 else try { pullReceipts(ctx, dao, token, id, tz) } catch (e: GoogleApiException) {
+                if (e.code == 401) throw e; 0 }
             val uploaded = uploadReceipts(dao, token)
             val styleError = (if (light) pushPro(dao, token, id, base, tz, hashes) else push(dao, token, id, base, tz, hashes)) ?: layoutError
             saveHashes(ctx, id, hashes)
@@ -84,7 +86,8 @@ object GoogleSync {
             prefs.lastSync = System.currentTimeMillis()
             Result(true, when {
                 created -> "Таблица создана и заполнена"
-                pulled > 0 -> "Готово. Из таблицы принято изменений: $pulled"
+                pulled > 0 || receiptsBack > 0 -> "Готово. Из таблицы принято изменений: $pulled" +
+                    (if (receiptsBack > 0) ", чеков восстановлено: $receiptsBack" else "")
                 uploaded > 0 -> "Синхронизировано. Фото чеков на Диске: +$uploaded"
                 else -> "Синхронизировано"
             } + (styleError?.let { " (оформление таблицы не применилось: $it)" } ?: "") +
@@ -959,6 +962,21 @@ object GoogleSync {
         } finally {
             quietUntil = System.currentTimeMillis() + 4000
         }
+    }
+
+    /** Чеки, которые есть в таблице, но нет на телефоне (после переустановки) — вернуть в архив; фото — с Диска при открытии */
+    private suspend fun pullReceipts(ctx: Context, dao: MonetaDao, token: String, id: String, tz: TimeZone): Int {
+        val rows = read(token, id, "'${SheetRows.RECEIPTS}'!A2:I")
+        if (rows.isEmpty()) return 0
+        val known = dao.allReceiptIds().toHashSet()
+        if (rows.none { SheetRows.str(it.getOrNull(0)).let { r -> r.isNotEmpty() && r !in known } }) return 0
+        val items = try { read(token, id, "'${ReceiptTables.ITEMS}'!A2:N") } catch (e: GoogleApiException) { if (e.code == 401) throw e; emptyList() }
+        val accs = dao.allAccountsOnce().sortedBy { it.deleted }.associateBy { it.name }
+        val ops = dao.operationsOnce().associateBy { it.id }
+        val dir = File(ctx.filesDir, "receipts").apply { mkdirs() }.absolutePath
+        val back = ReceiptTables.fromSheet(rows, items, known, accs, ops, dir, tz)
+        back.forEach { dao.upsertReceipt(it) }
+        return back.size
     }
 
     // ======================= Резерв в таблице (скрытый лист) =======================
