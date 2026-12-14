@@ -40,6 +40,7 @@
 | Коллекция товаров и магазинов, история цен | `knowledge/ZeniCollection.kt`, `ui/CollectionScreen.kt` | тесты |
 | Наблюдения по расходам (без Gemini) | `knowledge/ZeniInsights.kt`, `ui/InsightsScreen.kt` | тесты |
 | Полное восстановление из копии, предложение после переустановки, настройки в копии | `google/GoogleSync.kt`, `data/PrefsBackup.kt` | тесты |
+| Чеки возвращаются из таблицы при синхронизации, если их нет на телефоне | `google/GoogleSync.kt` (`pullReceipts`), `google/ReceiptTables.kt` | тесты (`ReceiptsFromSheetTest`) |
 | Резерв в Google Таблице и восстановление из него (после удаления приложения) | `google/GoogleSync.kt` (`writeVault`, `restoreFromTable`), `ui/GoogleScreen.kt` | тесты (`TableVaultTest`) |
 | Виджет рабочего стола | `widget/MonetaWidget.kt` | не проверялось в этой сессии |
 
