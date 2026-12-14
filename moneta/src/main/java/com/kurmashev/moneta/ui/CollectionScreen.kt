@@ -1,5 +1,6 @@
 package com.kurmashev.moneta.ui
 
+import com.kurmashev.moneta.knowledge.PriceIntel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -63,8 +64,9 @@ fun CollectionScreen(onBack: () -> Unit, onReceipt: (String) -> Unit, onOp: (Str
                 val card = remember(p, d, ops, cats) {
                     runCatching { ZeniCollection.productCard(p, d.products, d.receipts, ops, cats, d.pAliases, d.taxa) }.getOrNull()
                 }
+                val tl = remember(p, d) { runCatching { PriceIntel.timeline(PriceIntel.observations(d.receipts)[p.id].orEmpty()) }.getOrDefault(emptyList()) }
                 if (card == null) CollectionError("Не получилось показать товар", onBack = { product = null })
-                else ProductCardView(card, onBack = { product = null }, onReceipt = onReceipt, onOp = onOp,
+                else ProductCardView(card, tl, onBack = { product = null }, onReceipt = onReceipt, onOp = onOp,
                     onStore = { product = null; store = it }, onProduct = { product = it })
             }
         }
@@ -181,7 +183,7 @@ private fun KV(k: String, v: String) = Row(Modifier.padding(vertical = 2.dp)) {
 private fun Head(t: String) = Text(t, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
 
 @Composable
-private fun ProductCardView(c: ZeniCollection.ProductCard, onBack: () -> Unit, onReceipt: (String) -> Unit, onOp: (String) -> Unit,
+private fun ProductCardView(c: ZeniCollection.ProductCard, tl: List<Pair<PriceIntel.Obs, PriceIntel.Delta?>>, onBack: () -> Unit, onReceipt: (String) -> Unit, onOp: (String) -> Unit,
                             onStore: (String) -> Unit, onProduct: (String) -> Unit) {
     val p = c.product
     Column(Modifier.fillMaxSize().background(C.Bg)) {
@@ -204,6 +206,12 @@ private fun ProductCardView(c: ZeniCollection.ProductCard, onBack: () -> Unit, o
                     Text("Цены в ${s.currency}", color = C.Dim, fontSize = 12.sp)
                     Text(money(s.last, s.currency), color = C.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     Text("последняя, ${day(s.lastDate)}", color = C.Dim, fontSize = 12.sp)
+                    // изменение последней цены относительно предыдущей в том же магазине (PRICE-003)
+                    tl.firstOrNull { it.first.currency == s.currency }?.second?.let { dl ->
+                        Text(deltaLine(dl, s.currency), color = deltaColor(dl), fontSize = 13.sp)
+                    }
+                    val pts = tl.filter { it.first.currency == s.currency }.map { it.first }.sortedBy { it.date }
+                    if (pts.size >= 2) { Spacer(Modifier.height(8.dp)); PriceChart(pts) }
                     Spacer(Modifier.height(6.dp))
                     KV("Минимальная", money(s.min, s.currency))
                     KV("Максимальная", money(s.max, s.currency))
@@ -227,22 +235,23 @@ private fun ProductCardView(c: ZeniCollection.ProductCard, onBack: () -> Unit, o
                     }
                 }
             }
-            if (c.prices.isNotEmpty()) {
+            if (tl.isNotEmpty()) {
                 Head("История цен")
                 ZCard {
-                    c.prices.take(60).forEach { pr ->
-                        Row(Modifier.fillMaxWidth().clickable { onReceipt(pr.receiptId) }.padding(vertical = 6.dp)) {
+                    tl.take(60).forEach { (o, dl) ->
+                        Row(Modifier.fillMaxWidth().clickable { onReceipt(o.receiptId) }.padding(vertical = 6.dp)) {
                             Column(Modifier.weight(1f)) {
-                                Text("${day(pr.date)} · ${pr.store}", color = C.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(listOfNotNull(
-                                    if (pr.qty != 1.0) "кол-во ${fmtQty(pr.qty)}, сумма ${money(pr.sum, pr.currency)}" else null,
-                                    pr.perUnit?.let { "${money(it, pr.currency)} за ${pr.unit}" },
-                                    "открыть чек").joinToString(" · "), color = C.Dim, fontSize = 12.sp)
+                                Text("${day(o.date)} · ${o.store}", color = C.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOfNotNull(o.source.label,
+                                    if (o.qty != 1.0) "кол-во ${fmtQty(o.qty)}, сумма ${money(o.sum, o.currency)}" else null,
+                                    ZeniCollection.perUnit(p, o.price)?.let { (v, u) -> "${money(v, o.currency)} за $u" }).joinToString(" · "),
+                                    color = C.Dim, fontSize = 12.sp)
+                                if (dl != null) Text(deltaLine(dl, o.currency), color = deltaColor(dl), fontSize = 12.sp)
                             }
-                            Text(money(pr.price, pr.currency), color = C.Text, fontSize = 14.sp)
+                            Text(money(o.price, o.currency), color = C.Text, fontSize = 14.sp)
                         }
-                        if (pr.opId != null) Text("Операция", color = C.Gold, fontSize = 12.sp,
-                            modifier = Modifier.clickable { onOp(pr.opId) }.padding(bottom = 4.dp))
+                        if (o.opId != null) Text("Операция", color = C.Gold, fontSize = 12.sp,
+                            modifier = Modifier.clickable { onOp(o.opId) }.padding(bottom = 4.dp))
                     }
                 }
             }
@@ -307,6 +316,40 @@ private fun StoreCardView(c: ZeniCollection.StoreCard, onBack: () -> Unit, onRec
                 }
             }
             Spacer(Modifier.navigationBarsPadding().height(16.dp))
+        }
+    }
+}
+
+/** «▲ +10 ₸ / +12,5% · было 80 ₸» — направление словом-символом, не только цветом */
+internal fun deltaLine(d: PriceIntel.Delta, cur: String): String = when (d.dir) {
+    PriceIntel.Dir.SAME -> "= без изменений · было ${money(d.prev.price, cur)}"
+    PriceIntel.Dir.UP -> "▲ ${PriceIntel.deltaText(d) { money(it, cur) }} · было ${money(d.prev.price, cur)}"
+    PriceIntel.Dir.DOWN -> "▼ ${PriceIntel.deltaText(d) { money(it, cur) }} · было ${money(d.prev.price, cur)}"
+}
+
+@Composable
+internal fun deltaColor(d: PriceIntel.Delta) = when (d.dir) { PriceIntel.Dir.UP -> C.Expense; PriceIntel.Dir.DOWN -> C.Mint; else -> C.Dim }
+
+/** График цены по реальным датам (одна валюта): ось X — время, не порядковый номер покупки */
+@Composable
+private fun PriceChart(pts: List<PriceIntel.Obs>) {
+    val gold = C.Gold; val grid = C.Dim.copy(alpha = 0.3f)
+    val minP = pts.minOf { it.price }; val maxP = pts.maxOf { it.price }
+    val t0 = pts.first().date; val t1 = pts.last().date
+    Column {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(120.dp)) {
+            val span = (maxP - minP).takeIf { it > 0 } ?: 1.0
+            val tspan = (t1 - t0).takeIf { it > 0 } ?: 1L
+            fun x(t: Long) = if (t1 == t0) size.width / 2 else ((t - t0).toFloat() / tspan) * (size.width - 16f) + 8f
+            fun y(v: Double) = (size.height - 8f) - ((v - minP) / span).toFloat() * (size.height - 16f)
+            listOf(minP, maxP).forEach { v -> drawLine(grid, androidx.compose.ui.geometry.Offset(0f, y(v)), androidx.compose.ui.geometry.Offset(size.width, y(v)), 1f) }
+            for (i in 1 until pts.size) drawLine(gold, androidx.compose.ui.geometry.Offset(x(pts[i - 1].date), y(pts[i - 1].price)),
+                androidx.compose.ui.geometry.Offset(x(pts[i].date), y(pts[i].price)), 4f)
+            pts.forEach { drawCircle(gold, 6f, androidx.compose.ui.geometry.Offset(x(it.date), y(it.price))) }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Text(day(t0), color = C.Dim, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            Text(day(t1), color = C.Dim, fontSize = 11.sp)
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.kurmashev.moneta.ui
 
 import android.app.Activity
+import com.kurmashev.moneta.knowledge.PriceIntel
 import android.app.DatePickerDialog
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -1191,6 +1192,8 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         val dupsAll by remember { MonetaApp.dao.receipts() }.collectAsState(emptyList())
         val dupList = remember(dupsAll, r) { ReceiptDup.check(r, dupsAll.filter { it.status == ReceiptStatus.CONFIRMED }) }
+        // Collection 2.0 (PRICE-003): сравнение цен до сохранения — только подсказка, в каталог ничего не пишется
+        val priceObs = remember(dupsAll) { com.kurmashev.moneta.knowledge.PriceIntel.observations(dupsAll) }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (r.status == ReceiptStatus.REJECTED) item {
                 Text("Чек отклонён и в балансе не участвует. Можно проверить и сохранить заново.", color = C.Gold, fontSize = 13.sp)
@@ -1522,6 +1525,8 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                                 if (it.qty != 1.0 && it.qty > 0) " · ${ReceiptPlan.itemComment(it).substringAfter("×", "").let { q -> "×$q" }} по ${money(it.price)}" else "",
                                 color = C.Mint, fontSize = 12.sp)
                             res?.let { rr -> if (k !in resolved || k in manual) SmartChips(rr, if (k in manual) SmartClassifier.Basis.MANUAL.label else null) }
+                            PriceLine(com.kurmashev.moneta.knowledge.PriceIntel.check(it.productId ?: res?.product?.id, store, currency,
+                                it.price.takeIf { p -> p > 0 } ?: (if (it.qty > 0 && it.sum > 0) it.sum / it.qty else null), date, priceObs, r.id), currency)
                         }
                         Text(money(it.sum), color = C.Text)
                         IconButton({ items.removeAt(i); if (expanded == k) expanded = null }) { Icon(Icons.Filled.Close, "Убрать", tint = C.Dim, modifier = Modifier.size(18.dp)) }
@@ -1787,3 +1792,19 @@ private fun learnAfterSave(r: ReceiptEntity, draftItems: List<ReceiptItem>, stor
     }
 }
 
+
+
+/** Collection 2.0: статус цены позиции — текст и знак направления, не только цвет */
+@Composable
+internal fun PriceLine(c: com.kurmashev.moneta.knowledge.PriceIntel.Check, currency: String) {
+    val (text, color) = when (c.status) {
+        PriceIntel.Status.UP -> "▲ ${PriceIntel.deltaText(c.delta!!) { money(it, currency) }} · было ${money(c.delta.prev.price, currency)}, ${dayTitle(c.delta.prev.date)}" to C.Expense
+        PriceIntel.Status.DOWN -> "▼ ${PriceIntel.deltaText(c.delta!!) { money(it, currency) }} · было ${money(c.delta.prev.price, currency)}, ${dayTitle(c.delta.prev.date)}" to C.Mint
+        PriceIntel.Status.SAME -> "= Цена не изменилась · ${dayTitle(c.delta!!.prev.date)}" to C.Dim
+        PriceIntel.Status.NEW_PRODUCT -> "★ Новый товар" to C.Gold
+        PriceIntel.Status.FIRST_IN_STORE -> "Впервые в этом магазине" to C.Gold
+        PriceIntel.Status.NO_PRICE -> "Нет сопоставимой цены" to C.Dim
+        PriceIntel.Status.UNKNOWN_PRODUCT -> return
+    }
+    Text(text, color = color, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+}
