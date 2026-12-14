@@ -159,4 +159,19 @@ class GameBlockTest {
         assertFalse(PrefsBackup.restoreAppearance(ctx, json))
         assertEquals("zeni", p.getString("theme", null))
     }
+
+    @Test fun font_systemByDefault_andRestoredFromCopy() {
+        val p = ctx.getSharedPreferences("appearance", 0)
+        p.edit().clear().commit()
+        com.kurmashev.moneta.ui.Appearance.load()
+        assertFalse("новая установка — системный шрифт", com.kurmashev.moneta.ui.Appearance.brandFont)
+        // копия с выбранным Manrope, затем телефон после переустановки — полное восстановление возвращает выбор
+        p.edit().putBoolean("font", true).commit()
+        val json = PrefsBackup.export(ctx, PrefsBackup.APPEARANCE)
+        p.edit().clear().putBoolean("touched", true).commit(); com.kurmashev.moneta.ui.Appearance.load()
+        assertTrue(PrefsBackup.restoreAppearance(ctx, json, force = true))
+        com.kurmashev.moneta.ui.Appearance.load()
+        assertTrue(com.kurmashev.moneta.ui.Appearance.brandFont)
+        p.edit().clear().commit()
+    }
 }

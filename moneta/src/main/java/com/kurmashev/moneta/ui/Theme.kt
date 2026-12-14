@@ -66,7 +66,7 @@ object Appearance {
     var chart by mutableStateOf("bar")             // bar | donut
     var navLabels by mutableStateOf(true)          // подписи у вкладок внизу
     var fontScale by mutableStateOf(1f)
-    var brandFont by mutableStateOf(true)          // Manrope или системный шрифт
+    var brandFont by mutableStateOf(false)         // Manrope или системный; по умолчанию системный (решение владельца 14.12.2026)
     var accountsGrouped by mutableStateOf(true)
     var coloredAmounts by mutableStateOf(false)    // расходы красным, доходы зелёным
     var hideAmounts by mutableStateOf(false)       // 👁 скрыть суммы
@@ -88,7 +88,7 @@ object Appearance {
         themeId = s.getString("theme", "zeni") ?: "zeni"
         flatHeader = s.getBoolean("flat", false); softIcons = s.getBoolean("soft", true)
         calmColors = s.getBoolean("calm", true); chart = s.getString("chart", "donut") ?: "donut"
-        navLabels = s.getBoolean("labels", true); fontScale = s.getFloat("scale", 1f); brandFont = s.getBoolean("font", true)
+        navLabels = s.getBoolean("labels", true); fontScale = s.getFloat("scale", 1f); brandFont = s.getBoolean("font", false)
         accountsGrouped = s.getBoolean("accGrouped", true); coloredAmounts = s.getBoolean("colored", false)
         hideAmounts = s.getBoolean("hide", false); com.kurmashev.moneta.data.Privacy.hide = hideAmounts; lockEnabled = s.getBoolean("lock", false)
         saveAnim = s.getBoolean("saveAnim", true); haptics = s.getBoolean("haptics", true); sounds = s.getBoolean("sounds", false)

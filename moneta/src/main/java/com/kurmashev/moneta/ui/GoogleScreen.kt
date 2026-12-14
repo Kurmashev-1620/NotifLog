@@ -50,6 +50,8 @@ fun GoogleScreen(onBack: () -> Unit) {
     var restoreAsk by remember { mutableStateOf<GoogleSync.BackupFile?>(null) }
     var fullAsk by remember { mutableStateOf<GoogleSync.BackupFile?>(null) }
     var tableAsk by remember { mutableStateOf(false) }
+    // список копий на Диске — отдельным окном: раньше он появлялся далеко внизу экрана и казалось, что кнопка не работает
+    var driveList by remember { mutableStateOf(false) }
     // новая установка: пока владелец не решил про копию, синхронизация не пишет на Диск
     var offer by remember { mutableStateOf(prefs.restoreOffer) }
     // Professional Light: тестовая таблица и решение для основной
@@ -107,9 +109,16 @@ fun GoogleScreen(onBack: () -> Unit) {
     }
 
     fun loadBackups() {
+        if (busy != null) return
         scope.launch {
-            val t = GoogleAuth.silentToken(ctx) ?: run { message = "Нужно войти заново"; return@launch }
-            backups = try { GoogleSync.listBackups(t) } catch (e: Exception) { message = e.message; null }
+            busy = "Ищу копии на Диске…"
+            try {
+                val t = GoogleAuth.silentToken(ctx) ?: run { message = "Нужно войти в Google заново"; return@launch }
+                backups = try { GoogleSync.listBackups(t) } catch (e: Exception) {
+                    message = "Не удалось получить список копий: ${e.message?.take(120)}"; null
+                }
+                if (backups != null) driveList = true
+            } finally { busy = null }
         }
     }
 
@@ -154,7 +163,7 @@ fun GoogleScreen(onBack: () -> Unit) {
                             "Пока вы не решите, ZENI не меняет ни таблицу, ни копии на Диске.", color = C.Dim, fontSize = 13.sp)
                         Spacer(Modifier.height(8.dp))
                         Row {
-                            TextButton({ loadBackups() }) { Text("Копии на Диске", color = C.Gold) }
+                            TextButton({ loadBackups() }, enabled = busy == null) { Text("Копии на Диске", color = C.Gold) }
                             TextButton({ tableAsk = true }, enabled = busy == null) { Text("Из таблицы", color = C.Gold) }
                         }
                         Row {
@@ -337,6 +346,28 @@ fun GoogleScreen(onBack: () -> Unit) {
             }
         )
     }
+    if (driveList) AlertDialog(onDismissRequest = { driveList = false }, containerColor = C.Card,
+        title = { Text("Копии на Диске", color = C.Text) },
+        text = {
+            val list = backups.orEmpty()
+            if (list.isEmpty()) Text("Копий на Диске нет. Можно восстановить из резерва в Google Таблице.", color = C.Dim, fontSize = 13.sp)
+            else LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(list) { b ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(GoogleSync.backupLabel(b.name), color = C.Text, fontSize = 14.sp)
+                            if (b.name.startsWith(GoogleSync.V9_FINAL_PREFIX))
+                                Text("последняя копия версии с базой v9", color = C.Dim, fontSize = 12.sp)
+                            if (b.name.startsWith(GoogleSync.SAFETY_PREFIX))
+                                Text("состояние телефона перед полным восстановлением", color = C.Dim, fontSize = 12.sp)
+                        }
+                        TextButton({ driveList = false; restoreAsk = b }) { Text("Выбрать", color = C.Gold) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ driveList = false }) { Text("Закрыть", color = C.Dim) } })
+
     if (tableAsk) AlertDialog(
         onDismissRequest = { tableAsk = false }, containerColor = C.Card,
         title = { Text("Восстановить из резерва в Google Таблице?", color = C.Text) },
