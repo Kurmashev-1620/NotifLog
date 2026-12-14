@@ -76,4 +76,31 @@ class ManualPurchaseTest {
         assertTrue("цена неизвестна — покупка не сохраняется", bad is ManualPurchase.Result.Error)
         assertEquals(1, dao.receiptsOnce().count { !it.deleted })
     }
+
+    @Test fun laterReceipt_mergesIntoManual_noSecondDebit_noDoublePrices() = runBlocking {
+        val a = acc()
+        val t = 1_800_000_000_000L + 10 * hour
+        val m = ManualPurchase.save(ManualPurchase.Plan("Semargo International", null, t, "KZT", a, "Продукты",
+            listOf(ManualPurchase.Line(null, "Хлеб белый", 1.0, 80.0), ManualPurchase.Line(null, "Молоко", 1.0, 420.0)))) as ManualPurchase.Result.Saved
+        val pid = ReceiptAi.itemsFromJson(dao.receipt(m.receiptId)!!.itemsJson).first().productId
+        // позже найден бумажный чек той же покупки
+        val items = listOf(com.kurmashev.moneta.receipt.ReceiptItem("Хлеб белый", 1.0, 80.0, 80.0, "Продукты", productId = pid),
+            com.kurmashev.moneta.receipt.ReceiptItem("Молоко", 1.0, 420.0, 420.0, "Продукты"))
+        val scanned = ReceiptEntity(id = "scan-1", date = t + hour, store = "SEMARGO INTERNATIONAL", total = 500.0, currency = "KZT",
+            accountId = a.id, imagePath = "", itemsJson = ReceiptAi.itemsToJson(items), status = ReceiptStatus.READY)
+        dao.upsertReceipt(scanned)
+        val found = ManualPurchase.matches(dao.receiptsOnce(), dao.operationsOnce(), scanned.store, scanned.date, 500.0, items, scanned.id)
+        assertEquals(1, found.size); assertEquals(m.receiptId, found[0].manual.id); assertEquals(0.0, found[0].diff, 1e-9)
+        assertTrue(found[0].same.contains("Хлеб белый"))
+        val out = ManualPurchase.mergeIntoReceipt(m.receiptId, com.kurmashev.moneta.receipt.ReceiptSaver.Draft(scanned.id, scanned.store,
+            scanned.date, "KZT", 500.0, items, com.kurmashev.moneta.receipt.ReceiptPlan.Mode.ONE, false, a, null))
+        assertTrue("$out", out is com.kurmashev.moneta.receipt.ReceiptSaver.Outcome.Saved)
+        val ops = dao.operationsOnce().filter { !it.deleted }
+        assertEquals("одно списание, как было", 500.0, ops.sumOf { it.amount }, 0.001)
+        assertTrue(ops.all { it.receiptId == scanned.id })
+        assertTrue("ручная запись — в архиве", dao.receipt(m.receiptId)!!.deleted)
+        val h = PriceIntel.observations(dao.receiptsOnce())[pid!!]!!
+        assertEquals("цена хлеба не удвоилась", 1, h.size); assertEquals(PriceIntel.Source.RECEIPT, h[0].source)
+        assertTrue("повторно не предлагается", ManualPurchase.matches(dao.receiptsOnce(), dao.operationsOnce(), scanned.store, scanned.date, 500.0, items, "x").isEmpty())
+    }
 }

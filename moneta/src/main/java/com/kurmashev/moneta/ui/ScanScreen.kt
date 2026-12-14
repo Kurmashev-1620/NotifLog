@@ -1143,7 +1143,13 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
         ReceiptBankMatch.candidates(allOps, total, curNow, date)
     }
     var linkId by remember(candidates.map { it.id }) { mutableStateOf(candidates.singleOrNull()?.id) }
-    val linkTo = candidates.firstOrNull { it.id == linkId }
+    // COL-010: эта покупка уже записана вручную из коллекции — предложить связать (только по выбору владельца)
+    val allReceipts by remember { MonetaApp.dao.receipts() }.collectAsState(emptyList())
+    val manualMatches = remember(allReceipts, allOps, store, date, total) {
+        runCatching { com.kurmashev.moneta.knowledge.ManualPurchase.matches(allReceipts, allOps, store, date, total, items.toList(), r.id) }.getOrDefault(emptyList())
+    }
+    var mergeId by remember(manualMatches.map { it.manual.id }) { mutableStateOf<String?>(null) }
+    val linkTo = candidates.firstOrNull { it.id == linkId }?.takeIf { mergeId == null }
 
     fun save() {
         val acc = account ?: run { Toast.makeText(ctx, "Выберите счёт", Toast.LENGTH_SHORT).show(); return }
@@ -1161,8 +1167,9 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
         saving = true
         prefs.receiptMode = mode.name; prefs.subMode = subMode.name
         val draft = ReceiptSaver.Draft(r.id, store, date, currency, total, items.toList(), mode, merchantSub, acc, linkTo?.id, items.map { tripOfItem(it) })
+        val merge = mergeId
         ReceiptQueue.scope.launch {
-            val out = ReceiptSaver.confirm(draft)
+            val out = if (merge != null) com.kurmashev.moneta.knowledge.ManualPurchase.mergeIntoReceipt(merge, draft) else ReceiptSaver.confirm(draft)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 saving = false
                 when (out) {
@@ -1563,8 +1570,30 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                 }
             } }
         }
+        // ---- COL-010: та же покупка уже записана вручную из коллекции ----
+        if (manualMatches.isNotEmpty()) Column(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text("Похоже, эта покупка уже записана вручную:", color = C.Text, fontSize = 13.sp)
+            manualMatches.take(2).forEach { m ->
+                val sel = m.manual.id == mergeId
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp))
+                    .background(if (sel) C.Gold.copy(alpha = 0.15f) else C.CardHi)
+                    .clickable { mergeId = if (sel) null else m.manual.id }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(sel, { mergeId = if (sel) null else m.manual.id }, colors = RadioButtonDefaults.colors(selectedColor = C.Gold))
+                    Column(Modifier.weight(1f)) {
+                        Text("${m.manual.store} · ${money(m.manual.total, m.manual.currency)} · ${dayTitle(m.manual.date)}", color = C.Text, fontSize = 14.sp)
+                        if (m.same.isNotEmpty()) Text("Совпадают: " + m.same.take(4).joinToString(", "), color = C.Dim, fontSize = 12.sp)
+                        if (m.onlyReceipt.isNotEmpty()) Text("Только в чеке: " + m.onlyReceipt.take(4).joinToString(", "), color = C.Dim, fontSize = 12.sp)
+                        if (m.onlyManual.isNotEmpty()) Text("Только в ручной записи: " + m.onlyManual.take(4).joinToString(", "), color = C.Dim, fontSize = 12.sp)
+                        if (kotlin.math.abs(m.diff) >= 0.01) Text("Сумма чека отличается на ${money(m.diff, m.manual.currency)} — списание останется " +
+                            "${money(m.manual.total, m.manual.currency)}; исправить его можно в операции", color = C.Gold, fontSize = 12.sp)
+                    }
+                }
+            }
+            Text(if (mergeId != null) "Чек заменит ручную запись состава — второго списания и двойных цен не будет." else "Если это другая покупка — оставьте без выбора.",
+                color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        }
         // ---- Та же покупка уже записана из уведомления ----
-        if (candidates.isNotEmpty()) Column(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        if (candidates.isNotEmpty() && mergeId == null) Column(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(if (candidates.size == 1) "Эта покупка уже записана из уведомления банка:" else "Похожие траты из уведомлений — выберите свою:",
                 color = C.Text, fontSize = 13.sp)
             candidates.take(3).forEach { o ->
@@ -1590,7 +1619,7 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                 Modifier.height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("Отклонить", color = C.Dim) }
             OutlinedButton(onDone, Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("Позже", color = C.Text) }
             Button({ save() }, Modifier.weight(1f).height(52.dp), enabled = !saving && lines.isNotEmpty(), shape = RoundedCornerShape(14.dp)) {
-                Text(if (linkTo != null) "Привязать" else "Сохранить", fontWeight = FontWeight.SemiBold)
+                Text(if (linkTo != null || mergeId != null) "Привязать" else "Сохранить", fontWeight = FontWeight.SemiBold)
             }
         }
     }

@@ -81,4 +81,51 @@ object ManualPurchase {
         } catch (e: Exception) { android.util.Log.w("ZENI", "Ручная покупка, база знаний: ${e.javaClass.simpleName}") }
         return Result.Saved(id, out.linked, created)
     }
+
+    // ---------- COL-010: позже найден чек ручной покупки ----------
+
+    /** Ручная покупка, похожая на сканируемый чек: тот же магазин, ±3 дня; совпадающие и разные позиции, разница суммы */
+    data class Match(val manual: ReceiptEntity, val opId: String, val same: List<String>, val onlyManual: List<String>,
+                     val onlyReceipt: List<String>, val diff: Double)
+
+    private const val DAY = 86_400_000L
+
+    private fun key(x: ReceiptItem) = x.productId ?: com.kurmashev.moneta.receipt.Merchants.norm(x.name)
+
+    /**
+     * Кандидаты для связывания. Совпадение суммы и времени не считается доказательством — владелец выбирает сам;
+     * предлагаются только ручные покупки с одним списанием (его и дополнит чек).
+     */
+    fun matches(receipts: List<ReceiptEntity>, ops: List<com.kurmashev.moneta.data.OperationEntity>, store: String, date: Long,
+                total: Double, items: List<ReceiptItem>, exclude: String): List<Match> {
+        val byReceipt = ops.filter { !it.deleted && it.receiptId != null }.groupBy { it.receiptId }
+        return receipts.filter { r -> r.id != exclude && !r.deleted && r.status == ReceiptStatus.CONFIRMED && PriceIntel.isManual(r) &&
+                com.kurmashev.moneta.receipt.Merchants.same(r.store, store) && Math.abs(r.date - date) <= 3 * DAY }
+            .mapNotNull { r ->
+                val op = byReceipt[r.id]?.singleOrNull() ?: return@mapNotNull null
+                val mine = ReceiptAi.itemsFromJson(r.itemsJson)
+                val mk = mine.associateBy { key(it) }; val rk = items.associateBy { key(it) }
+                Match(r, op.id, mine.filter { key(it) in rk }.map { it.name }, mine.filter { key(it) !in rk }.map { it.name },
+                    items.filter { key(it) !in mk }.map { it.name }, r2(total - r.total))
+            }.sortedBy { Math.abs(it.manual.date - date) }
+    }
+
+    /**
+     * Связать найденный чек с ручной покупкой: списание ручной покупки дополняется составом чека (как трата из уведомления —
+     * второго списания нет, сумма списания прежняя), ручная запись покупки уходит в архив, чтобы цены не удвоились.
+     */
+    suspend fun mergeIntoReceipt(manualId: String, draft: ReceiptSaver.Draft): ReceiptSaver.Outcome {
+        val dao = MonetaApp.dao
+        val manual = dao.receipt(manualId)?.takeIf { !it.deleted && PriceIntel.isManual(it) } ?: return ReceiptSaver.Outcome.Error("Ручная покупка не найдена")
+        val op = dao.opsOfReceipt(manualId).singleOrNull() ?: return ReceiptSaver.Outcome.Error("У ручной покупки несколько записей — свяжите вручную")
+        val now = System.currentTimeMillis()
+        dao.upsertOperation(op.copy(receiptId = null, updatedAt = now))
+        val out = ReceiptSaver.confirm(draft.copy(linkOpId = op.id))
+        if (out !is ReceiptSaver.Outcome.Saved) {
+            dao.operationById(op.id)?.takeIf { it.receiptId == null }?.let { dao.upsertOperation(it.copy(receiptId = manualId, updatedAt = System.currentTimeMillis())) }
+            return out
+        }
+        dao.upsertReceipt(manual.copy(deleted = true, error = "объединена с чеком ${draft.receiptId}", updatedAt = System.currentTimeMillis()))
+        return out
+    }
 }
