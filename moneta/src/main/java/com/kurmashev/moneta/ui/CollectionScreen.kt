@@ -120,7 +120,7 @@ internal fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (
                         d.products.count { !it.deleted }, o.values.sumOf { it.size })
                 }.getOrNull() }
                 if (counts != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(counts.first to "Магазины", counts.second to "Товары", counts.third to "Цены").forEach { (n, t) ->
+                    listOf(counts.first to "магазинов", counts.second to "товаров", counts.third to "цен в истории").forEach { (n, t) ->
                         Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(C.Card).padding(12.dp)) {
                             Text("$n", color = C.Gold, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                             Text(t, color = C.Dim, fontSize = 12.sp)

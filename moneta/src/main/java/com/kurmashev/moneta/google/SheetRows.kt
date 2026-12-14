@@ -126,8 +126,8 @@ object SheetRows {
 
     fun categoryRow(c: CategoryEntity, parentName: String = "", st: CatStats? = null, tz: TimeZone = TimeZone.getDefault()): List<Any> = listOf(
         c.id, c.name, typeName(c.type), c.icon, String.format("#%06X", c.color and 0xFFFFFFL), parentName
-    ) + if (st == null) listOf<Any>(0, 0.0, 0.0, "") else listOf<Any>(st.count, Math.round(st.total).toDouble(),
-        Math.round(st.year).toDouble(), st.last?.let { msToSerial(startOfDay(it), tz) } ?: "") + listOf<Any>(c.sort)
+    ) + (if (st == null) listOf<Any>(0, 0.0, 0.0, "") else listOf<Any>(st.count, Math.round(st.total).toDouble(),
+        Math.round(st.year).toDouble(), st.last?.let { msToSerial(startOfDay(it), tz) } ?: "")) + listOf<Any>(c.sort)
 
     // ---------- Сравнение строк: что пользователь поменял на компьютере ----------
 
