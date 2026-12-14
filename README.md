@@ -22,9 +22,8 @@ GitHub Releases этого репозитория (встроенный меха
 | `tools/release-checks.sh` | Проверки перед выпуском: подпись совпадает с выпуском, версия базы не ниже выпущенной |
 | `design/icons/` | Исходники иконок |
 | `docs/` | Подробные журналы разработки по темам (аудиты, дизайн, Knowledge Engine, путешествия) |
-| `moneta/src/dev/`, `moneta/dev.keystore` | ZENI DEV — тестовое приложение (иконка, открытый отладочный ключ) |
 | `moneta/schemas/` | Схемы базы Room по версиям |
-| `.github/workflows/` | `ci.yml` (тесты, ZENI DEV), `release-candidate.yml`, `release.yml` (выпуск вручную) |
+| `.github/workflows/` | `ci.yml` (тесты), `release-candidate.yml`, `release.yml` (выпуск вручную) |
 | `tools/release-checks.sh` | Проверки перед выпуском: подпись и версия базы |
 
 ## Сборка
@@ -33,11 +32,11 @@ GitHub Releases этого репозитория (встроенный меха
 
 ```bash
 ./gradlew :moneta:testDebugUnitTest      # юнит-тесты (JUnit + Robolectric)
-./gradlew :moneta:assembleDev            # ZENI DEV: moneta/build/outputs/apk/dev/
 ./gradlew :moneta:assembleRelease        # APK: moneta/build/outputs/apk/release/moneta-release.apk
 ```
 
-Обычный путь — GitHub Actions: каждый push запускает `CI` (тесты, проверку миграций и схемы Room, сборку ZENI DEV — artifact).
+Обычный путь — GitHub Actions: каждый push запускает `CI` (тесты, проверка миграций и схемы Room); при изменении `main` —
+релиз-кандидат (APK для проверки поверх установленной ZENI, artifact).
 Push ничего не публикует. Выпуск «ZENI x (сборка N)», который приложение находит и предлагает установить, — только вручную
 workflow `Release` из `main`.
 
@@ -48,7 +47,7 @@ workflow `Release` из `main`.
 | [CLAUDE.md](CLAUDE.md) | Правила и порядок работы — начинать с него |
 | [PROJECT_STATE.md](PROJECT_STATE.md) | Текущее состояние: версия, база, что проверено |
 | [HANDOFF.md](HANDOFF.md) | Точка продолжения и журнал сессий |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Архитектура, база данных, синхронизация, выпуск, ZENI DEV |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Архитектура, база данных, синхронизация, резерв, выпуск |
 | [FEATURES.md](FEATURES.md) | Функции и где они в коде |
 | [DESIGN.md](DESIGN.md) | Дизайн-система приложения и Google Таблицы |
 | [ROADMAP.md](ROADMAP.md) | План и реестр требований ТЗ |
