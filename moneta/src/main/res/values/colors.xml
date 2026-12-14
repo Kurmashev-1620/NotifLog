@@ -2,4 +2,6 @@
 <resources>
     <color name="zeni_yellow">#FFC21A</color>
     <color name="zeni_black">#000000</color>
+    <!-- фон иконок приложения — жёлтый с рисунка владельца (14.12.2026) -->
+    <color name="zeni_icon_yellow">#FCCE06</color>
 </resources>

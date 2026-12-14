@@ -46,7 +46,7 @@ fun AppearanceScreen(onAppIcon: () -> Unit = {}, onBack: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(AppIcons.variant(iconId).title, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    Text("6 вариантов · ZENI Signature Icons", color = C.Dim, fontSize = 12.sp)
+                    Text("${AppIcons.ALL.size} вариантов", color = C.Dim, fontSize = 12.sp)
                 }
                 Text("Изменить", color = C.Gold, fontSize = 14.sp)
             }

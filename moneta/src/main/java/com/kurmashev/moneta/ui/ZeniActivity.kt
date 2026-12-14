@@ -505,7 +505,7 @@ private fun SplashOverlay(onDone: () -> Unit) {
                 }
                 // выбранная иконка: классическая — жёлтый круг, как раньше; остальные — скруглённый квадрат
                 val iconId by AppIcons.current.collectAsState()
-                AppIconImage(iconId, 104.dp, if (iconId == AppIcons.CLASSIC) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(29.dp))
+                AppIconImage(iconId, 104.dp, RoundedCornerShape(29.dp))
             }
             Spacer(Modifier.height(20.dp))
             Text("ZENI", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 4.sp)

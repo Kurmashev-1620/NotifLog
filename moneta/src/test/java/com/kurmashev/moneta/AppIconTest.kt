@@ -20,7 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * App Icon Customization (1.6.8): шесть вариантов, ровно один ярлык, сохранение выбора, неизвестный ID, обновление
+ * App Icon Customization (1.6.8; с 14.12.2026 — девять иконок владельца): ровно один ярлык, сохранение выбора, неизвестный ID, обновление
  * с прежней версии, резервная копия; правила из копии без связи (замечание к 1.6.7).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -35,12 +35,16 @@ class AppIconTest {
         MonetaApp.instance.prefs.baseCurrency = "KZT"
     }
 
-    @Test fun ids_areStable_sixVariants_signatureRecommended() {
-        assertEquals(listOf("classic", "signature", "titanium", "orbit", "vault", "flow"), AppIcons.ALL.map { it.id })
-        assertEquals("signature", AppIcons.RECOMMENDED)
-        // каждому новому варианту — свой ресурс иконки и свой псевдоним
-        assertEquals(6, AppIcons.ALL.map { it.alias }.toSet().size)
+    @Test fun ids_areStable_nineVariants_fromOwnerSet() {
+        // прежние шесть ID сохранены (выбор в настройках и копиях не теряется), три новых — в конце набора владельца
+        assertEquals(listOf("classic", "signature", "titanium", "flow", "receipt", "bag", "layers", "orbit", "vault"), AppIcons.ALL.map { it.id })
+        assertEquals(AppIcons.CLASSIC, AppIcons.RECOMMENDED)
+        // каждому варианту — свой ресурс иконки и свой псевдоним
+        assertEquals(9, AppIcons.ALL.map { it.alias }.toSet().size)
+        assertEquals(9, AppIcons.ALL.map { it.fg }.toSet().size)
         assertEquals(".ui.MainActivity", AppIcons.variant("classic").alias)   // имя прежнего ярлыка сохранено
+        // каждый псевдоним объявлен в манифесте (иначе смена иконки упадёт на телефоне)
+        AppIcons.ALL.forEach { v -> assertNotNull(ctx.packageManager.getActivityInfo(ComponentName(ctx.packageName, ctx.packageName + v.alias), PackageManager.MATCH_DISABLED_COMPONENTS)) }
     }
 
     @Test fun updateFromOldVersion_keepsClassic_untilUserChooses() {

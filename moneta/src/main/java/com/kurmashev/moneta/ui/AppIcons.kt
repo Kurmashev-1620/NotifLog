@@ -40,29 +40,33 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /*
- * App Icon Customization (дополнение к ТЗ 1.7, выпущено в 1.6.8).
- * Шесть вариантов иконки: classic + пять ZENI Signature Icons. Смена — настоящая смена ярлыка на рабочем столе:
- * у каждого варианта свой activity-alias с MAIN/LAUNCHER, включён ровно один. Приложение одно (ZeniActivity), поэтому
- * уведомления, фоновые службы, WorkManager, пуши банков и чеки не зависят от выбранной иконки.
+ * App Icon Customization (с 1.6.8; набор заменён 14.12.2026 по рисунку владельца — 9 жёлтых иконок с чёрным знаком).
+ * Смена — настоящая смена ярлыка на рабочем столе: у каждого варианта свой activity-alias с MAIN/LAUNCHER, включён ровно
+ * один. Приложение одно (ZeniActivity), поэтому уведомления, фоновые службы, WorkManager, пуши банков и чеки не зависят
+ * от выбранной иконки. Идентификаторы и псевдонимы прежних шести вариантов сохранены (выбор в настройках и копиях не
+ * теряется) — им достались новые рисунки; три новых варианта — со своими псевдонимами.
  * Состояние выбора — единственный источник [current]: заставка, блокировка, «Внешний вид» и экран выбора читают его.
  * Хранится в настройках (ключ «appIcon»), без таблиц финансовой базы; переносится резервной копией (v7, settings.appIcon).
  */
 object AppIcons {
-    data class Variant(val id: String, val title: String, val concept: String, val alias: String, val fg: Int?)
+    data class Variant(val id: String, val title: String, val concept: String, val alias: String, val fg: Int)
 
     const val CLASSIC = "classic"
     const val PREF = "appIcon"
 
-    /** Порядок — как на экране выбора; ZENI Signature — рекомендуемое новое оформление */
+    /** Порядок — как на рисунке владельца (3 × 3) и на экране выбора */
     val ALL = listOf(
-        Variant(CLASSIC, "ZENI Classic", "Знакомый жёлтый знак", ".ui.MainActivity", null),
-        Variant("signature", "ZENI Signature", "Премиальный жёлтый кошелёк", ".ui.IconSignature", R.drawable.ic_zeni_signature_fg),
-        Variant("titanium", "ZENI Titanium", "Многослойные банковские карты", ".ui.IconTitanium", R.drawable.ic_zeni_titanium_fg),
-        Variant("orbit", "ZENI Orbit", "Финансовая орбита и аналитика", ".ui.IconOrbit", R.drawable.ic_zeni_orbit_fg),
-        Variant("vault", "ZENI Vault", "Защищённое финансовое хранилище", ".ui.IconVault", R.drawable.ic_zeni_vault_fg),
-        Variant("flow", "ZENI Flow", "Движение финансов и рост капитала", ".ui.IconFlow", R.drawable.ic_zeni_flow_fg)
+        Variant(CLASSIC, "Кошелёк", "Фирменный знак ZENI", ".ui.MainActivity", R.drawable.ic_zeni_classic_fg),
+        Variant("signature", "Дзени", "Иероглиф 銭 — «деньги»", ".ui.IconSignature", R.drawable.ic_zeni_signature_fg),
+        Variant("titanium", "Карты", "Кошелёк и банковская карта", ".ui.IconTitanium", R.drawable.ic_zeni_titanium_fg),
+        Variant("flow", "Рост", "График роста капитала", ".ui.IconFlow", R.drawable.ic_zeni_flow_fg),
+        Variant("receipt", "Чек", "Покупки по чекам", ".ui.IconReceipt", R.drawable.ic_zeni_receipt_fg),
+        Variant("bag", "Покупки", "Сумка покупок", ".ui.IconBag", R.drawable.ic_zeni_bag_fg),
+        Variant("layers", "Слои", "Счета и накопления", ".ui.IconLayers", R.drawable.ic_zeni_layers_fg),
+        Variant("orbit", "Монеты", "Стопки монет", ".ui.IconOrbit", R.drawable.ic_zeni_orbit_fg),
+        Variant("vault", "Банк", "Банк и сбережения", ".ui.IconVault", R.drawable.ic_zeni_vault_fg)
     )
-    const val RECOMMENDED = "signature"
+    const val RECOMMENDED = CLASSIC
 
     /** Неизвестный или недоступный идентификатор (из копии новой версии, повреждённой настройки) — классическая иконка */
     fun parse(id: String?): String = ALL.firstOrNull { it.id == id?.trim() }?.id ?: CLASSIC
@@ -130,8 +134,8 @@ object AppIcons {
 @Composable
 fun AppIconImage(id: String, size: Dp, shape: Shape = RoundedCornerShape(size * 0.28f)) {
     val v = AppIcons.variant(id)
-    Box(Modifier.size(size).clip(shape).background(if (v.fg == null) Color(0xFFFFC21A) else Color.Black), contentAlignment = Alignment.Center) {
-        Image(painterResource(v.fg ?: R.drawable.ic_zeni_fg), v.title, modifier = Modifier.requiredSize(size * 1.5f))
+    Box(Modifier.size(size).clip(shape).background(Color(0xFFFCCE06)), contentAlignment = Alignment.Center) {   // = @color/zeni_icon_yellow
+        Image(painterResource(v.fg), v.title, modifier = Modifier.requiredSize(size * 1.5f))
     }
 }
 
@@ -175,7 +179,7 @@ fun AppIconScreen(onBack: () -> Unit) {
                 ZeniSegmented(PreviewMode.values().toList(), mode, { it.title }) { mode = it }
             }
             Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("ZENI Signature Icons", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("Иконки ZENI", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text("${AppIcons.ALL.size} вариантов", color = C.Dim, fontSize = 13.sp)
             }
             // адаптивная сетка: 3 колонки на телефоне, больше — на широком экране
@@ -194,8 +198,6 @@ fun AppIconScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            if (installed == AppIcons.CLASSIC && picked == installed)
-                Text("Рекомендуем ZENI Signature — новое фирменное оформление.", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
             Text("Рабочий стол некоторых телефонов обновляет ярлык с задержкой в несколько секунд. Если иконка не сменилась сразу — подождите или перезапустите рабочий стол.",
                 color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
         }
@@ -207,7 +209,7 @@ fun AppIconScreen(onBack: () -> Unit) {
             }
             if (installed != AppIcons.CLASSIC)
                 TextButton({ picked = AppIcons.CLASSIC }, Modifier.align(Alignment.CenterHorizontally)) {
-                    Text("Вернуть классическую иконку", color = C.Dim)
+                    Text("Вернуть основную иконку", color = C.Dim)
                 }
         }
     }
@@ -228,7 +230,7 @@ private fun IconCard(v: AppIcons.Variant, selected: Boolean, active: Boolean, mo
         .pressable(onClick = onClick).padding(vertical = 12.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         AppIconImage(v.id, 64.dp)
         Spacer(Modifier.height(8.dp))
-        Text(v.title.removePrefix("ZENI "), color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(v.title, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
         Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) {
             if (active) Icon(Icons.Filled.CheckCircle, "Установлена", tint = C.Gold, modifier = Modifier.size(16.dp))
         }
@@ -273,7 +275,7 @@ private fun IconPreview(id: String, mode: PreviewMode) {
             Icon(Icons.Filled.Fingerprint, null, tint = C.Gold, modifier = Modifier.padding(top = 8.dp).size(22.dp))
         }
         PreviewMode.SPLASH -> Column(w.background(Color.Black), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            AppIconImage(id, 76.dp, if (id == AppIcons.CLASSIC) CircleShape else RoundedCornerShape(21.dp))
+            AppIconImage(id, 76.dp, RoundedCornerShape(21.dp))
             Text("ZENI", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.sp, modifier = Modifier.padding(top = 10.dp),
                 textAlign = TextAlign.Center)
         }
