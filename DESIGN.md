@@ -11,8 +11,11 @@
 - Токены `ZC` (`ui/DesignSystem.kt`): Elevated `#222222`, Divider `#262626`, Inactive `#666666`, Info `#438CFF`, Warn `#FFC857`.
 - Шрифт — Manrope (`moneta/src/main/res/font/manrope.ttf`) — по выбору во «Внешнем виде»; по умолчанию с 14.12.2026 —
   системный (решение владельца: он всегда переключал на системный).
-- Палитры оформления (`ui/Theme.kt`, `Palette(...)`): ZENI, Изумруд, Графит, Полночь, Биржа, Океан (тёмные),
-  Светлая, Песок (светлые). Экран «Оформление» (`appearance`).
+- Палитры оформления (`ui/Theme.kt`, `Palette(...)`): **ZENI Classic** — основная, цвета не меняются (решение владельца
+  14.12.2026); остальные восемь — по его концепции (`design/themes/owner-concept-2026-12-14.jpg`): Japanese Zen, Sakura, Arctic
+  (светлые), Obsidian, Emerald, Midnight, Monochrome, Cyber (тёмные). Прежние ID переводятся `themeIdOf` (graphite → obsidian,
+  exchange → cyber, ocean → midnight, light → arctic, sand → zen). Контраст текста, подписей, «+», доходов и расходов — не ниже
+  4,5 (`ThemesTest`). Экран «Оформление» (`appearance`): карточки-образцы «Баланс / сумма / список / +».
 - Иконки приложения: 9 вариантов по рисунку владельца 14.12.2026 (`design/icons/owner-2026-12-14/source-3x3.png`): жёлтый фон
   `#FCCE06` (`@color/zeni_icon_yellow`), чёрный знак — кошелёк (основная), 銭, карты, рост, чек, покупки, слои, монеты, банк.
   `mipmap-anydpi-v26/ic_launcher*.xml` через `activity-alias` в манифесте; ID прежних шести вариантов сохранены (им достались

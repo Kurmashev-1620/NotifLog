@@ -31,26 +31,41 @@ data class Palette(
 )
 
 val THEMES = listOf(
-    // Фирменная тема ZENI: чистый чёрный (AMOLED), графитовые карточки, золотисто-жёлтый акцент,
-    // яркие зелёные доходы и красные расходы
-    // Значения — по ТЗ «Design Modernization», раздел 2.1
-    Palette("zeni", "ZENI", false, 0xFF000000, 0xFF000000, 0xFF121212, 0xFF1C1C1C,
+    // Фирменная тема ZENI Classic — основная, цвета не меняются (решение владельца 14.12.2026): чистый чёрный (AMOLED),
+    // графитовые карточки, золотисто-жёлтый акцент, яркие зелёные доходы и красные расходы (ТЗ «Design Modernization», 2.1)
+    Palette("zeni", "ZENI Classic", false, 0xFF000000, 0xFF000000, 0xFF121212, 0xFF1C1C1C,
         0xFFFFC107, 0xFF000000, 0xFFFFC857, 0xFFFFFFFF, 0xFF999999, 0xFFFF304F, 0xFF00D084),
-    Palette("emerald", "Изумруд", false, 0xFF0F1513, 0xFF1D352D, 0xFF18211E, 0xFF222D29,
-        0xFFF2C14E, 0xFF1B1B1B, 0xFF5CC8A0, 0xFFEDEFE9, 0xFF97A29D, 0xFFF0776A, 0xFF6FD39B),
-    Palette("graphite", "Графит", false, 0xFF0E0F11, 0xFF16181B, 0xFF16181B, 0xFF1F2226,
-        0xFFA8C7FA, 0xFF0B1B33, 0xFFA8C7FA, 0xFFECEDEF, 0xFF8A8F96, 0xFFFF8A80, 0xFF7FD8A6),
-    Palette("midnight", "Полночь", false, 0xFF000000, 0xFF000000, 0xFF101010, 0xFF1A1A1A,
-        0xFFF2C14E, 0xFF1B1B1B, 0xFFE9E9E9, 0xFFF4F4F4, 0xFF8A8A8A, 0xFFFF7A6E, 0xFF6FD39B),
-    Palette("exchange", "Биржа", false, 0xFF0B0E11, 0xFF0B0E11, 0xFF161A1E, 0xFF1E2329,
-        0xFF2EBD85, 0xFF0B0E11, 0xFFEAECEF, 0xFFEAECEF, 0xFF848E9C, 0xFFF6465D, 0xFF2EBD85),
-    Palette("ocean", "Океан", false, 0xFF0C1320, 0xFF14223A, 0xFF131E30, 0xFF1B2940,
-        0xFF6CCBF5, 0xFF06202E, 0xFF7AE1C3, 0xFFE8EEF6, 0xFF8C9AB0, 0xFFFF8A80, 0xFF7AE1C3),
-    Palette("light", "Светлая", true, 0xFFF5F5F1, 0xFFE4EEE8, 0xFFFFFFFF, 0xFFEDEEE9,
-        0xFF1F6B53, 0xFFFFFFFF, 0xFF1F6B53, 0xFF1B1D1C, 0xFF6B716E, 0xFFD2483B, 0xFF1E8A55),
-    Palette("sand", "Песок", true, 0xFFF7F2EA, 0xFFEFE4D3, 0xFFFFFDF9, 0xFFF1E8DA,
-        0xFFB5651D, 0xFFFFFFFF, 0xFF3F7D6E, 0xFF2A2420, 0xFF7D7267, 0xFFC2473A, 0xFF2F855A)
+    // Остальные восемь — по концепции владельца 14.12.2026 (порядок — как на его картинке 3 × 3)
+    Palette("zen", "Japanese Zen", true, 0xFFF4EFE6, 0xFFEAE2D4, 0xFFFFFFFF, 0xFFEFE8DC,
+        0xFFB23A2E, 0xFFFFFFFF, 0xFF5F7352, 0xFF2B2622, 0xFF746B62, 0xFFB8382A, 0xFF35704A),
+    Palette("obsidian", "Obsidian", false, 0xFF0B0B0E, 0xFF0B0B0E, 0xFF17171B, 0xFF222228,
+        0xFFDADADF, 0xFF111114, 0xFFA0A0AA, 0xFFF2F2F5, 0xFF8A8A93, 0xFFFF5A6A, 0xFF3DDC97),
+    Palette("emerald", "Emerald", false, 0xFF0A1410, 0xFF0F1F18, 0xFF13221C, 0xFF1B2E26,
+        0xFF5FD49A, 0xFF06130D, 0xFF9BE3C0, 0xFFEAF4EF, 0xFF8BA398, 0xFFFF6B6B, 0xFF5FD49A),
+    Palette("sakura", "Sakura", true, 0xFFFCEFF2, 0xFFF8E3E8, 0xFFFFFFFF, 0xFFF6E6EA,
+        0xFFB04A74, 0xFFFFFFFF, 0xFF8E5A76, 0xFF3A2A30, 0xFF7A6670, 0xFFC0392F, 0xFF23774A),
+    Palette("midnight", "Midnight", false, 0xFF0B0D24, 0xFF0E1130, 0xFF151937, 0xFF1D2246,
+        0xFF8C7CFF, 0xFF0B0D24, 0xFFB3A9FF, 0xFFECEBFF, 0xFF8E8FB5, 0xFFFF6B81, 0xFF4FD8A0),
+    Palette("arctic", "Arctic", true, 0xFFEEF3F8, 0xFFE2EBF4, 0xFFFFFFFF, 0xFFE6EDF5,
+        0xFF2C68CC, 0xFFFFFFFF, 0xFF3F75C4, 0xFF1C2633, 0xFF667385, 0xFFC4382F, 0xFF16804C),
+    Palette("mono", "Monochrome", false, 0xFF000000, 0xFF000000, 0xFF141414, 0xFF1F1F1F,
+        0xFFFFFFFF, 0xFF000000, 0xFFBDBDBD, 0xFFFFFFFF, 0xFF8C8C8C, 0xFFFF6B6B, 0xFF4CD787),
+    Palette("cyber", "Cyber", false, 0xFF07080A, 0xFF07080A, 0xFF121418, 0xFF1B1E24,
+        0xFFC6F432, 0xFF0A0C05, 0xFF7CF2E0, 0xFFF1F5EA, 0xFF8B9285, 0xFFFF4F6D, 0xFFC6F432)
 )
+
+/** Светлая тема для «Как в системе» */
+const val LIGHT_THEME = "arctic"
+
+/**
+ * Темы до 14.12.2026 → новые (выбор из настроек и старых копий не сбрасывается на ZENI Classic).
+ * emerald и midnight сохранили ID — у них новые цвета по концепции.
+ */
+fun themeIdOf(id: String?): String = when (id) {
+    "graphite" -> "obsidian"; "exchange" -> "cyber"; "ocean" -> "midnight"; "light" -> "arctic"; "sand" -> "zen"
+    null, "" -> "zeni"
+    else -> if (id == "system" || THEMES.any { it.id == id }) id else "zeni"
+}
 
 /** Настройки внешнего вида (раздел «Ещё» → «Внешний вид»). Меняются на лету — весь интерфейс перерисовывается. */
 object Appearance {
@@ -77,15 +92,15 @@ object Appearance {
     var lockEnabled by mutableStateOf(false)       // вход по отпечатку / PIN телефона    // счета по валютам или своим порядком
 
     val palette: Palette get() = when (themeId) {
-        "system" -> if (systemDark) THEMES[0] else THEMES.first { it.id == "light" }
-        else -> THEMES.firstOrNull { it.id == themeId } ?: THEMES[0]
+        "system" -> if (systemDark) THEMES[0] else THEMES.first { it.id == LIGHT_THEME }
+        else -> THEMES.firstOrNull { it.id == themeIdOf(themeId) } ?: THEMES[0]
     }
 
     private val p get() = com.kurmashev.moneta.MonetaApp.instance.getSharedPreferences("appearance", 0)
 
     fun load() {
         val s = p
-        themeId = s.getString("theme", "zeni") ?: "zeni"
+        themeId = themeIdOf(s.getString("theme", "zeni"))
         flatHeader = s.getBoolean("flat", false); softIcons = s.getBoolean("soft", true)
         calmColors = s.getBoolean("calm", true); chart = s.getString("chart", "donut") ?: "donut"
         navLabels = s.getBoolean("labels", true); fontScale = s.getFloat("scale", 1f); brandFont = s.getBoolean("font", false)

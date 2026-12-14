@@ -57,7 +57,7 @@ fun AppearanceScreen(onAppIcon: () -> Unit = {}, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { (id, p) ->
                         ThemeCard(p, id == Appearance.themeId, Modifier.weight(1f)) {
-                            set { Appearance.themeId = id; if (id == "exchange") { Appearance.coloredAmounts = true; Appearance.chart = "bar" } }
+                            set { Appearance.themeId = id }
                         }
                     }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -123,16 +123,14 @@ private fun <T> Segmented(options: List<Pair<String, T>>, selected: T, onPick: (
 /** Миниатюра темы: фон, шапка, карточка и акцент */
 @Composable
 private fun ThemeCard(p: Palette?, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val dark = THEMES[0]; val light = THEMES.first { it.id == "light" }
-    Column(
-        modifier.clip(RoundedCornerShape(16.dp)).border(2.dp, if (selected) C.Gold else C.CardHi, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick).padding(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(11.dp))) {
+    val dark = THEMES[0]; val light = THEMES.first { it.id == LIGHT_THEME }
+    Column(modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        // карточка-образец, как в концепции владельца: «Баланс», сумма, список и кнопка «+» в цветах темы
+        Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(18.dp))
+            .border(if (selected) 2.dp else 1.dp, if (selected) C.Gold else C.CardHi, RoundedCornerShape(18.dp))) {
             if (p != null) Mini(p, Modifier.fillMaxSize())
-            else Row(Modifier.fillMaxSize()) { Mini(light, Modifier.weight(1f).fillMaxHeight()); Mini(dark, Modifier.weight(1f).fillMaxHeight()) }
-            if (selected) Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp).clip(CircleShape).background(C.Gold),
+            else Row(Modifier.fillMaxSize()) { Mini(light, Modifier.weight(1f).fillMaxHeight(), short = true); Mini(dark, Modifier.weight(1f).fillMaxHeight(), short = true) }
+            if (selected) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp).clip(CircleShape).background(C.Gold),
                 contentAlignment = Alignment.Center) { Icon(Icons.Filled.Check, null, tint = C.OnAccent, modifier = Modifier.size(14.dp)) }
         }
         Spacer(Modifier.height(6.dp))
@@ -141,15 +139,25 @@ private fun ThemeCard(p: Palette?, selected: Boolean, modifier: Modifier, onClic
 }
 
 @Composable
-private fun Mini(p: Palette, modifier: Modifier) {
-    Column(modifier.background(Color(p.bg))) {
-        Box(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)).background(Color(p.header)))
+private fun Mini(p: Palette, modifier: Modifier, short: Boolean = false) {
+    Column(modifier.background(Color(p.bg)).padding(8.dp)) {
+        Text("Баланс", color = Color(p.dim), fontSize = 10.sp, maxLines = 1)
+        Text(if (short) "56 ₸" else "56 073 ₸", color = Color(p.text), fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         Spacer(Modifier.height(6.dp))
-        Box(Modifier.padding(horizontal = 6.dp).fillMaxWidth().height(16.dp).clip(RoundedCornerShape(5.dp)).background(Color(p.card)))
-        Spacer(Modifier.height(4.dp))
-        Box(Modifier.padding(horizontal = 6.dp).fillMaxWidth(0.7f).height(16.dp).clip(RoundedCornerShape(5.dp)).background(Color(p.card)))
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(p.card)).padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf(1f, 0.65f, 0.8f).forEach { w ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(Color(p.accent)))
+                    Spacer(Modifier.width(4.dp))
+                    Box(Modifier.fillMaxWidth(w).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(p.dim).copy(alpha = 0.35f)))
+                }
+            }
+        }
         Spacer(Modifier.weight(1f))
-        Box(Modifier.align(Alignment.End).padding(6.dp).size(14.dp).clip(CircleShape).background(Color(p.accent)))
+        Box(Modifier.align(Alignment.End).size(20.dp).clip(CircleShape).background(Color(p.accent)), contentAlignment = Alignment.Center) {
+            Text("+", color = Color(p.onAccent), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
