@@ -27,7 +27,9 @@ object PrefsBackup {
      * ключ распознавания хранится отдельно в зашифрованном виде и в копию не попадает никогда.
      */
     val APP_KEYS = setOf("receiptMode", "subMode", "merchantSub", "knowledgeOn", "geminiModel", "homeAccountId",
-        "lastAccount", "lastTransferFrom", "lastTransferTo", "activeTripId")
+        "lastAccount", "lastTransferFrom", "lastTransferTo", "activeTripId",
+        // вид Google Таблицы (светлая или тёмная) — выбор владельца, тоже восстанавливается
+        "sheetsLight")
     /** Icon Studio: избранные и недавние иконки и цвета */
     const val ICONSTUDIO = "iconstudio"
     /** Свой период на вкладке «Период» */

@@ -441,7 +441,7 @@ object GoogleSync {
             "'${SheetRows.OPS}'!A1:R", "'${SheetRows.TRANSFERS}'!A1:K", "'${SheetRows.ACCOUNTS}'!A1:L",
             "'${SheetRows.CATEGORIES}'!A1:J"
         ) + listOfNotNull(
-            sheets[ReceiptTables.ITEMS_ID]?.let { "'${it.title}'!A1:N" }, sheets[ReceiptTables.MERCHANTS_ID]?.let { "'${it.title}'!A1:J" }
+            sheets[ReceiptTables.ITEMS_ID]?.let { "'${it.title}'!A1:Q" }, sheets[ReceiptTables.MERCHANTS_ID]?.let { "'${it.title}'!A1:J" }
         ) + boards.map { "'${title(it)}'!A1:Z3000" })))
 
         val data = JSONArray()
@@ -650,7 +650,7 @@ object GoogleSync {
             "'${SheetRows.TRANSFERS}'!A1:K", "'${SheetRows.ACCOUNTS}'!A1:L", "'${SheetRows.CATEGORIES}'!A1:J",
             "'${t(Boards.BUDGETS_ID, Boards.BUDGETS)}'!A1:Z3000", "'${t(Boards.RECURRING_ID, Boards.RECURRING)}'!A1:Z3000",
             "'${t(Pro.CALC_ID, Pro.CALC)}'!A1:AZ3000")
-        sheets[ReceiptTables.ITEMS_ID]?.let { clear += "'${it.title}'!A1:N" }
+        sheets[ReceiptTables.ITEMS_ID]?.let { clear += "'${it.title}'!A1:Q" }
         sheets[ReceiptTables.MERCHANTS_ID]?.let { clear += "'${it.title}'!A1:J" }
         boards.forEach { b -> b.writableRowBlocks(3000).forEach { rr -> clear += "'${t(b.sheetId, b.title)}'!A${rr.first + 1}:Z${rr.last + 1}" } }
         Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(clear)))
@@ -987,7 +987,7 @@ object GoogleSync {
         if (rows.isEmpty()) return 0
         val known = dao.allReceiptIds().toHashSet()
         if (rows.none { SheetRows.str(it.getOrNull(0)).let { r -> r.isNotEmpty() && r !in known } }) return 0
-        val items = try { read(token, id, "'${ReceiptTables.ITEMS}'!A2:N") } catch (e: GoogleApiException) { if (e.code == 401) throw e; emptyList() }
+        val items = try { read(token, id, "'${ReceiptTables.ITEMS}'!A2:Q") } catch (e: GoogleApiException) { if (e.code == 401) throw e; emptyList() }
         val accs = dao.allAccountsOnce().sortedBy { it.deleted }.associateBy { it.name }
         val ops = dao.operationsOnce().associateBy { it.id }
         val dir = File(ctx.filesDir, "receipts").apply { mkdirs() }.absolutePath

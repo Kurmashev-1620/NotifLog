@@ -57,4 +57,20 @@ class ReceiptsFromSheetTest {
         val back = ReceiptTables.fromSheet(rows, emptyList(), emptySet(), emptyMap(), mapOf(op.id to op), "/f", tz).single()
         assertEquals(acc.id, back.accountId)
     }
+
+    @Test fun productIdAndManualSource_comeBack_priceChangeColumn() {
+        val (r0, op, rows0) = setup()
+        val items = listOf(ReceiptItem("Хлеб", 1.0, 90.0, 90.0, "Молочные", opId = op.id, productId = "p-bread"))
+        val r = r0.copy(itemsJson = ReceiptAi.itemsToJson(items), model = "manual", status = ReceiptStatus.CONFIRMED)
+        val older = r0.copy(id = "older", date = r0.date - 2 * 86_400_000L, status = ReceiptStatus.CONFIRMED,
+            itemsJson = ReceiptAi.itemsToJson(listOf(ReceiptItem("Хлеб", 1.0, 80.0, 80.0, "Молочные", productId = "p-bread"))))
+        val itemRows: List<List<Any?>> = ReceiptTables.items(listOf(r, older), mapOf(op.id to op), mapOf(food.id to food, milk.id to milk), mapOf(acc.id to acc), tz)
+        assertEquals(ReceiptTables.ITEMS_HEADER.size, itemRows[0].size)
+        val mine = itemRows.first { it[1] == r.id }
+        assertEquals("p-bread", mine[14]); assertEquals("Вручную", mine[15]); assertEquals(12.5, mine[16])
+        val back = ReceiptTables.fromSheet(listOf(SheetRows.receiptRow(r, mapOf(acc.id to acc), tz)), itemRows, emptySet(),
+            mapOf(acc.name to acc), mapOf(op.id to op), "/f", tz).single()
+        assertEquals("p-bread", ReceiptAi.itemsFromJson(back.itemsJson).single().productId)
+        assertEquals("manual", back.model)
+    }
 }

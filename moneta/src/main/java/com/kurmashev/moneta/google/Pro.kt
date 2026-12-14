@@ -52,7 +52,7 @@ object Pro {
         SheetFormat.SheetDef(4, SheetRows.CATEGORIES, false, 10),
         SheetFormat.SheetDef(6, SheetRows.TRIPS, false, 14),
         SheetFormat.SheetDef(5, SheetRows.RECEIPTS, false, 9),
-        SheetFormat.SheetDef(ReceiptTables.ITEMS_ID, ReceiptTables.ITEMS, false, 14),
+        SheetFormat.SheetDef(ReceiptTables.ITEMS_ID, ReceiptTables.ITEMS, false, 17),
         SheetFormat.SheetDef(ReceiptTables.MERCHANTS_ID, ReceiptTables.MERCHANTS, false, 10),
         SheetFormat.SheetDef(Boards.BUDGETS_ID, Boards.BUDGETS, false, 12),
         SheetFormat.SheetDef(Boards.RECURRING_ID, Boards.RECURRING, false, 12),

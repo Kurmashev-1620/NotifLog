@@ -1,5 +1,6 @@
 package com.kurmashev.moneta.google
 
+import com.kurmashev.moneta.knowledge.PriceIntel
 import com.kurmashev.moneta.data.*
 import com.kurmashev.moneta.receipt.Merchants
 import com.kurmashev.moneta.receipt.ReceiptAi
@@ -19,7 +20,9 @@ object ReceiptTables {
     const val MERCHANTS_ID = 11
 
     val ITEMS_HEADER = listOf("ID позиции", "ID чека", "Дата", "Магазин", "ID продавца", "Товар", "Кол-во", "Цена", "Сумма",
-        "Валюта", "Категория", "Подкатегория", "ID операции", "Счёт")
+        "Валюта", "Категория", "Подкатегория", "ID операции", "Счёт",
+        // Collection 2.0: товар коллекции, источник цены и изменение к прошлой цене того же товара в этом магазине
+        "ID товара", "Источник", "Изменение цены, %")
 
     val MERCHANTS_HEADER = listOf("ID продавца", "Продавец", "Варианты названий", "Категории › подкатегории", "Чеков", "Позиций",
         "Сумма", "Валюта", "Первый чек", "Последний чек")
@@ -37,6 +40,13 @@ object ReceiptTables {
         accs: Map<String, AccountEntity>, tz: TimeZone
     ): List<List<Any>> {
         val out = ArrayList<List<Any>>()
+        // изменение цены каждой позиции — по журналу цен (тот же товар, магазин и валюта, по дате покупки)
+        val change = HashMap<String, Double>()
+        runCatching {
+            PriceIntel.observations(receipts).values.forEach { h ->
+                PriceIntel.timeline(h, tz).forEach { (o, d) -> d?.pct?.let { change["${o.receiptId}#${o.index + 1}"] = Math.round(it * 100) / 100.0 } }
+            }
+        }
         for (r in receipts.sortedByDescending { it.date }) {
             val list = ReceiptAi.itemsFromJson(r.itemsJson)
             list.forEachIndexed { i, it ->
@@ -49,7 +59,8 @@ object ReceiptTables {
                     "${r.id}#${i + 1}", r.id, SheetRows.msToSerial(startOfDay(r.date), tz), r.store, merchantId(r.store),
                     it.name, it.qty, Math.round(it.price * 100) / 100.0, Math.round(it.sum * 100) / 100.0, r.currency,
                     if (gone) "запись удалена" else root?.name ?: it.category, if (cat?.parentId != null) cat.name else "",
-                    it.opId ?: "", accs[op?.accountId ?: r.accountId]?.name ?: ""
+                    it.opId ?: "", accs[op?.accountId ?: r.accountId]?.name ?: "",
+                    it.productId ?: "", if (PriceIntel.isManual(r)) "Вручную" else "Чек", change["${r.id}#${i + 1}"] ?: ""
                 )
             }
         }
@@ -97,7 +108,8 @@ object ReceiptTables {
                     val root = SheetRows.str(it.getOrNull(10)).takeIf { c -> c != "запись удалена" }.orEmpty()
                     ReceiptItem(SheetRows.str(it.getOrNull(5)), SheetRows.num(it.getOrNull(6)) ?: 1.0,
                         SheetRows.num(it.getOrNull(7)) ?: 0.0, SheetRows.num(it.getOrNull(8)) ?: 0.0,
-                        SheetRows.str(it.getOrNull(11)).ifEmpty { root }, opId = SheetRows.str(it.getOrNull(12)).ifEmpty { null })
+                        SheetRows.str(it.getOrNull(11)).ifEmpty { root }, opId = SheetRows.str(it.getOrNull(12)).ifEmpty { null },
+                        productId = SheetRows.str(it.getOrNull(14)).ifEmpty { null })
                 }
             val accName = SheetRows.str(r.getOrNull(6))
             val acc = accountsByName[accName]?.id
@@ -106,7 +118,8 @@ object ReceiptTables {
             ReceiptEntity(id = id, date = date, store = SheetRows.str(r.getOrNull(2)), total = SheetRows.num(r.getOrNull(3)) ?: 0.0,
                 currency = SheetRows.str(r.getOrNull(4)), accountId = acc, imagePath = java.io.File(dir, "$id.jpg").absolutePath,
                 itemsJson = ReceiptAi.itemsToJson(items), driveFileId = photo.find(SheetRows.str(r.getOrNull(7)))?.groupValues?.get(1),
-                status = ReceiptStatus.CONFIRMED, createdAt = date)
+                status = ReceiptStatus.CONFIRMED, createdAt = date,
+                model = if ((itemsBy[id] ?: emptyList()).any { SheetRows.str(it.getOrNull(15)) == "Вручную" }) PriceIntel.MANUAL_MODEL else "")
         }
     }
 }
