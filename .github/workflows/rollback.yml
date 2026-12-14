@@ -1,0 +1,75 @@
+# Откат ZENI (решение владельца 14.12.2026): Android не ставит сборку с меньшим номером поверх большей, поэтому откат —
+# это НОВЫЙ выпуск (номер = последний + 1) со СТАРЫМ кодом. Приложение предлагает его как обычное обновление, данные остаются.
+# Запуск только вручную из main, по слову владельца «откати». Отказ, если у старой версии база Room ниже выпущенной
+# (старый код не откроет новую базу) — тогда откат только через восстановление из копии на Диске, по согласованию.
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      to:
+        description: "К чему откатить: метка выпуска (например moneta-265) или коммит"
+        required: true
+      dry_run:
+        description: "Только собрать и проверить, не публиковать"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release            # общий с Release: выпуск и откат не идут одновременно
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Какой код выпускаем
+        env: { GH_TOKEN: "${{ github.token }}", TO: "${{ inputs.to }}" }
+        run: |
+          cp tools/release-checks.sh /tmp/release-checks.sh     # проверки — всегда текущие, из main
+          if [[ "$TO" == moneta-* ]]; then
+            SHA=$(gh release view "$TO" --json body -q .body | grep -oP '^commit \K[0-9a-f]+' | head -1)
+            [ -n "$SHA" ] || { echo "У выпуска $TO нет строки commit — укажите коммит"; exit 1; }
+          else
+            SHA="$TO"
+          fi
+          git checkout --detach "$SHA" || { echo "Коммит $SHA не найден"; exit 1; }
+          echo "TARGET_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "Откат к $TO: коммит $(git rev-parse --short HEAD) — $(git log -1 --pretty=%s)"
+      - name: Номер сборки = последний выпуск + 1 (не ниже 265)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          LAST=$(gh release list --limit 100 --json tagName -q '.[].tagName' | grep -oP '^moneta-\K\d+$' | sort -n | tail -1)
+          VC=$(( ${LAST:-0} + 1 )); [ "$VC" -ge 265 ] || VC=265
+          echo "ZENI_VERSION_CODE=$VC" >> "$GITHUB_ENV"; echo "Номер сборки: $VC"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: true }
+      - name: Релизная сборка старого кода
+        run: chmod +x gradlew && ./gradlew :moneta:assembleRelease
+      - name: Подпись совпадает с выпуском, база не ниже выпущенной
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: bash /tmp/release-checks.sh moneta/build/outputs/apk/release/moneta-release.apk
+      - name: Публикация отката
+        if: ${{ !inputs.dry_run }}
+        env: { GH_TOKEN: "${{ github.token }}", TO: "${{ inputs.to }}" }
+        run: |
+          VC=$ZENI_VERSION_CODE
+          VN=$(grep -oP 'versionName = "\K[^"]+' moneta/build.gradle.kts)
+          DB=$(grep -oP '^\s*version\s*=\s*\K\d+' moneta/src/main/java/com/kurmashev/moneta/data/AppDb.kt | head -1)
+          cp moneta/build/outputs/apk/release/moneta-release.apk moneta.apk
+          printf 'Откат к %s: возвращён код этой версии. Данные на телефоне не меняются.\n\ncommit %s\ndb: v%s\n' "$TO" "$TARGET_SHA" "$DB" > notes.txt
+          gh release create "moneta-$VC" moneta.apk --target "$TARGET_SHA" --title "ZENI $VN — откат (сборка $VC)" --notes-file notes.txt --latest
+          gh release list --limit 100 --json tagName -q '.[].tagName' | grep -E '^moneta-[0-9]+$' | sort -t- -k2 -n -r | tail -n +6 | xargs -r -n1 gh release delete --cleanup-tag -y
+      - name: Пробный запуск
+        if: ${{ inputs.dry_run }}
+        run: echo "Пробный запуск — собрано и проверено, ничего не опубликовано (номер был бы $ZENI_VERSION_CODE)"
