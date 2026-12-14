@@ -103,7 +103,7 @@ private val DF = SimpleDateFormat("d MMM yyyy", Locale("ru"))
 private fun day(ms: Long) = DF.format(Date(ms))
 
 @Composable
-internal fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (String) -> Unit, onStore: (String) -> Unit, onBuy: () -> Unit) {
+internal fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (String) -> Unit, onStore: (String) -> Unit, onBuy: () -> Unit = {}) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var filter by rememberSaveable { mutableStateOf(0) }        // 0 все, 1 новые, 2 подтверждённые, 3 с покупками
     var query by rememberSaveable { mutableStateOf("") }
