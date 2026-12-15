@@ -56,3 +56,6 @@ graphify-out/.graphify_python
 graphify-out/.graphify_*.json
 !graphify-out/.graphify_labels.json
 graphify-out/.needs_update
+# резервные копии карты и подписи меток, которые graphify update делает сам
+graphify-out/20*/
+graphify-out/*.sig
