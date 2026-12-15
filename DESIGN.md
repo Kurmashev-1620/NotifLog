@@ -11,6 +11,9 @@
 - Токены `ZC` (`ui/DesignSystem.kt`): Elevated `#222222`, Divider `#262626`, Inactive `#666666`, Info `#438CFF`, Warn `#FFC857`.
 - Шрифт — Manrope (`moneta/src/main/res/font/manrope.ttf`) — по выбору во «Внешнем виде»; по умолчанию с 14.12.2026 —
   системный (решение владельца: он всегда переключал на системный).
+- Картинка в шапке главного экрана (`HeaderArt` в `ui/Theme.kt`, 15.12.2026): Сейф, Рост, Колонны, Банк, «Без картинки»;
+  по умолчанию — Сейф. Вырезаны из концептов владельца (`res/drawable-nodpi/header_art_*.webp`, без интерфейса и его
+  данных), края прозрачные — влево и вниз в фон, вверх под строку состояния. В светлых темах не показывается.
 - Палитры оформления (`ui/Theme.kt`, `Palette(...)`): **ZENI Classic** — основная, цвета не меняются (решение владельца
   14.12.2026); остальные восемь — по его концепции (`design/themes/owner-concept-2026-12-14.jpg`): Japanese Zen, Sakura, Arctic
   (светлые), Obsidian, Emerald, Midnight, Monochrome, Cyber (тёмные). Прежние ID переводятся `themeIdOf` (graphite → obsidian,

@@ -69,6 +69,15 @@ fun AppearanceScreen(onAppIcon: () -> Unit = {}, onBack: () -> Unit) {
             Segmented(listOf("Цветные: + зелёные, − красные" to true, "Обычные" to false), Appearance.coloredAmounts) { set { Appearance.coloredAmounts = it } }
             Section("Шапка экранов")
             Segmented(listOf("Цветная" to false, "Минимальная" to true), Appearance.flatHeader) { set { Appearance.flatHeader = it } }
+            Section("Картинка в шапке")
+            if (C.isLight) Text("В светлых темах картинка не показывается", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+            HeaderArt.ALL.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { a -> HeaderArtCard(a, a.id == Appearance.headerArt, Modifier.weight(1f)) { set { Appearance.headerArt = a.id } } }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
             Section("Иконки")
             IconStyleSettings { Appearance.save() }
             Section("Цвета категорий")
@@ -158,6 +167,22 @@ private fun Mini(p: Palette, modifier: Modifier, short: Boolean = false) {
         Box(Modifier.align(Alignment.End).size(20.dp).clip(CircleShape).background(Color(p.accent)), contentAlignment = Alignment.Center) {
             Text("+", color = Color(p.onAccent), fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
+    }
+}
+
+@Composable
+private fun HeaderArtCard(a: HeaderArt.Art, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black)
+            .border(if (selected) 2.dp else 1.dp, if (selected) C.Gold else C.CardHi, RoundedCornerShape(14.dp))) {
+            if (a.res != null) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(a.res), a.title,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else Text("—", color = Color.Gray, fontSize = 20.sp, modifier = Modifier.align(Alignment.Center))
+            if (selected) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(18.dp).clip(CircleShape).background(C.Gold),
+                contentAlignment = Alignment.Center) { Icon(Icons.Filled.Check, null, tint = C.OnAccent, modifier = Modifier.size(12.dp)) }
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(a.title, color = C.Text, fontSize = 12.sp, maxLines = 1)
     }
 }
 

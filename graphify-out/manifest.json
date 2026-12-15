@@ -36,10 +36,10 @@
     "semantic_hash": "794669d78aef1dd5c7d889ef618b311a"
   },
   "moneta/build.gradle.kts": {
-    "mtime": 1797255542.6294172,
-    "seen": 1797312752.055244,
-    "ast_hash": "34aca9805202dc100e09f7f79eddfd9f",
-    "semantic_hash": "34aca9805202dc100e09f7f79eddfd9f"
+    "mtime": 1797317885.1348274,
+    "seen": 1797317887.8504894,
+    "ast_hash": "556a5517a4b71742bb3d6ce09f698fe0",
+    "semantic_hash": ""
   },
   "moneta/schemas/com.kurmashev.moneta.data.AppDb/10.json": {
     "mtime": 1797245013.0207634,
@@ -564,10 +564,10 @@
     "semantic_hash": "ab201dc78bccd79ffc9124435bb0002b"
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/AppearanceScreen.kt": {
-    "mtime": 1797255494.0487669,
-    "seen": 1797312752.0553222,
-    "ast_hash": "18a9cce55140a6a20aad48b9b90bec33",
-    "semantic_hash": "18a9cce55140a6a20aad48b9b90bec33"
+    "mtime": 1797317853.8949993,
+    "seen": 1797317887.850576,
+    "ast_hash": "7f3e0318ce3407b2a526650dfec4e4c3",
+    "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/BudgetsScreen.kt": {
     "mtime": 1797245013.024421,
@@ -642,10 +642,10 @@
     "semantic_hash": "317d7546f8c4b8f1476edee358345857"
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/HomeScreen.kt": {
-    "mtime": 1797245013.024421,
-    "seen": 1797312752.055333,
-    "ast_hash": "cef7db8506fd7c9da73aa73a960bef3c",
-    "semantic_hash": "cef7db8506fd7c9da73aa73a960bef3c"
+    "mtime": 1797317867.8441045,
+    "seen": 1797317887.8505878,
+    "ast_hash": "64903594b58ae3c574cc2b56905e6d60",
+    "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/IconLibrary.kt": {
     "mtime": 1797245013.024421,
@@ -744,10 +744,10 @@
     "semantic_hash": "85749a95c5c149068109bb4618db97c3"
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/Theme.kt": {
-    "mtime": 1797255513.1684377,
-    "seen": 1797312752.0553472,
-    "ast_hash": "29494b21d3e6fcf26b21c0f908102eaf",
-    "semantic_hash": "29494b21d3e6fcf26b21c0f908102eaf"
+    "mtime": 1797317853.89385,
+    "seen": 1797317887.8506036,
+    "ast_hash": "05bb46f2e750223cea8398f61950365d",
+    "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/TransferScreen.kt": {
     "mtime": 1797245013.024421,
@@ -1413,6 +1413,36 @@
     "mtime": 1797250828.8733296,
     "seen": 1797312752.0554378,
     "ast_hash": "bb1831c30e4f3fc24f607143efb4e11e",
+    "semantic_hash": ""
+  },
+  "moneta/src/test/java/com/kurmashev/moneta/HeaderArtTest.kt": {
+    "mtime": 1797317867.8478909,
+    "seen": 1797317887.850631,
+    "ast_hash": "375d8eb221887ddd95608994b0698e6a",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/header_art_bank.webp": {
+    "mtime": 1797317853.8788702,
+    "seen": 1797317887.8506608,
+    "ast_hash": "460db9dd09da6b4351254c773c7f18ef",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/header_art_chart.webp": {
+    "mtime": 1797317853.8761978,
+    "seen": 1797317887.8506615,
+    "ast_hash": "8045582afab68eeafd87abc97458f7db",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/header_art_columns.webp": {
+    "mtime": 1797317853.877577,
+    "seen": 1797317887.8506627,
+    "ast_hash": "73f2d97dc7dbc2c0fdc16f5ac07cf618",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/header_art_vault.webp": {
+    "mtime": 1797317853.874773,
+    "seen": 1797317887.8506634,
+    "ast_hash": "2fac924ce466d867e112fe8569a9122b",
     "semantic_hash": ""
   }
 }

@@ -67,6 +67,27 @@ fun themeIdOf(id: String?): String = when (id) {
     else -> if (id == "system" || THEMES.any { it.id == id }) id else "zeni"
 }
 
+/**
+ * Картинка в шапке главного экрана (по концептам владельца 15.12.2026): справа сверху, за балансом. Края картинки
+ * прозрачные (влево и вниз — в фон), поэтому баланс читается. Картинки тёмные — в светлых темах не показываются.
+ */
+object HeaderArt {
+    data class Art(val id: String, val title: String, val res: Int?)
+    const val NONE = "none"
+    const val DEFAULT = "vault"
+    val ALL = listOf(
+        Art("vault", "Сейф", com.kurmashev.moneta.R.drawable.header_art_vault),
+        Art("chart", "Рост", com.kurmashev.moneta.R.drawable.header_art_chart),
+        Art("columns", "Колонны", com.kurmashev.moneta.R.drawable.header_art_columns),
+        Art("bank", "Банк", com.kurmashev.moneta.R.drawable.header_art_bank),
+        Art(NONE, "Без картинки", null)
+    )
+    /** Неизвестное значение (например, из копии будущей версии) — картинка по умолчанию */
+    fun idOf(id: String?): String = if (id != null && ALL.any { it.id == id }) id else DEFAULT
+    /** Ресурс для текущей темы; null — ничего не рисовать */
+    fun current(): Int? = if (C.isLight) null else ALL.firstOrNull { it.id == Appearance.headerArt }?.res
+}
+
 /** Настройки внешнего вида (раздел «Ещё» → «Внешний вид»). Меняются на лету — весь интерфейс перерисовывается. */
 object Appearance {
     var themeId by mutableStateOf("zeni")
@@ -89,6 +110,7 @@ object Appearance {
     var haptics by mutableStateOf(true)            // виброотклик
     var sounds by mutableStateOf(false)            // звук при записи (системный щелчок)
     var game by mutableStateOf(true)               // «Мой прогресс»: уровни, опыт, достижения, задания недели
+    var headerArt by mutableStateOf(HeaderArt.DEFAULT)   // картинка справа в шапке главного экрана (15.12.2026)
     var lockEnabled by mutableStateOf(false)       // вход по отпечатку / PIN телефона    // счета по валютам или своим порядком
 
     val palette: Palette get() = when (themeId) {
@@ -108,6 +130,7 @@ object Appearance {
         hideAmounts = s.getBoolean("hide", false); com.kurmashev.moneta.data.Privacy.hide = hideAmounts; lockEnabled = s.getBoolean("lock", false)
         saveAnim = s.getBoolean("saveAnim", true); haptics = s.getBoolean("haptics", true); sounds = s.getBoolean("sounds", false)
         game = s.getBoolean("game", true)
+        headerArt = HeaderArt.idOf(s.getString("headerArt", null))
         // Переход на бренд ZENI: один раз включаем фирменный вид (потом можно поменять в «Внешнем виде»)
         if (!s.getBoolean("zeniBrand", false)) {
             themeId = "zeni"; coloredAmounts = true; flatHeader = true; softIcons = true
@@ -133,7 +156,7 @@ object Appearance {
         p.edit().putString("iconStyle", iconStyle).putString("iconShape", iconShape).putBoolean("iconOutlined", iconOutlined).putString("theme", themeId).putBoolean("flat", flatHeader).putBoolean("soft", softIcons)
             .putBoolean("calm", calmColors).putString("chart", chart).putBoolean("labels", navLabels)
             .putFloat("scale", fontScale).putBoolean("font", brandFont).putBoolean("accGrouped", accountsGrouped).putBoolean("colored", coloredAmounts).putBoolean("hide", hideAmounts).putBoolean("lock", lockEnabled)
-            .putBoolean("saveAnim", saveAnim).putBoolean("haptics", haptics).putBoolean("sounds", sounds).putBoolean("game", game).apply()
+            .putBoolean("saveAnim", saveAnim).putBoolean("haptics", haptics).putBoolean("sounds", sounds).putBoolean("game", game).putString("headerArt", headerArt).apply()
     }
 }
 

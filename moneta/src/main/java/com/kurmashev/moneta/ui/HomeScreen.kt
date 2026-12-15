@@ -143,6 +143,15 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = Z.fabSafe)) {
             // ---- Баланс ----
             item {
+              // Картинка в шапке — под содержимым, справа сверху, высотой во всю шапку (вместе со строкой состояния)
+              Box(Modifier.fillMaxWidth()) {
+                HeaderArt.current()?.let { res ->
+                    Box(Modifier.matchParentSize()) {
+                        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(res), null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopEnd,
+                            modifier = Modifier.align(Alignment.TopEnd).fillMaxHeight().aspectRatio(812f / 684f, matchHeightConstraintsFirst = true))
+                    }
+                }
                 Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Баланс", color = C.Dim, fontSize = 14.sp)
@@ -186,6 +195,7 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                     }
                     SyncLine(onSync)
                 }
+              }
             }
             // ---- Расходы / Доходы — карточки-переключатели с суммами периода ----
             item {
