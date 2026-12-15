@@ -1,17 +1,17 @@
 # Graph Report - notiflog  (2026-12-15)
 
 ## Corpus Check
-- 184 files · ~250,263 words
+- 184 files · ~250,316 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 31 file(s) not represented in the graph (top: .xml 22, (none) 2, .properties 2)
 
 ## Summary
-- 3417 nodes · 10852 edges · 152 communities (101 shown, 51 thin omitted)
+- 3417 nodes · 10853 edges · 152 communities (101 shown, 51 thin omitted)
 - Extraction: 94% EXTRACTED · 6% INFERRED · 0% AMBIGUOUS · INFERRED: 690 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `050b8dac`
+- Built from commit: `1906dc4b`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -169,19 +169,19 @@
 7. `ReceiptItem` - 71 edges
 8. `AppDb` - 53 edges
 9. `MonetaApp` - 52 edges
-10. `ReceiptAi` - 51 edges
+10. `KnowledgeDao` - 51 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `AddScreen()` --calls--> `isExpression()`  [INFERRED]
   moneta/src/main/java/com/kurmashev/moneta/ui/AddScreen.kt → moneta/src/main/java/com/kurmashev/moneta/data/Logic.kt
-- `mixedTrips()` --references--> `ReceiptItem`  [EXTRACTED]
-  moneta/src/main/java/com/kurmashev/moneta/receipt/ReceiptPlan.kt → moneta/src/main/java/com/kurmashev/moneta/receipt/ReceiptAi.kt
-- `itemKey()` --references--> `ReceiptItem`  [EXTRACTED]
-  moneta/src/main/java/com/kurmashev/moneta/ui/SmartReview.kt → moneta/src/main/java/com/kurmashev/moneta/receipt/ReceiptAi.kt
 - `ScanScreen()` --calls--> `dayTitle()`  [INFERRED]
   moneta/src/main/java/com/kurmashev/moneta/ui/ScanScreen.kt → moneta/src/main/java/com/kurmashev/moneta/data/Logic.kt
 - `ScanScreen()` --calls--> `money()`  [INFERRED]
   moneta/src/main/java/com/kurmashev/moneta/ui/ScanScreen.kt → moneta/src/main/java/com/kurmashev/moneta/data/Logic.kt
+- `AppRoot()` --calls--> `ScanScreen()`  [INFERRED]
+  moneta/src/main/java/com/kurmashev/moneta/ui/ZeniActivity.kt → moneta/src/main/java/com/kurmashev/moneta/ui/ScanScreen.kt
+- `KeySetup()` --calls--> `BasicField()`  [INFERRED]
+  moneta/src/main/java/com/kurmashev/moneta/ui/ScanScreen.kt → moneta/src/main/java/com/kurmashev/moneta/ui/AddScreen.kt
 
 ## Import Cycles
 - None detected.
@@ -593,7 +593,7 @@ Cohesion: 0.40
 Nodes (5): State, EMPTY, FUTURE, NO_SPEND, RECORDED
 
 ## Knowledge Gaps
-- **162 isolated node(s):** `BAD_KEY`, `QUOTA`, `OVERLOADED`, `NETWORK`, `BAD_RESPONSE` (+157 more)
+- **162 isolated node(s):** `ALL`, `WORK`, `REVIEW`, `ERR`, `ARCHIVE` (+157 more)
   These have ≤1 connection - possible missing edges. (Counts symbols only; 513 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **51 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -601,15 +601,15 @@ Nodes (5): State, EMPTY, FUTURE, NO_SPEND, RECORDED
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `CategoryEntity` connect `OperationEntity` to `dayTitle`, `startOfDay`, `PushJournalTest.kt`, `База Room и журнал пушей`, `applicationprovider`, `.clear`, `Строки таблицы и счета`, `IconLook`, `Обработка пушей`, `.deltas`, `SmartClassifier.kt`, `.apply`, `Pro-листы таблицы`, `AddScreen`, `.build`, `TripDetail`, `Коллекция товаров`, `Доски (Boards)`, `Приёмка и сохранение чеков`, `BankTransferTest.kt`, `HomeScreen.kt`, `MerchantSelectorTest`, `OpConvert (модуль)`, `ContextClassificationTest (модуль)`, `money`, `.restore`, `AppDb`, `ManualPurchase (модуль)`, `ThailandBankTest (модуль)`, `TravelReceiptTest (модуль)`, `SmartClassificationTest (модуль)`, `.check`, `BankSafetyTest (модуль)`, `TripRules`, `.cards`, `asserttrue`, `LogicTest.kt`, `FullRestoreTest.kt`, `PurposeDailyTest.kt`, `SmartReview.kt`, `QuickInput (модуль)`, `DeleteConfirmTest (модуль)`, `assertnull`, `ReceiptItem`, `TravelStage3Test.kt`, `MerchantName`?**
-  _High betweenness centrality (0.107) - this node is a cross-community bridge._
+  _High betweenness centrality (0.111) - this node is a cross-community bridge._
 - **Are the 28 inferred relationships involving `OperationEntity` (e.g. with `.apply()` and `.r167_addItem_toBankLinkedReceipt_doesNotIncreaseCharge()`) actually correct?**
   _`OperationEntity` has 28 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `BAD_KEY`, `QUOTA`, `OVERLOADED` to the rest of the system?**
+- **What connects `ALL`, `WORK`, `REVIEW` to the rest of the system?**
   _162 weakly-connected nodes found - possible missing edges._
 - **Should `Синхронизация Google Sheets` be split into smaller, more focused modules?**
   _Cohesion score 0.050284031138228484 - nodes in this community are weakly interconnected._
 - **Why does `AppDb` connect `AppDb` to `OperationEntity`, `SourceRuleEntity`, `Хранилище знаний`, `Обработка пушей`, `AppDb.kt`, `SmartClassifier.kt`, `KnowledgeTest`, `TripDetail`, `Коллекция товаров`, `Тесты знаний`, `KnRule`, `MerchantSelectorTest`, `OpConvert (модуль)`, `FullRestoreTest.kt`, `MonetaApp`, `ReceiptEntity`, `ReceiptItem`, `.afterSave`, `PushLogEntity`, `MerchantName`, `Recurring`?**
-  _High betweenness centrality (0.071) - this node is a cross-community bridge._
+  _High betweenness centrality (0.076) - this node is a cross-community bridge._
 - **Are the 31 inferred relationships involving `CategoryEntity` (e.g. with `.run()` and `pull()`) actually correct?**
   _`CategoryEntity` has 31 INFERRED edges - model-reasoned connections that need verification._
 - **Should `startOfDay` be split into smaller, more focused modules?**

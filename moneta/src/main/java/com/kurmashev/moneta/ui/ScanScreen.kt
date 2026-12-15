@@ -407,6 +407,11 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onOpenReceipt: (Str
                 if (rec.status == ReceiptStatus.PROCESSING) progressLine(rec.id)?.let { Text(it, color = C.Gold, fontSize = 13.sp) }
                 // ошибка остаётся от прошлой попытки, пока идёт новая — подписываем, чтобы не путать с текущим состоянием
                 if (rec.error.isNotBlank()) Text((if (rec.status == ReceiptStatus.PROCESSING) "Прошлая попытка: " else "") + rec.error, color = C.Dim, fontSize = 13.sp)
+                // 15.12.2026: что именно ответил Gemini в последней попытке — видно, доходит ли запрос до Google
+                val log = remember(rec.id, rec.updatedAt) { RecognitionLog.get(ctx, rec.id) }
+                if (log != null && log.trail.isNotBlank()) Text(
+                    "Запросов к Gemini: ${log.requests}, попыток: ${rec.attempts}\nПоследняя: " + log.trail.substringAfterLast(" | ").replace(" → ", ", "),
+                    color = C.Dim, fontSize = 12.sp)
                 Text("Можно закрыть этот экран и даже приложение — когда чек распознается, придёт уведомление.", color = C.Dim, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ ReceiptQueue.scope.launch { ReceiptQueue.cancel(ctx.applicationContext, rec.id) } }) { Text("Остановить", color = C.Text) }
