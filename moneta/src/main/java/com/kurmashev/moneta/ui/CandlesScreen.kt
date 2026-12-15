@@ -98,16 +98,19 @@ fun CandlesScreen(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(C.Bg)) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-            Column {
-                Text("CAPITAL/$cur", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("остатки + доходы − расходы, по курсу дня", color = C.Dim, fontSize = 12.sp)
+            // заголовок занимает остаток ширины и сокращается сам — переключатель валют всегда в одну строку
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("CAPITAL/$cur", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text("остатки + доходы − расходы, по курсу дня", color = C.Dim, fontSize = 12.sp, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.weight(1f))
             // валюта графика
             Row(Modifier.clip(RoundedCornerShape(10.dp)).background(C.Card).padding(3.dp)) {
                 listOf(base, "USD").distinct().forEach { c ->
                     val sel = c == cur
                     Text("${symbol(c)} $c", color = if (sel) C.Text else C.Dim, fontSize = 13.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1, softWrap = false,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel) C.CardHi else Color.Transparent)
                             .clickable { cur = c; selected = null }.padding(horizontal = 10.dp, vertical = 6.dp))
                 }
@@ -117,7 +120,8 @@ fun CandlesScreen(onBack: () -> Unit) {
             // ---- Текущее значение и сводка ----
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (last != null) usd(last.close) else "—", color = if (upNow) green else red, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                    // сумма в одну строку: шрифт уменьшается, а не переносит знак валюты на новую строку
+                    FitText(if (last != null) usd(last.close) else "—", if (upNow) green else red, 32.sp, minSize = 18.sp, weight = FontWeight.Bold)
                     Text((if (change >= 0) "+" else "") + String.format(Locale.US, "%.2f%%", change) + "  за свечу",
                         color = if (change >= 0) green else red, fontSize = 13.sp)
                 }
