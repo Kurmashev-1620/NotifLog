@@ -36,9 +36,9 @@
     "semantic_hash": "794669d78aef1dd5c7d889ef618b311a"
   },
   "moneta/build.gradle.kts": {
-    "mtime": 1797317885.1348274,
-    "seen": 1797317887.8504894,
-    "ast_hash": "556a5517a4b71742bb3d6ce09f698fe0",
+    "mtime": 1797319238.2234852,
+    "seen": 1797319240.1240366,
+    "ast_hash": "4840fd16fba28491c127be333eef3b71",
     "semantic_hash": ""
   },
   "moneta/schemas/com.kurmashev.moneta.data.AppDb/10.json": {
@@ -642,9 +642,9 @@
     "semantic_hash": "317d7546f8c4b8f1476edee358345857"
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/HomeScreen.kt": {
-    "mtime": 1797317867.8441045,
-    "seen": 1797317887.8505878,
-    "ast_hash": "64903594b58ae3c574cc2b56905e6d60",
+    "mtime": 1797319238.2226813,
+    "seen": 1797319240.124139,
+    "ast_hash": "6df6a1625aada3c9d5a152bf7901c93e",
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/IconLibrary.kt": {
@@ -744,9 +744,9 @@
     "semantic_hash": "85749a95c5c149068109bb4618db97c3"
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/Theme.kt": {
-    "mtime": 1797317853.89385,
-    "seen": 1797317887.8506036,
-    "ast_hash": "05bb46f2e750223cea8398f61950365d",
+    "mtime": 1797319238.2222605,
+    "seen": 1797319240.1241558,
+    "ast_hash": "088c4527250d4f656a9f8b629f5e5384",
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/TransferScreen.kt": {
@@ -1416,33 +1416,33 @@
     "semantic_hash": ""
   },
   "moneta/src/test/java/com/kurmashev/moneta/HeaderArtTest.kt": {
-    "mtime": 1797317867.8478909,
-    "seen": 1797317887.850631,
-    "ast_hash": "375d8eb221887ddd95608994b0698e6a",
+    "mtime": 1797319238.2228923,
+    "seen": 1797319240.1242063,
+    "ast_hash": "f7c119e7bafbd341dbfa4c1645b0dd0f",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/header_art_bank.webp": {
-    "mtime": 1797317853.8788702,
-    "seen": 1797317887.8506608,
-    "ast_hash": "460db9dd09da6b4351254c773c7f18ef",
+    "mtime": 1797319209.338692,
+    "seen": 1797319240.1242342,
+    "ast_hash": "7f211d5b5bb4811c4f172ee246611376",
     "semantic_hash": ""
   },
-  "moneta/src/main/res/drawable-nodpi/header_art_chart.webp": {
-    "mtime": 1797317853.8761978,
-    "seen": 1797317887.8506615,
-    "ast_hash": "8045582afab68eeafd87abc97458f7db",
+  "moneta/src/main/res/drawable-nodpi/header_art_bars.webp": {
+    "mtime": 1797319209.335804,
+    "seen": 1797319240.1242356,
+    "ast_hash": "3c7ad1833f2b85783752c4bb30cb59e8",
     "semantic_hash": ""
   },
-  "moneta/src/main/res/drawable-nodpi/header_art_columns.webp": {
-    "mtime": 1797317853.877577,
-    "seen": 1797317887.8506627,
-    "ast_hash": "73f2d97dc7dbc2c0fdc16f5ac07cf618",
+  "moneta/src/main/res/drawable-nodpi/header_art_dunes.webp": {
+    "mtime": 1797319209.3372796,
+    "seen": 1797319240.1242368,
+    "ast_hash": "99416aa45bf41c409484876c62124f4f",
     "semantic_hash": ""
   },
-  "moneta/src/main/res/drawable-nodpi/header_art_vault.webp": {
-    "mtime": 1797317853.874773,
-    "seen": 1797317887.8506634,
-    "ast_hash": "2fac924ce466d867e112fe8569a9122b",
+  "moneta/src/main/res/drawable-nodpi/header_art_rise.webp": {
+    "mtime": 1797319209.340122,
+    "seen": 1797319240.1242375,
+    "ast_hash": "8cba5394f9c48420336ec23361e7e541",
     "semantic_hash": ""
   }
 }

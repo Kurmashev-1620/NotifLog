@@ -1,7 +1,7 @@
 # Graph Report - notiflog  (2026-12-15)
 
 ## Corpus Check
-- 183 files · ~248,832 words
+- 183 files · ~248,873 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 31 file(s) not represented in the graph (top: .xml 22, (none) 2, .properties 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `c84eb940`
+- Built from commit: `0fe8bdb6`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -176,14 +176,14 @@
 ## Surprising Connections (you probably didn't know these)
 - `CatIcon()` --calls--> `isCustomIcon()`  [INFERRED]
   moneta/src/main/java/com/kurmashev/moneta/ui/HomeScreen.kt → moneta/src/main/java/com/kurmashev/moneta/ui/CustomIcons.kt
-- `AppearanceScreen()` --calls--> `AppIconImage()`  [INFERRED]
-  moneta/src/main/java/com/kurmashev/moneta/ui/AppearanceScreen.kt → moneta/src/main/java/com/kurmashev/moneta/ui/AppIcons.kt
-- `AppearanceScreen()` --calls--> `IconStyleSettings()`  [INFERRED]
-  moneta/src/main/java/com/kurmashev/moneta/ui/AppearanceScreen.kt → moneta/src/main/java/com/kurmashev/moneta/ui/IconStudio.kt
-- `AppRoot()` --calls--> `AppearanceScreen()`  [INFERRED]
-  moneta/src/main/java/com/kurmashev/moneta/ui/ZeniActivity.kt → moneta/src/main/java/com/kurmashev/moneta/ui/AppearanceScreen.kt
-- `Preview()` --calls--> `CatIcon()`  [INFERRED]
-  moneta/src/main/java/com/kurmashev/moneta/ui/AppearanceScreen.kt → moneta/src/main/java/com/kurmashev/moneta/ui/HomeScreen.kt
+- `CandlesScreen()` --calls--> `rememberTotal()`  [INFERRED]
+  moneta/src/main/java/com/kurmashev/moneta/ui/CandlesScreen.kt → moneta/src/main/java/com/kurmashev/moneta/ui/HomeScreen.kt
+- `rememberTotal()` --calls--> `moneyRaw()`  [INFERRED]
+  moneta/src/main/java/com/kurmashev/moneta/ui/HomeScreen.kt → moneta/src/main/java/com/kurmashev/moneta/data/Logic.kt
+- `AccountsScreen()` --calls--> `rememberTotal()`  [INFERRED]
+  moneta/src/main/java/com/kurmashev/moneta/ui/OtherScreens.kt → moneta/src/main/java/com/kurmashev/moneta/ui/HomeScreen.kt
+- `HomeScreen()` --calls--> `money()`  [INFERRED]
+  moneta/src/main/java/com/kurmashev/moneta/ui/HomeScreen.kt → moneta/src/main/java/com/kurmashev/moneta/data/Logic.kt
 
 ## Import Cycles
 - None detected.
@@ -587,7 +587,7 @@ Nodes (4): ProductStatus, AMBIGUOUS, KNOWN, NEW
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `CategoryEntity` connect `OperationEntity` to `.handle`, `База Room и журнал пушей`, `assertnull`, `Импорт и аналитика`, `IconLook`, `Строки таблицы и счета`, `Обработка пушей`, `.deltas`, `money`, `SmartClassifier.kt`, `.restore`, `PurposeDailyTest.kt`, `Pro-листы таблицы`, `ReceiptItem`, `groupVote`, `Коллекция товаров`, `Доски (Boards)`, `Чеки в поездках`, `Приёмка и сохранение чеков`, `Экраны бюджетов`, `KnRule`, `.resolve`, `OpConvert (модуль)`, `ContextClassificationTest (модуль)`, `MerchantRuleEntity`, `AddScreen`, `AppDb`, `ThailandBankTest (модуль)`, `TravelReceiptTest (модуль)`, `SmartClassificationTest (модуль)`, `AccountMatch (модуль)`, `BankSafetyTest (модуль)`, `Purpose (модуль)`, `.apply`, `InsightsTest (модуль)`, `LogicTest.kt`, `Integrity (модуль)`, `applicationprovider`, `ProgressWrappedTest (модуль)`, `Progress (модуль)`, `.cards`, `SmartReview.kt`, `QuickInput (модуль)`, `DeleteConfirmTest (модуль)`, `runblocking`, `FullRestoreTest.kt`, `TravelStage3Test.kt`, `startOfDay`, `PushTest (модуль)`, `GameBlockTest`?**
-  _High betweenness centrality (0.089) - this node is a cross-community bridge._
+  _High betweenness centrality (0.115) - this node is a cross-community bridge._
 - **Are the 28 inferred relationships involving `OperationEntity` (e.g. with `.apply()` and `.r167_addItem_toBankLinkedReceipt_doesNotIncreaseCharge()`) actually correct?**
   _`OperationEntity` has 28 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `Auto`, `Picked`, `None` to the rest of the system?**
@@ -595,7 +595,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Синхронизация Google Sheets` be split into smaller, more focused modules?**
   _Cohesion score 0.05111683848797251 - nodes in this community are weakly interconnected._
 - **Why does `AppDb` connect `AppDb` to `OperationEntity`, `.handle`, `ScanScreen.kt`, `Обработка пушей`, `SmartClassifier.kt`, `.restore`, `AppDb.kt`, `Коллекция товаров`, `Тесты знаний`, `KnRule`, `.resolve`, `TripEntity`, `OpConvert (модуль)`, `MerchantRuleEntity`, `ReceiptDup`, `AccountMatch (модуль)`, `ReceiptAi`, `FullRestoreTest.kt`, `Recurring (модуль)`?**
-  _High betweenness centrality (0.069) - this node is a cross-community bridge._
+  _High betweenness centrality (0.076) - this node is a cross-community bridge._
 - **Are the 31 inferred relationships involving `CategoryEntity` (e.g. with `.run()` and `pull()`) actually correct?**
   _`CategoryEntity` has 31 INFERRED edges - model-reasoned connections that need verification._
 - **Should `.handle` be split into smaller, more focused modules?**

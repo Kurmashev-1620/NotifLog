@@ -68,22 +68,24 @@ fun themeIdOf(id: String?): String = when (id) {
 }
 
 /**
- * Картинка в шапке главного экрана (по концептам владельца 15.12.2026): справа сверху, за балансом. Края картинки
- * прозрачные (влево и вниз — в фон), поэтому баланс читается. Картинки тёмные — в светлых темах не показываются.
+ * Картинка в шапке главного экрана (картинки владельца 15.12.2026): во всю ширину шапки, за балансом; низ картинки
+ * прозрачный — плавно уходит в фон. Картинки тёмные — в светлых темах не показываются.
  */
 object HeaderArt {
     data class Art(val id: String, val title: String, val res: Int?)
     const val NONE = "none"
-    const val DEFAULT = "vault"
+    const val DEFAULT = "bars"
     val ALL = listOf(
-        Art("vault", "Сейф", com.kurmashev.moneta.R.drawable.header_art_vault),
-        Art("chart", "Рост", com.kurmashev.moneta.R.drawable.header_art_chart),
-        Art("columns", "Колонны", com.kurmashev.moneta.R.drawable.header_art_columns),
+        Art("bars", "Слитки", com.kurmashev.moneta.R.drawable.header_art_bars),
+        Art("dunes", "Монеты", com.kurmashev.moneta.R.drawable.header_art_dunes),
         Art("bank", "Банк", com.kurmashev.moneta.R.drawable.header_art_bank),
+        Art("rise", "Рост", com.kurmashev.moneta.R.drawable.header_art_rise),
         Art(NONE, "Без картинки", null)
     )
+    /** Первые картинки 1.7.8 (вырезанные со скриншотов) → ближайшие новые */
+    private val OLD = mapOf("vault" to "bars", "chart" to "rise", "columns" to "bank")
     /** Неизвестное значение (например, из копии будущей версии) — картинка по умолчанию */
-    fun idOf(id: String?): String = if (id != null && ALL.any { it.id == id }) id else DEFAULT
+    fun idOf(id: String?): String = OLD[id] ?: if (id != null && ALL.any { it.id == id }) id else DEFAULT
     /** Ресурс для текущей темы; null — ничего не рисовать */
     fun current(): Int? = if (C.isLight) null else ALL.firstOrNull { it.id == Appearance.headerArt }?.res
 }

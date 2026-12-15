@@ -143,14 +143,13 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = Z.fabSafe)) {
             // ---- Баланс ----
             item {
-              // Картинка в шапке — под содержимым, справа сверху, высотой во всю шапку (вместе со строкой состояния)
+              // Картинка в шапке — под содержимым, во всю ширину и высоту шапки (вместе со строкой состояния);
+              // по ширине экрана, лишний низ обрезается — он всё равно прозрачный
               Box(Modifier.fillMaxWidth()) {
                 HeaderArt.current()?.let { res ->
-                    Box(Modifier.matchParentSize()) {
-                        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(res), null,
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopEnd,
-                            modifier = Modifier.align(Alignment.TopEnd).fillMaxHeight().aspectRatio(812f / 684f, matchHeightConstraintsFirst = true))
-                    }
+                    androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(res), null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter,
+                        modifier = Modifier.matchParentSize())
                 }
                 Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
