@@ -4,6 +4,7 @@ import com.kurmashev.moneta.ui.Appearance
 import com.kurmashev.moneta.ui.Backdrop
 import com.kurmashev.moneta.ui.C
 import com.kurmashev.moneta.ui.HeaderArt
+import com.kurmashev.moneta.ui.rootPage
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
