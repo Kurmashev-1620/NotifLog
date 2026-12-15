@@ -24,7 +24,10 @@ class MonetaApp : Application() {
         // ZENI-001: чеки, которые не успели распознаться до закрытия/выгрузки приложения, — снова в очередь
         com.kurmashev.moneta.receipt.ReceiptQueue.scope.launch {
             try { com.kurmashev.moneta.receipt.ReceiptQueue.reconcile(this@MonetaApp) } catch (_: Exception) {}
+            // 15.12.2026: чеки не выпадают из очереди — страховка раз в час и запуск при появлении сети
+            try { com.kurmashev.moneta.receipt.ReceiptQueue.schedulePeriodic(this@MonetaApp) } catch (_: Exception) {}
         }
+        com.kurmashev.moneta.receipt.ReceiptQueue.watchNetwork(this)
         // 1.7: показатели после миграции v10 (сравнение с «до») и встроенное товарное дерево
         com.kurmashev.moneta.receipt.ReceiptQueue.scope.launch {
             try { com.kurmashev.moneta.data.MigrationGuard.afterOpen(this@MonetaApp, db) } catch (_: Exception) {}

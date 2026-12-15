@@ -61,8 +61,8 @@ import java.util.Locale
 fun receiptStatusText(s: String): Pair<String, Color> = when (s) {
     ReceiptStatus.QUEUED -> "в очереди" to C.Dim
     ReceiptStatus.PROCESSING -> "распознаётся…" to C.Gold
-    ReceiptStatus.WAITING_NETWORK -> "ждёт интернет" to C.Dim
-    ReceiptStatus.RETRY -> "повтор позже" to C.Dim
+    ReceiptStatus.WAITING_NETWORK -> "в очереди · ждёт связи" to C.Dim
+    ReceiptStatus.RETRY -> "в очереди · повторю сам" to C.Dim
     ReceiptStatus.READY -> "на проверку" to C.Gold
     ReceiptStatus.FAILED -> "ошибка" to C.Expense
     ReceiptStatus.REJECTED -> "отклонён" to C.Dim
@@ -276,7 +276,8 @@ private fun KeySetup(onSaved: (String) -> Unit) {
         Spacer(Modifier.height(8.dp))
         BasicField(k, { k = it }, "Ключ Gemini API (AIza…)", Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
-        Button({ if (k.isNotBlank()) { MonetaApp.instance.prefs.geminiKey = k; onSaved(k.trim()) } },
+        Button({ if (k.isNotBlank()) { MonetaApp.instance.prefs.geminiKey = k; onSaved(k.trim())
+            ReceiptQueue.scope.launch { ReceiptQueue.kick(MonetaApp.instance) } } },
             Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Сохранить ключ") }
     }
 }
@@ -326,7 +327,9 @@ private fun KeyDialog(onClose: () -> Unit) {
                 }, color = C.Dim, fontSize = 12.sp)
             }
         },
-        confirmButton = { TextButton({ if (k.isNotBlank()) prefs.geminiKey = k.trim(); prefs.geminiModel = m.trim(); prefs.knowledgeOn = kn; prefs.subMode = sub.name; onClose() }) { Text("Сохранить", color = C.Gold) } },
+        confirmButton = { TextButton({ if (k.isNotBlank()) prefs.geminiKey = k.trim(); prefs.geminiModel = m.trim(); prefs.knowledgeOn = kn; prefs.subMode = sub.name
+            // новый ключ или модель — ждущие чеки сразу в работу
+            ReceiptQueue.scope.launch { ReceiptQueue.kick(MonetaApp.instance) }; onClose() }) { Text("Сохранить", color = C.Gold) } },
         dismissButton = { TextButton(onClose) { Text("Отмена", color = C.Dim) } }
     )
 }

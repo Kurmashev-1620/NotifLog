@@ -85,4 +85,26 @@ class ReceiptStuckTest {
         assertTrue(ReceiptAi.netReason(javax.net.ssl.SSLHandshakeException("bad cert")).contains("защищённое соединение"))
         assertTrue(ReceiptAi.netReason(java.net.SocketException("reset")).contains("оборвалось"))
     }
+
+    /** Требование владельца 15.12.2026: сбой не выводит чек из очереди, сколько бы попыток ни было */
+    @Test fun neverFailsOut_manyAttempts_staysQueued() = runBlocking {
+        MonetaApp.instance.prefs.geminiKey = ""
+        val now = System.currentTimeMillis()
+        dao.upsertReceipt(rec("keep1", ReceiptStatus.RETRY, now).copy(attempts = 25))
+        ReceiptQueue.schedule(ctx, "keep1", replace = true)     // в тестах выполняется сразу
+        val r = dao.receipt("keep1")!!
+        assertTrue(r.status, r.status in ReceiptStatus.ACTIVE)
+        assertFalse(r.deleted)
+        assertTrue(r.error, r.error.contains("в очереди"))
+    }
+
+    @Test fun kick_restartsWaiting_notDone() = runBlocking {
+        MonetaApp.instance.prefs.geminiKey = ""
+        val now = System.currentTimeMillis()
+        dao.upsertReceipt(rec("wait1", ReceiptStatus.WAITING_NETWORK, now - 3_600_000))
+        dao.upsertReceipt(rec("done1", ReceiptStatus.CONFIRMED, now - 3_600_000))
+        ReceiptQueue.kick(ctx)
+        assertTrue(dao.receipt("wait1")!!.updatedAt > now - 1000)         // задача выполнена заново
+        assertEquals(ReceiptStatus.CONFIRMED, dao.receipt("done1")!!.status)
+    }
 }

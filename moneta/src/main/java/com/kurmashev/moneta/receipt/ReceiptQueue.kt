@@ -22,6 +22,7 @@ import com.kurmashev.moneta.data.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
@@ -60,7 +61,6 @@ object ReceiptQueue {
         if (live.isEmpty()) ReceiptAi.Tree() else ReceiptAi.Tree(live.map { it.id to it.nameRu }, focus, live.associate { it.id to it.parentId })
     } catch (_: Exception) { ReceiptAi.Tree() }
 
-    private const val MAX_ATTEMPTS = 6
 
     /** Срок одного прохода распознавания (все модели) — чтобы чек не висел «распознаётся» без конца */
     const val RUN_BUDGET_MS = 150_000L
@@ -196,6 +196,34 @@ object ReceiptQueue {
     }
 
     /**
+     * Запустить очередь сейчас (появилась сеть, сохранили ключ, открыли приложение): ждущие чеки — без паузы повтора.
+     * Идущее распознавание не трогаем.
+     */
+    suspend fun kick(ctx: Context) = withContext(Dispatchers.IO) {
+        MonetaApp.dao.receiptsOnce().filter { !it.deleted && it.status in ReceiptStatus.ACTIVE && it.status != ReceiptStatus.PROCESSING }
+            .forEach { schedule(ctx, it.id, replace = true) }
+    }
+
+    /** Страховка раз в час: зависшие — в очередь, ждущие — в работу (даже если приложение не открывали) */
+    fun schedulePeriodic(ctx: Context) {
+        val req = androidx.work.PeriodicWorkRequestBuilder<ReceiptSweepWorker>(1, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("receipt-sweep", androidx.work.ExistingPeriodicWorkPolicy.KEEP, req)
+    }
+
+    /** Пока приложение живо: сеть появилась — очередь сразу в работу, не дожидаясь паузы повтора */
+    fun watchNetwork(ctx: Context) {
+        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        try {
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    scope.launch { try { kotlinx.coroutines.delay(3000); kick(ctx) } catch (_: Exception) {} }
+                }
+            })
+        } catch (_: Exception) {}
+    }
+
+    /**
      * При запуске: незавершённые чеки — снова в работу (процесс могли выгрузить посреди распознавания),
      * осиротевшие файлы без записи в базе (сбой между записью файла и базы) — удалить.
      */
@@ -206,7 +234,8 @@ object ReceiptQueue {
             if (r.status in ReceiptStatus.ACTIVE) {
                 if (r.status == ReceiptStatus.PROCESSING)
                     dao.upsertReceipt(r.copy(status = ReceiptStatus.QUEUED, updatedAt = System.currentTimeMillis()))
-                schedule(ctx, r.id)
+                // открыли приложение — ждущие чеки пробуются сразу, а не через накопившуюся паузу повтора
+                schedule(ctx, r.id, replace = true)
             }
         }
         val known = all.map { it.id }.toHashSet() + dao.allReceiptIds()
@@ -246,7 +275,6 @@ object ReceiptQueue {
         else -> "позиций"
     }
 
-    internal const val MAX = MAX_ATTEMPTS
 }
 
 /** Распознаёт один чек в фоне. Экран для этого не нужен. */
@@ -259,9 +287,10 @@ class ReceiptWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         if (r0.deleted || r0.status !in ReceiptStatus.ACTIVE) return Result.success()   // уже готов, отменён или удалён
         fun now() = System.currentTimeMillis()
         if (prefs.geminiKey.isBlank()) {
-            val r = r0.copy(status = ReceiptStatus.FAILED, error = "Не задан ключ Gemini — «Чек» → ⚙", updatedAt = now())
-            dao.upsertReceipt(r); ReceiptQueue.notify(applicationContext, r, false, 0)
-            return Result.success()
+            // без ключа чек ждёт в очереди; как только ключ сохранят — очередь запускается сразу (ReceiptQueue.kick)
+            val r = r0.copy(status = ReceiptStatus.RETRY, error = "Не задан ключ Gemini — «Чек» → ⚙. Чек ждёт в очереди.", updatedAt = now())
+            dao.upsertReceipt(r)
+            return Result.retry()
         }
         val file = File(r0.imagePath)
         if (!file.exists()) {
@@ -316,17 +345,16 @@ class ReceiptWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             ReceiptQueue.notify(applicationContext, r, true, d.items.size)
             Result.success()
         } catch (e: ReceiptAi.AiException) {
+            // 15.12.2026 (требование владельца): никакой сбой связи, серверов, нейросети или ключа не выводит чек
+            // из очереди — он ждёт и повторяется сам, без предела попыток, пока не распознается
             if (!stillMine()) return Result.success()
-            val last = r.attempts >= ReceiptQueue.MAX
-            if (e.retryable && !last) {
-                val st = if (e.kind == ReceiptAi.Fail.NETWORK) ReceiptStatus.WAITING_NETWORK else ReceiptStatus.RETRY
-                dao.upsertReceipt(r.copy(status = st, error = e.message ?: "", updatedAt = now()))
-                Result.retry()
-            } else {
-                r = r.copy(status = ReceiptStatus.FAILED, error = e.message ?: "Ошибка распознавания", updatedAt = now())
-                dao.upsertReceipt(r); ReceiptQueue.notify(applicationContext, r, false, 0)
-                Result.success()
-            }
+            val st = if (e.kind == ReceiptAi.Fail.NETWORK) ReceiptStatus.WAITING_NETWORK else ReceiptStatus.RETRY
+            val msg = if (e.badKey) "Ключ Gemini не подошёл — исправьте в «Чек» → ⚙. Чек ждёт в очереди и распознается сам."
+                      else e.message ?: "Ошибка распознавания — повторю сам"
+            r = r.copy(status = st, error = msg, updatedAt = now())
+            dao.upsertReceipt(r)
+            if (e.badKey && r.attempts == 1) ReceiptQueue.notify(applicationContext, r, false, 0)
+            Result.retry()
         } catch (e: kotlinx.coroutines.CancellationException) {
             // Android остановил задачу (экономия батареи, лимит фоновой работы): не оставляем «распознаётся» навсегда —
             // чек снова в очереди, WorkManager продолжит сам
@@ -337,10 +365,16 @@ class ReceiptWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             throw e
         } catch (e: Exception) {
             if (!stillMine()) return Result.success()
-            val last = r.attempts >= ReceiptQueue.MAX
-            dao.upsertReceipt(r.copy(status = if (last) ReceiptStatus.FAILED else ReceiptStatus.RETRY,
-                error = "Сбой: ${e.javaClass.simpleName}", updatedAt = now()))
-            if (last) Result.success() else Result.retry()
+            dao.upsertReceipt(r.copy(status = ReceiptStatus.RETRY, error = "Сбой: ${e.javaClass.simpleName} — повторю сам", updatedAt = now()))
+            Result.retry()
         }
+    }
+}
+
+/** Раз в час: страховка очереди чеков (ZENI, 15.12.2026) */
+class ReceiptSweepWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        try { ReceiptQueue.unstick(applicationContext); ReceiptQueue.kick(applicationContext) } catch (_: Exception) {}
+        return Result.success()
     }
 }
