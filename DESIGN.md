@@ -13,7 +13,9 @@
   системный (решение владельца: он всегда переключал на системный).
 - Картинка в шапке главного экрана (`HeaderArt` в `ui/Theme.kt`, 15.12.2026): Слитки, Монеты, Банк, Рост, «Без картинки»;
   по умолчанию — Слитки. Картинки владельца (941×1672) — берётся верх 941×620, низ прозрачный (уходит в фон);
-  `res/drawable-nodpi/header_art_*.webp`, во всю ширину шапки. Выбор из 1.7.8 переводит `HeaderArt.idOf`. Светлые темы — без картинки.
+  `res/drawable-nodpi/header_art_*.webp`, во всю ширину шапки. Выбор из 1.7.8 переводит `HeaderArt.idOf`.
+  Светлые темы — свой набор (`HeaderArt.LIGHT`, `header_light_*.webp`, картинки владельца 15.12.2026): «Под тему» (по умолчанию:
+  Zen — Клён, Arctic — Небо, Sakura — Золото), Золото, Мята, Небо, Клён, «Без картинки»; выбор — `Appearance.headerArtLight`.
 - Палитры оформления (`ui/Theme.kt`, `Palette(...)`): **ZENI Classic** — основная, цвета не меняются (решение владельца
   14.12.2026); остальные восемь — по его концепции (`design/themes/owner-concept-2026-12-14.jpg`): Japanese Zen, Sakura, Arctic
   (светлые), Obsidian, Emerald, Midnight, Monochrome, Cyber (тёмные). Прежние ID переводятся `themeIdOf` (graphite → obsidian,

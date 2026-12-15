@@ -70,10 +70,14 @@ fun AppearanceScreen(onAppIcon: () -> Unit = {}, onBack: () -> Unit) {
             Section("Шапка экранов")
             Segmented(listOf("Цветная" to false, "Минимальная" to true), Appearance.flatHeader) { set { Appearance.flatHeader = it } }
             Section("Картинка в шапке")
-            if (C.isLight) Text("В светлых темах картинка не показывается", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
-            HeaderArt.ALL.chunked(3).forEach { row ->
+            Text(if (C.isLight) "Для светлых тем — свой набор; тёмные темы помнят свой выбор" else "Для тёмных тем; у светлых тем — свой набор",
+                color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+            (if (C.isLight) HeaderArt.LIGHT else HeaderArt.ALL).chunked(3).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { a -> HeaderArtCard(a, a.id == Appearance.headerArt, Modifier.weight(1f)) { set { Appearance.headerArt = a.id } } }
+                    row.forEach { a ->
+                        val sel = if (C.isLight) a.id == Appearance.headerArtLight else a.id == Appearance.headerArt
+                        HeaderArtCard(a, sel, Modifier.weight(1f)) { set { if (C.isLight) Appearance.headerArtLight = a.id else Appearance.headerArt = a.id } }
+                    }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -173,9 +177,10 @@ private fun Mini(p: Palette, modifier: Modifier, short: Boolean = false) {
 @Composable
 private fun HeaderArtCard(a: HeaderArt.Art, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Column(modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black)
+        val res = HeaderArt.preview(a)
+        Box(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(14.dp)).background(C.Bg)
             .border(if (selected) 2.dp else 1.dp, if (selected) C.Gold else C.CardHi, RoundedCornerShape(14.dp))) {
-            if (a.res != null) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(a.res), a.title,
+            if (res != null) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(res), a.title,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
             else Text("—", color = Color.Gray, fontSize = 20.sp, modifier = Modifier.align(Alignment.Center))
             if (selected) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(18.dp).clip(CircleShape).background(C.Gold),

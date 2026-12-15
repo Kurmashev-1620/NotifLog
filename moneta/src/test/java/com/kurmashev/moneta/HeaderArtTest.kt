@@ -10,7 +10,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Картинка в шапке главного экрана (15.12.2026): выбор, значение по умолчанию, светлые темы, сохранение. */
+/** Картинка в шапке главного экрана (15.12.2026): выбор, значение по умолчанию, свой набор у светлых тем, сохранение. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class HeaderArtTest {
@@ -28,8 +28,21 @@ class HeaderArtTest {
         Appearance.themeId = "zeni"; Appearance.headerArt = "rise"
         assertEquals(R.drawable.header_art_rise, HeaderArt.current())
         Appearance.headerArt = "none"; assertNull(HeaderArt.current())
-        Appearance.headerArt = "bars"; Appearance.themeId = "arctic"; assertNull("светлая тема — без картинки", HeaderArt.current())
-        Appearance.themeId = "zeni"; assertNotNull(HeaderArt.current())
+        Appearance.headerArt = "bars"; Appearance.themeId = "zeni"; assertNotNull(HeaderArt.current())
+    }
+
+    @Test fun lightThemes_ownSet_autoMatchesTheme() {
+        assertEquals(listOf("auto", "gold", "mint", "sky", "maple", "none"), HeaderArt.LIGHT.map { it.id })
+        assertEquals("auto", HeaderArt.lightIdOf(null)); assertEquals("auto", HeaderArt.lightIdOf("bars"))
+        Appearance.headerArt = "rise"; Appearance.headerArtLight = "auto"
+        Appearance.themeId = "zen"; assertEquals(R.drawable.header_light_maple, HeaderArt.current())
+        Appearance.themeId = "arctic"; assertEquals(R.drawable.header_light_sky, HeaderArt.current())
+        Appearance.themeId = "sakura"; assertEquals(R.drawable.header_light_gold, HeaderArt.current())
+        Appearance.headerArtLight = "mint"; assertEquals(R.drawable.header_light_mint, HeaderArt.current())
+        Appearance.headerArtLight = "none"; assertNull(HeaderArt.current())
+        // тёмная тема помнит свой выбор
+        Appearance.themeId = "zeni"; assertEquals(R.drawable.header_art_rise, HeaderArt.current())
+        Appearance.headerArt = "bars"; Appearance.headerArtLight = "auto"
     }
 
     @Test fun choice_savedAndLoaded() {
@@ -38,6 +51,9 @@ class HeaderArtTest {
         Appearance.headerArt = "dunes"; Appearance.save()
         assertEquals("dunes", prefs.getString("headerArt", null))
         Appearance.headerArt = "bars"; Appearance.load(); assertEquals("dunes", Appearance.headerArt)
-        Appearance.headerArt = "bars"; Appearance.save(false)
+        assertEquals("auto", Appearance.headerArtLight)
+        Appearance.headerArtLight = "sky"; Appearance.save()
+        Appearance.headerArtLight = "auto"; Appearance.load(); assertEquals("sky", Appearance.headerArtLight)
+        Appearance.headerArt = "bars"; Appearance.headerArtLight = "auto"; Appearance.save(false)
     }
 }

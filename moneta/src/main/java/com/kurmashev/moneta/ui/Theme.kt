@@ -69,7 +69,7 @@ fun themeIdOf(id: String?): String = when (id) {
 
 /**
  * Картинка в шапке главного экрана (картинки владельца 15.12.2026): во всю ширину шапки, за балансом; низ картинки
- * прозрачный — плавно уходит в фон. Картинки тёмные — в светлых темах не показываются.
+ * прозрачный — плавно уходит в фон. У тёмных и светлых тем — свои наборы картинок и свой выбор.
  */
 object HeaderArt {
     data class Art(val id: String, val title: String, val res: Int?)
@@ -86,8 +86,30 @@ object HeaderArt {
     private val OLD = mapOf("vault" to "bars", "chart" to "rise", "columns" to "bank")
     /** Неизвестное значение (например, из копии будущей версии) — картинка по умолчанию */
     fun idOf(id: String?): String = OLD[id] ?: if (id != null && ALL.any { it.id == id }) id else DEFAULT
+
+    /**
+     * Светлые темы — свой набор (картинки владельца 15.12.2026), свой выбор (`Appearance.headerArtLight`).
+     * «Под тему»: Japanese Zen — клён, Arctic — небо, Sakura — золото.
+     */
+    const val AUTO = "auto"
+    val LIGHT = listOf(
+        Art(AUTO, "Под тему", null),
+        Art("gold", "Золото", com.kurmashev.moneta.R.drawable.header_light_gold),
+        Art("mint", "Мята", com.kurmashev.moneta.R.drawable.header_light_mint),
+        Art("sky", "Небо", com.kurmashev.moneta.R.drawable.header_light_sky),
+        Art("maple", "Клён", com.kurmashev.moneta.R.drawable.header_light_maple),
+        Art(NONE, "Без картинки", null)
+    )
+    fun lightIdOf(id: String?): String = if (id != null && LIGHT.any { it.id == id }) id else AUTO
+    /** Картинка «под тему» для светлой палитры */
+    fun forTheme(themeId: String): String = when (themeId) { "zen" -> "maple"; "arctic" -> "sky"; else -> "gold" }
+    /** Что показывает вариант выбора (для «Под тему» — картинка текущей темы) */
+    fun preview(a: Art): Int? = if (a.id == AUTO) LIGHT.first { it.id == forTheme(Appearance.palette.id) }.res else a.res
+
     /** Ресурс для текущей темы; null — ничего не рисовать */
-    fun current(): Int? = if (C.isLight) null else ALL.firstOrNull { it.id == Appearance.headerArt }?.res
+    fun current(): Int? =
+        if (C.isLight) LIGHT.firstOrNull { it.id == Appearance.headerArtLight }?.let { preview(it) }
+        else ALL.firstOrNull { it.id == Appearance.headerArt }?.res
 }
 
 /** Настройки внешнего вида (раздел «Ещё» → «Внешний вид»). Меняются на лету — весь интерфейс перерисовывается. */
@@ -112,7 +134,8 @@ object Appearance {
     var haptics by mutableStateOf(true)            // виброотклик
     var sounds by mutableStateOf(false)            // звук при записи (системный щелчок)
     var game by mutableStateOf(true)               // «Мой прогресс»: уровни, опыт, достижения, задания недели
-    var headerArt by mutableStateOf(HeaderArt.DEFAULT)   // картинка справа в шапке главного экрана (15.12.2026)
+    var headerArt by mutableStateOf(HeaderArt.DEFAULT)   // картинка в шапке главного экрана, тёмные темы (15.12.2026)
+    var headerArtLight by mutableStateOf(HeaderArt.AUTO) // то же для светлых тем
     var lockEnabled by mutableStateOf(false)       // вход по отпечатку / PIN телефона    // счета по валютам или своим порядком
 
     val palette: Palette get() = when (themeId) {
@@ -133,6 +156,7 @@ object Appearance {
         saveAnim = s.getBoolean("saveAnim", true); haptics = s.getBoolean("haptics", true); sounds = s.getBoolean("sounds", false)
         game = s.getBoolean("game", true)
         headerArt = HeaderArt.idOf(s.getString("headerArt", null))
+        headerArtLight = HeaderArt.lightIdOf(s.getString("headerArtLight", null))
         // Переход на бренд ZENI: один раз включаем фирменный вид (потом можно поменять в «Внешнем виде»)
         if (!s.getBoolean("zeniBrand", false)) {
             themeId = "zeni"; coloredAmounts = true; flatHeader = true; softIcons = true
@@ -158,7 +182,7 @@ object Appearance {
         p.edit().putString("iconStyle", iconStyle).putString("iconShape", iconShape).putBoolean("iconOutlined", iconOutlined).putString("theme", themeId).putBoolean("flat", flatHeader).putBoolean("soft", softIcons)
             .putBoolean("calm", calmColors).putString("chart", chart).putBoolean("labels", navLabels)
             .putFloat("scale", fontScale).putBoolean("font", brandFont).putBoolean("accGrouped", accountsGrouped).putBoolean("colored", coloredAmounts).putBoolean("hide", hideAmounts).putBoolean("lock", lockEnabled)
-            .putBoolean("saveAnim", saveAnim).putBoolean("haptics", haptics).putBoolean("sounds", sounds).putBoolean("game", game).putString("headerArt", headerArt).apply()
+            .putBoolean("saveAnim", saveAnim).putBoolean("haptics", haptics).putBoolean("sounds", sounds).putBoolean("game", game).putString("headerArt", headerArt).putString("headerArtLight", headerArtLight).apply()
     }
 }
 
