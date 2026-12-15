@@ -270,11 +270,13 @@ ${compactTree(taxa, focus, parents)}
                         }
                     } catch (e: java.io.IOException) {
                         // таймаут или пропала связь
-                        stats.trail += "$m: " + if (e is java.net.SocketTimeoutException) "таймаут" else "нет связи"
-                        lastProblem = if (e is java.net.SocketTimeoutException) "сервер долго не отвечает" else "нет связи (${e.message})"
+                        // 15.12.2026: настоящая причина видна владельцу — «нет интернета» и «Google недоступен» выглядели одинаково
+                        val why = netReason(e)
+                        stats.trail += "$m: " + if (e is java.net.SocketTimeoutException) "таймаут" else "нет связи ($why)"
+                        lastProblem = if (e is java.net.SocketTimeoutException) "сервер долго не отвечает" else "нет связи ($why)"
                         if (e is java.net.SocketTimeoutException) overloaded++ else network++
                         // без связи нет смысла перебирать модели — ждём сеть
-                        if (e !is java.net.SocketTimeoutException) throw AiException("Нет связи с Gemini — распознаю, когда появится интернет", kind = Fail.NETWORK)
+                        if (e !is java.net.SocketTimeoutException) throw AiException("Нет связи с Gemini: $why. Повторю автоматически.", kind = Fail.NETWORK)
                         break
                     } catch (e: org.json.JSONException) {
                         badJson++; lastProblem = "нейросеть ответила неполностью"; break
@@ -292,6 +294,15 @@ ${compactTree(taxa, focus, parents)}
             else -> AiException("Не получилось распознать: $lastProblem", kind = Fail.MODEL)
         }
     }
+
+    /** Причина сетевой ошибки простыми словами (для владельца и журнала распознавания) */
+    fun netReason(e: java.io.IOException): String = when (e) {
+        is java.net.UnknownHostException -> "адрес Google не найден (нет интернета или его блокирует сеть / DNS)"
+        is java.net.ConnectException -> "соединение отклонено"
+        is javax.net.ssl.SSLException -> "защищённое соединение не установилось (VPN, прокси или время на телефоне)"
+        is java.net.SocketException -> "соединение оборвалось"
+        else -> e.javaClass.simpleName
+    } + (e.message?.takeIf { it.isNotBlank() && e !is java.net.UnknownHostException }?.let { " — " + it.take(80) } ?: "")
 
     private fun post(model: String, key: String, body: ByteArray): String {
         val c = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")

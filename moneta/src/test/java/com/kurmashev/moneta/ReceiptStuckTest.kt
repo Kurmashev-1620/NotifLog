@@ -79,4 +79,10 @@ class ReceiptStuckTest {
         ReceiptQueue.setProgress("p1", null)
         assertFalse(ReceiptQueue.progress.value.containsKey("p1"))
     }
+
+    @Test fun netReason_plainWords() {
+        assertTrue(ReceiptAi.netReason(java.net.UnknownHostException("generativelanguage.googleapis.com")).contains("адрес Google не найден"))
+        assertTrue(ReceiptAi.netReason(javax.net.ssl.SSLHandshakeException("bad cert")).contains("защищённое соединение"))
+        assertTrue(ReceiptAi.netReason(java.net.SocketException("reset")).contains("оборвалось"))
+    }
 }

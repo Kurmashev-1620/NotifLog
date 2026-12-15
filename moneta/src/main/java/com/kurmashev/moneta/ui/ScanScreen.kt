@@ -405,7 +405,8 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onOpenReceipt: (Str
                     Text("Чек сохранён, " + receiptStatusText(rec.status).first, color = C.Text, fontSize = 16.sp)
                 }
                 if (rec.status == ReceiptStatus.PROCESSING) progressLine(rec.id)?.let { Text(it, color = C.Gold, fontSize = 13.sp) }
-                if (rec.error.isNotBlank()) Text(rec.error, color = C.Dim, fontSize = 13.sp)
+                // ошибка остаётся от прошлой попытки, пока идёт новая — подписываем, чтобы не путать с текущим состоянием
+                if (rec.error.isNotBlank()) Text((if (rec.status == ReceiptStatus.PROCESSING) "Прошлая попытка: " else "") + rec.error, color = C.Dim, fontSize = 13.sp)
                 Text("Можно закрыть этот экран и даже приложение — когда чек распознается, придёт уведомление.", color = C.Dim, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ ReceiptQueue.scope.launch { ReceiptQueue.cancel(ctx.applicationContext, rec.id) } }) { Text("Остановить", color = C.Text) }
