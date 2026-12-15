@@ -31,6 +31,8 @@ class ReceiptStuckTest {
     @Before fun setUp() {
         ctx = ApplicationProvider.getApplicationContext()
         WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
+        // при старте приложение само сверяет очередь чеков (reconcile) в фоне — дождаться, иначе гонка с тестом
+        runBlocking { ReceiptQueue.scope.coroutineContext[kotlinx.coroutines.Job]!!.children.forEach { it.join() } }
     }
 
     private fun rec(id: String, status: String, updatedAt: Long) = ReceiptEntity(id = id, date = updatedAt, store = "", total = 0.0,
