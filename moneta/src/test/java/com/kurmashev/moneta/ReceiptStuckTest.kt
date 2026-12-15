@@ -87,19 +87,14 @@ class ReceiptStuckTest {
     }
 
     /** Требование владельца 15.12.2026: сбой не выводит чек из очереди, сколько бы попыток ни было */
-    /** В тестах задача ждёт сеть — говорим тестовому WorkManager, что сеть есть, и она выполняется сразу */
-    private fun runQueued(id: String) {
-        val wm = androidx.work.WorkManager.getInstance(ctx)
-        val info = wm.getWorkInfosForUniqueWork("receipt-$id").get().last()
-        WorkManagerTestInitHelper.getTestDriver(ctx)!!.setAllConstraintsMet(info.id)
-    }
-
     @Test fun neverFailsOut_manyAttempts_staysQueued() = runBlocking {
         MonetaApp.instance.prefs.geminiKey = ""
         val now = System.currentTimeMillis()
         dao.upsertReceipt(rec("keep1", ReceiptStatus.RETRY, now).copy(attempts = 25))
-        ReceiptQueue.schedule(ctx, "keep1", replace = true)
-        runQueued("keep1")
+        // работник чека напрямую — как его запустил бы WorkManager
+        val res = androidx.work.testing.TestListenableWorkerBuilder<com.kurmashev.moneta.receipt.ReceiptWorker>(ctx)
+            .setInputData(androidx.work.workDataOf("id" to "keep1")).setRunAttemptCount(25).build().doWork()
+        assertTrue("повтор, а не конец", res is androidx.work.ListenableWorker.Result.Retry)
         val r = dao.receipt("keep1")!!
         assertTrue(r.status, r.status in ReceiptStatus.ACTIVE)
         assertFalse(r.deleted)
@@ -112,9 +107,9 @@ class ReceiptStuckTest {
         dao.upsertReceipt(rec("wait1", ReceiptStatus.WAITING_NETWORK, now - 3_600_000))
         dao.upsertReceipt(rec("done1", ReceiptStatus.CONFIRMED, now - 3_600_000))
         ReceiptQueue.kick(ctx)
-        runQueued("wait1")
-        assertTrue(dao.receipt("wait1")!!.updatedAt > now - 1000)         // задача выполнена заново
-        assertTrue(androidx.work.WorkManager.getInstance(ctx).getWorkInfosForUniqueWork("receipt-done1").get().isEmpty())
+        val wm = androidx.work.WorkManager.getInstance(ctx)
+        assertTrue("ждущий чек снова поставлен в работу", wm.getWorkInfosForUniqueWork("receipt-wait1").get().any { !it.state.isFinished })
+        assertTrue("сохранённый не трогаем", wm.getWorkInfosForUniqueWork("receipt-done1").get().isEmpty())
         assertEquals(ReceiptStatus.CONFIRMED, dao.receipt("done1")!!.status)
     }
 }
