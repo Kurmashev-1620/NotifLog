@@ -16,6 +16,10 @@ import org.robolectric.annotation.Config
 class HeaderArtTest {
     private val prefs get() = MonetaApp.instance.getSharedPreferences("appearance", 0)
 
+    // фон приложения (Backdrop) у ZENI Classic скрывает картинку в шапке — здесь проверяем саму картинку
+    @org.junit.Before fun noBackdrop() { com.kurmashev.moneta.ui.Backdrop.update("zeni") { it.copy(on = false) } }
+    @org.junit.After fun resetBackdrop() { prefs.edit().remove("backdrop").commit(); com.kurmashev.moneta.ui.Backdrop.load() }
+
     @Test fun ids_defaultAndUnknown() {
         assertEquals(listOf("bars", "dunes", "bank", "rise", "none"), HeaderArt.ALL.map { it.id })
         assertEquals("bars", HeaderArt.idOf(null)); assertEquals("bars", HeaderArt.idOf("из-будущей-версии"))
