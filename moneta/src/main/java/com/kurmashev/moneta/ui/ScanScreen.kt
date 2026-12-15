@@ -145,7 +145,8 @@ fun ScanScreen(onOpen: (String) -> Unit, onDups: () -> Unit = {}) {
         RFilter.ARCHIVE -> archive
     }
 
-    Column(Modifier.fillMaxSize()) {
+    val bgAnchor = rememberBackdropAnchor()
+    Column(Modifier.fillMaxSize().backdropRoot(bgAnchor)) {
         Box(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
                 .background(C.Header).statusBarsPadding().padding(vertical = 14.dp)
@@ -154,7 +155,7 @@ fun ScanScreen(onOpen: (String) -> Unit, onDups: () -> Unit = {}) {
             IconButton({ settings = true }, Modifier.align(Alignment.CenterEnd)) { Icon(Icons.Filled.Settings, "Настройки нейросети", tint = C.Text) }
         }
         val scanList = androidx.compose.foundation.lazy.rememberLazyListState()
-        LazyColumn(Modifier.fillMaxSize().backdrop(scanList), state = scanList,
+        LazyColumn(Modifier.fillMaxSize().backdropList(bgAnchor, scanList), state = scanList,
             contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (key.isEmpty()) item { KeySetup { key = it } }
             else {

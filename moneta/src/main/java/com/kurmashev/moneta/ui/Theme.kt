@@ -192,7 +192,8 @@ object Appearance {
 object C {
     private val t get() = Appearance.palette
     val Bg get() = Color(t.bg)
-    val Header get() = if (Appearance.flatHeader) Color(t.bg) else Color(t.header)
+    // при фоне приложения шапки прозрачны: заголовок и фильтры лежат поверх фона, а не на чёрной плашке (BG-001)
+    val Header get() = if (Backdrop.active) Color.Transparent else if (Appearance.flatHeader) Color(t.bg) else Color(t.header)
     // при декоративном фоне карточки слегка прозрачны (ТЗ Adaptive Background 4): фон виден, текст читается
     val Card get() = if (Backdrop.active) Color(t.card).copy(alpha = 0.84f) else Color(t.card)
     val CardHi get() = Color(t.cardHi)

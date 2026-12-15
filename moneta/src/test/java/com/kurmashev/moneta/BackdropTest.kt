@@ -86,4 +86,22 @@ class BackdropTest {
         val l2 = Backdrop.layout(-1500f, 5200f, 2000f, 1080f, 941, 529, 941, 680)
         assertEquals(5200f, l2.bottomY, 0f); assertEquals(l.bottomH, l2.bottomH, 0f)
     }
+
+    /** BG-001: фон — от верха экрана (под заголовком и фильтрами), низ — в конце содержимого списка */
+    @Test fun bg001_rootLayer_startsAtScreenTop_notUnderHeader() {
+        // «Операции»: заголовок и фильтры 200 px, список начинается ниже; страница списка 1500 px
+        val (top, bottom) = Backdrop.rootPage(0f, 1500f, listTopInRoot = 200f)
+        assertEquals("в начале фон у верхнего края экрана, а не под заголовком", 0f, top, 0f)
+        assertEquals(1700f, bottom, 0f)
+        // прокрутили на 600: фон уходит вверх вместе со страницей (рисуется только в границах экрана — clipRect)
+        val (t2, b2) = Backdrop.rootPage(-600f, 900f, 200f)
+        assertEquals(-600f, t2, 0f); assertEquals(1100f, b2, 0f)
+    }
+
+    @Test fun bg001_headersTransparent_onlyWithBackground() {
+        Appearance.themeId = "zeni"; Backdrop.update("zeni") { Backdrop.Cfg("vault") }
+        assertEquals("заголовок и фильтры поверх фона, без чёрной плашки", 0f, C.Header.alpha, 0f)
+        Backdrop.update("zeni") { it.copy(on = false) }
+        assertEquals(1f, C.Header.alpha, 0f)
+    }
 }

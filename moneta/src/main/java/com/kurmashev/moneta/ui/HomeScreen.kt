@@ -138,9 +138,10 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
     val incSum = periodOps.filter { it.type == OpType.INCOME }.sumOf { it.amountBase }
     val maxShare = slices.maxOfOrNull { it.share } ?: 1.0
 
-    Box(Modifier.fillMaxSize().background(C.Bg)) {
+    val bgAnchor = rememberBackdropAnchor()
+    Box(Modifier.fillMaxSize().background(C.Bg).backdropRoot(bgAnchor)) {
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
-        LazyColumn(Modifier.fillMaxSize().backdrop(list), state = list, contentPadding = PaddingValues(bottom = Z.fabSafe)) {
+        LazyColumn(Modifier.fillMaxSize().backdropList(bgAnchor, list), state = list, contentPadding = PaddingValues(bottom = Z.fabSafe)) {
             // ---- Баланс ----
             item {
               // Картинка в шапке — под содержимым, во всю ширину и высоту шапки (вместе со строкой состояния);

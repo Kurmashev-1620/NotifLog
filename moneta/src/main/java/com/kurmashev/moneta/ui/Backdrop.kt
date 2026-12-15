@@ -10,6 +10,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.res.imageResource
@@ -28,7 +31,7 @@ import org.json.JSONObject
  * Верх и низ рисуются в исходных пропорциях (масштаб только по ширине экрана), поэтому украшения не деформируются;
  * прозрачные края сегментов накладываются на середину — стыков нет при любой высоте страницы.
  *
- * Фон рисуется под содержимым прокручиваемого списка (Modifier.backdrop) и считает полную высоту страницы:
+ * Фон — нижний слой корневого контейнера экрана (Modifier.backdropRoot, BG-001), считает полную высоту страницы:
  * верх — в начале страницы, низ — в самом конце, середина растёт и сжимается при раскрытии категорий.
  * Положение читается в фазе рисования — при прокрутке нет перекомпоновки, большой картинки на всю страницу нет,
  * три небольших изображения декодируются один раз (imageResource кэширует).
@@ -155,6 +158,52 @@ object Backdrop {
     }
 }
 
+/**
+ * BG-001 (15.12.2026): фон рисовался `drawBehind` на самом списке — этот слой не обрезается границами списка, поэтому при
+ * прокрутке верхний сегмент (отрицательная координата) ложился ПОВЕРХ заголовка и фильтров, нарисованных раньше, и фон
+ * начинался под заголовком. Теперь фон — отдельный нижний слой корневого контейнера экрана (`backdropRoot`), обрезанный
+ * его границами; список лишь сообщает положение страницы (`backdropList`). Слои: цвет темы → фон → содержимое →
+ * заголовки и фильтры → нижняя панель (Scaffold). Фон не принимает нажатий — это только рисование.
+ */
+class BackdropAnchor {
+    internal var lazy: LazyListState? = null
+    internal var scroll: ScrollState? = null
+    internal val seen = HashMap<Int, Int>()
+    internal var rootY by mutableStateOf(0f)
+    internal var listY by mutableStateOf(0f)
+    internal var listH by mutableStateOf(0f)
+}
+
+@Composable
+fun rememberBackdropAnchor(): BackdropAnchor = remember { BackdropAnchor() }
+
+/** Начало и конец страницы в координатах корня экрана: верх фона — у верха экрана, низ — в конце содержимого */
+fun Backdrop.rootPage(extentTop: Float, extentBottom: Float, listTopInRoot: Float): Pair<Float, Float> =
+    extentTop to (listTopInRoot + extentBottom)
+
+/** Нижний слой корневого контейнера экрана: фон во весь экран, обрезан его границами, под всеми дочерними элементами */
+fun Modifier.backdropRoot(a: BackdropAnchor): Modifier = composed {
+    val bg = Backdrop.current() ?: return@composed this
+    val segs = rememberSegs(bg)
+    val alpha = Backdrop.alpha()
+    this.onGloballyPositioned { a.rootY = it.positionInRoot().y }.drawBehind {
+        val listTop = a.listY - a.rootY
+        val (top, bottom) = when {
+            a.lazy != null -> Backdrop.lazyExtent(a.lazy!!, a.seen, a.listH).let { (t, b) -> Backdrop.rootPage(t, b, listTop) }
+            a.scroll != null -> a.scroll!!.let { sc -> Backdrop.rootPage(-sc.value.toFloat(), a.listH + sc.maxValue - sc.value, listTop) }
+            else -> 0f to size.height
+        }
+        clipRect { with(Backdrop) { paint(segs.top, segs.center, segs.bottom, top, bottom, alpha) } }
+    }
+}
+
+/** Прокручиваемый список экрана сообщает фону своё положение (сам ничего не рисует) */
+fun Modifier.backdropList(a: BackdropAnchor, state: LazyListState): Modifier =
+    this.onGloballyPositioned { a.lazy = state; a.scroll = null; a.listY = it.positionInRoot().y; a.listH = it.size.height.toFloat() }
+
+fun Modifier.backdropList(a: BackdropAnchor, state: ScrollState): Modifier =
+    this.onGloballyPositioned { a.scroll = state; a.lazy = null; a.listY = it.positionInRoot().y; a.listH = it.size.height.toFloat() }
+
 /** Изображения выбранного фона: декодируются один раз и живут, пока фон не сменят */
 private class Segs(val top: ImageBitmap, val center: ImageBitmap, val bottom: ImageBitmap)
 
@@ -164,33 +213,10 @@ private fun rememberSegs(bg: Backdrop.Bg): Segs {
     return remember(t, c, b) { Segs(t, c, b) }
 }
 
-/** Фон под прокручиваемым списком (LazyColumn): следует за всей длиной страницы */
-fun Modifier.backdrop(state: LazyListState): Modifier = composed {
-    val bg = Backdrop.current() ?: return@composed this
-    val segs = rememberSegs(bg)
-    val a = Backdrop.alpha()
-    val seen = remember(state) { HashMap<Int, Int>() }
-    drawBehind {
-        val (top, bottom) = Backdrop.lazyExtent(state, seen, size.height)
-        with(Backdrop) { paint(segs.top, segs.center, segs.bottom, top, bottom, a) }
-    }
-}
-
-/** Фон под прокручиваемой колонкой (verticalScroll): ставить в цепочке ДО verticalScroll */
-fun Modifier.backdrop(state: ScrollState): Modifier = composed {
-    val bg = Backdrop.current() ?: return@composed this
-    val segs = rememberSegs(bg)
-    val a = Backdrop.alpha()
-    drawBehind {
-        val top = -state.value.toFloat()
-        with(Backdrop) { paint(segs.top, segs.center, segs.bottom, top, top + size.height + state.maxValue, a) }
-    }
-}
-
 /** Фон неподвижного экрана */
 fun Modifier.backdrop(): Modifier = composed {
     val bg = Backdrop.current() ?: return@composed this
     val segs = rememberSegs(bg)
     val a = Backdrop.alpha()
-    drawBehind { with(Backdrop) { paint(segs.top, segs.center, segs.bottom, 0f, size.height, a) } }
+    drawBehind { clipRect { with(Backdrop) { paint(segs.top, segs.center, segs.bottom, 0f, size.height, a) } } }
 }

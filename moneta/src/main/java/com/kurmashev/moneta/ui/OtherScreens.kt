@@ -105,7 +105,8 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
             .mapValues { (_, v) -> v.sortedByDescending { if (it is OperationEntity) it.date else (it as TransferEntity).date } }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    val bgAnchor = rememberBackdropAnchor()
+    Column(Modifier.fillMaxSize().backdropRoot(bgAnchor)) {
         Row(Modifier.fillMaxWidth().background(C.Header).statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text("Операции", color = C.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -163,7 +164,7 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
             dismissButton = { TextButton({ tripBulkAsk = false }) { Text("Отмена", color = C.Dim) } })
         if (days.isEmpty()) { Empty("Ничего не найдено", "Измените запрос или сбросьте фильтры"); return@Column }
         val opsList = androidx.compose.foundation.lazy.rememberLazyListState()
-        LazyColumn(Modifier.fillMaxSize().backdrop(opsList), state = opsList, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().backdropList(bgAnchor, opsList), state = opsList, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             days.forEach { (day, all) ->
                 val list = all.filterIsInstance<OperationEntity>()
                 item(key = "d$day") {
@@ -224,9 +225,10 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
     var dragDy by remember { mutableFloatStateOf(0f) }
     val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { ROW_H.dp.toPx() }
 
-    Box(Modifier.fillMaxSize()) {
+    val bgAnchor = rememberBackdropAnchor()
+    Box(Modifier.fillMaxSize().backdropRoot(bgAnchor)) {
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
-        LazyColumn(Modifier.fillMaxSize().backdrop(list), state = list, contentPadding = PaddingValues(bottom = Z.fabSafe)) {
+        LazyColumn(Modifier.fillMaxSize().backdropList(bgAnchor, list), state = list, contentPadding = PaddingValues(bottom = Z.fabSafe)) {
             item {
                 Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -593,10 +595,11 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
     var confirm by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize()) {
+    val bgAnchor = rememberBackdropAnchor()
+    Column(Modifier.fillMaxSize().backdropRoot(bgAnchor)) {
         ScreenTitle("Ещё")
         val moreScroll = androidx.compose.foundation.rememberScrollState()
-        Column(Modifier.fillMaxSize().backdrop(moreScroll).verticalScroll(moreScroll).padding(12.dp)) {
+        Column(Modifier.fillMaxSize().backdropList(bgAnchor, moreScroll).verticalScroll(moreScroll).padding(12.dp)) {
             // ТЗ этап 2: «Ещё» по функциональным группам — те же пункты, ничего не убрано
             val p = MonetaApp.instance.prefs
             MoreGroup("Учёт") {

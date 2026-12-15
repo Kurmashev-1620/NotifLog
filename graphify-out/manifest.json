@@ -36,9 +36,9 @@
     "semantic_hash": "794669d78aef1dd5c7d889ef618b311a"
   },
   "moneta/build.gradle.kts": {
-    "mtime": 1797352088.7872703,
-    "seen": 1797352091.6889687,
-    "ast_hash": "416f03ca2a8a9ab3f31961d8c41ce1ac",
+    "mtime": 1797353767.4023023,
+    "seen": 1797353783.4851203,
+    "ast_hash": "317323029c44e0c0a1384540ee66877d",
     "semantic_hash": ""
   },
   "moneta/schemas/com.kurmashev.moneta.data.AppDb/10.json": {
@@ -594,9 +594,9 @@
     "semantic_hash": "2e746e10ddfa45c7d82a50afba1dc932"
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/CollectionScreen.kt": {
-    "mtime": 1797352019.166723,
-    "seen": 1797352091.6891043,
-    "ast_hash": "25348821629ea639e3c2b56af60eacc5",
+    "mtime": 1797353747.8392045,
+    "seen": 1797353783.4853404,
+    "ast_hash": "2eaafe319bb7c3941c1ea12af0a87122",
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/ConvertDialog.kt": {
@@ -642,9 +642,9 @@
     "semantic_hash": "317d7546f8c4b8f1476edee358345857"
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/HomeScreen.kt": {
-    "mtime": 1797352019.1653233,
-    "seen": 1797352091.6891146,
-    "ast_hash": "c03382145c958f6ef4d6885760d3b601",
+    "mtime": 1797353735.510718,
+    "seen": 1797353783.485364,
+    "ast_hash": "db662dd26c6b495879b0092b884d2ef9",
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/IconLibrary.kt": {
@@ -684,9 +684,9 @@
     "semantic_hash": "a75281b54e4950b6b54828fcf13b4432"
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/OtherScreens.kt": {
-    "mtime": 1797352019.1657717,
-    "seen": 1797352091.6891248,
-    "ast_hash": "8c33bbdfcb28e9fcaaec5140840bfff5",
+    "mtime": 1797353747.8377705,
+    "seen": 1797353783.485376,
+    "ast_hash": "6384cef56df27c0d41cf9a71e663b201",
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/PurposeDialog.kt": {
@@ -726,9 +726,9 @@
     "semantic_hash": "fc9eb4f6bd42a45ae848bfcf43ea9a2c"
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/ScanScreen.kt": {
-    "mtime": 1797352019.1663055,
-    "seen": 1797352091.689135,
-    "ast_hash": "59a59a9e39a98cb7d899eaa284809e77",
+    "mtime": 1797353747.8388402,
+    "seen": 1797353783.485387,
+    "ast_hash": "3ab04731d4c6540fd57fdbde2966e09a",
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/SmartReview.kt": {
@@ -744,9 +744,9 @@
     "semantic_hash": "85749a95c5c149068109bb4618db97c3"
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/Theme.kt": {
-    "mtime": 1797352019.1648846,
-    "seen": 1797352091.6891391,
-    "ast_hash": "bd1eee48f6015f22171d32d54da47987",
+    "mtime": 1797353735.5101995,
+    "seen": 1797353783.485392,
+    "ast_hash": "9c5ec8c57550b4ab9ba9fd7ff8077d82",
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/TransferScreen.kt": {
@@ -1416,9 +1416,9 @@
     "semantic_hash": ""
   },
   "moneta/src/test/java/com/kurmashev/moneta/HeaderArtTest.kt": {
-    "mtime": 1797324541.1376088,
-    "seen": 1797324544.1320362,
-    "ast_hash": "9adaaebf2e16f1133a3b1b9d698f9b49",
+    "mtime": 1797352344.2947662,
+    "seen": 1797353783.4854376,
+    "ast_hash": "a435eda4e713b526d403553a616be0f4",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/header_art_bank.webp": {
@@ -1476,15 +1476,15 @@
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/Backdrop.kt": {
-    "mtime": 1797351998.9880936,
-    "seen": 1797352091.6890972,
-    "ast_hash": "65026f5fe006c9fd58cdf1770c47805c",
+    "mtime": 1797353735.509484,
+    "seen": 1797353783.485321,
+    "ast_hash": "22ea9deca85d125bbe407c84009bdc04",
     "semantic_hash": ""
   },
   "moneta/src/test/java/com/kurmashev/moneta/BackdropTest.kt": {
-    "mtime": 1797352066.4375184,
-    "seen": 1797352091.6891587,
-    "ast_hash": "347543afe8c9f235a6235be29888e6c0",
+    "mtime": 1797353767.401559,
+    "seen": 1797353783.4854112,
+    "ast_hash": "7773c539ed6131d447285cbad1d33515",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_zeni_candles_bottom.webp": {

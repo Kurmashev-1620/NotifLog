@@ -108,10 +108,11 @@ internal fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (
     var filter by rememberSaveable { mutableStateOf(0) }        // 0 все, 1 новые, 2 подтверждённые, 3 с покупками
     var query by rememberSaveable { mutableStateOf("") }
     val now = remember { System.currentTimeMillis() }
-    Column(Modifier.fillMaxSize().background(C.Bg)) {
+    val bgAnchor = rememberBackdropAnchor()
+    Column(Modifier.fillMaxSize().background(C.Bg).backdropRoot(bgAnchor)) {
         ZeniTop("Коллекция", "моя база покупок", onBack)
         val colScroll = rememberScrollState()
-        Column(Modifier.weight(1f).fillMaxWidth().backdrop(colScroll).verticalScroll(colScroll).padding(horizontal = 14.dp, vertical = 6.dp),
+        Column(Modifier.weight(1f).fillMaxWidth().backdropList(bgAnchor, colScroll).verticalScroll(colScroll).padding(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (d != null) {
                 // магазины, товары и наблюдения цен — одной строкой сверху (макет A1)
