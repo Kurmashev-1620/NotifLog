@@ -217,10 +217,14 @@ ${compactTree(taxa, focus, parents)}
      * rounds — сколько кругов по моделям. В фоне достаточно одного: повтор с паузой делает WorkManager,
      * поэтому чек не висит 90 секунд на последовательных попытках.
      */
+    /**
+     * budgetMs — общий срок на весь перебор моделей (15.12.2026: чек висел «распознаётся» 10–20 минут — пять моделей
+     * по 15 с соединения и 60 с ответа). Срок вышел — новый запрос не начинается, ошибка «долго не отвечает» с повтором.
+     */
     suspend fun recognizeFull(
         apiKey: String, model: String, jpeg: ByteArray, categories: List<String>, rounds: Int,
         onStatus: (String) -> Unit = {}, stats: Stats = Stats(),
-        tree: Tree = Tree()
+        tree: Tree = Tree(), budgetMs: Long = Long.MAX_VALUE
     ): Result = withContext(Dispatchers.IO) {
         val started = System.currentTimeMillis()
         val b64 = java.util.Base64.getEncoder().encodeToString(jpeg)
@@ -232,11 +236,14 @@ ${compactTree(taxa, focus, parents)}
         var network = 0
         var badJson = 0
         var quota = 0
-        for (round in 0 until rounds) {
+        var outOfTime = false
+        fun late() = System.currentTimeMillis() - started > budgetMs
+        loop@ for (round in 0 until rounds) {
             if (round > 0) { onStatus("Серверы Google заняты, пробую ещё раз…"); delay(4000) }
             for (m in models) {
                 if (m in gone) continue
-                onStatus(if (round == 0 && m == models.first()) "Нейросеть читает чек…" else "Пробую другую модель: $m…")
+                if (late()) { outOfTime = true; break@loop }
+                onStatus(if (round == 0 && m == models.first()) "Gemini читает чек ($m)" else "Пробую другую модель: $m")
                 var attempt = 0
                 while (attempt < 2) {
                     attempt++
@@ -275,7 +282,9 @@ ${compactTree(taxa, focus, parents)}
                 }
             }
         }
+        if (outOfTime) stats.trail += "срок ${budgetMs / 1000} с вышел"
         throw when {
+            outOfTime && quota == 0 -> AiException("Gemini долго не отвечает (${(System.currentTimeMillis() - started) / 1000} с). Фото сохранено — повторю сам.", kind = Fail.OVERLOADED)
             quota > 0 && overloaded == 0 -> AiException("Закончился бесплатный лимит запросов Gemini. Обычно он обновляется через минуту, суточный — на следующий день.", kind = Fail.QUOTA)
             overloaded > 0 -> AiException("Серверы Gemini сейчас перегружены или долго отвечают. Фото сохранено — повторю сам.", kind = Fail.OVERLOADED)
             badJson > 0 -> AiException("Нейросеть ответила неполностью", kind = Fail.BAD_RESPONSE)
@@ -290,7 +299,7 @@ ${compactTree(taxa, focus, parents)}
         try {
             c.requestMethod = "POST"
             c.connectTimeout = 15_000
-            c.readTimeout = 60_000
+            c.readTimeout = 50_000
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
             c.setRequestProperty("x-goog-api-key", key)

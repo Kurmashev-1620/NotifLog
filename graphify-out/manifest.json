@@ -36,9 +36,9 @@
     "semantic_hash": "794669d78aef1dd5c7d889ef618b311a"
   },
   "moneta/build.gradle.kts": {
-    "mtime": 1797329438.3985782,
-    "seen": 1797329441.6924815,
-    "ast_hash": "54651303b6e0b51ceb18061d5155107d",
+    "mtime": 1797346304.5805318,
+    "seen": 1797346306.7728946,
+    "ast_hash": "2bb0878a20ed06c28e203c40da6a38d3",
     "semantic_hash": ""
   },
   "moneta/schemas/com.kurmashev.moneta.data.AppDb/10.json": {
@@ -474,10 +474,10 @@
     "semantic_hash": "0b4a577338ecb5322302ebf9c764519d"
   },
   "moneta/src/main/java/com/kurmashev/moneta/receipt/ReceiptAi.kt": {
-    "mtime": 1797245466.2289934,
-    "seen": 1797312752.0553083,
-    "ast_hash": "c2b944cbe9cb4ea67fb1cf50d95f5b80",
-    "semantic_hash": "c2b944cbe9cb4ea67fb1cf50d95f5b80"
+    "mtime": 1797346248.4156017,
+    "seen": 1797346306.7729926,
+    "ast_hash": "262c4018c4dd6ffd7f704aff4676da57",
+    "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/receipt/ReceiptBankMatch.kt": {
     "mtime": 1797245013.0240166,
@@ -522,10 +522,10 @@
     "semantic_hash": "46f9d2423b8a2cdbfebb8a563c893547"
   },
   "moneta/src/main/java/com/kurmashev/moneta/receipt/ReceiptQueue.kt": {
-    "mtime": 1797245013.0240166,
-    "seen": 1797312752.0553157,
-    "ast_hash": "aff766b49d115b07f975cea28ee9a581",
-    "semantic_hash": "aff766b49d115b07f975cea28ee9a581"
+    "mtime": 1797346258.6818275,
+    "seen": 1797346306.7730021,
+    "ast_hash": "bcc76cbbc5e6e8e527ce34220be3eba8",
+    "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/receipt/ReceiptSaver.kt": {
     "mtime": 1797245013.0240166,
@@ -726,10 +726,10 @@
     "semantic_hash": "fc9eb4f6bd42a45ae848bfcf43ea9a2c"
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/ScanScreen.kt": {
-    "mtime": 1797245466.2289934,
-    "seen": 1797312752.0553448,
-    "ast_hash": "dee9e1fb06e8b47d0aa36f147cfc87db",
-    "semantic_hash": "dee9e1fb06e8b47d0aa36f147cfc87db"
+    "mtime": 1797346264.8853683,
+    "seen": 1797346306.7730608,
+    "ast_hash": "a3bbc4ec0c751ee38142b9d8dcae4757",
+    "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/SmartReview.kt": {
     "mtime": 1797245013.024421,
@@ -1467,6 +1467,12 @@
     "mtime": 1797324518.4438004,
     "seen": 1797324544.1320684,
     "ast_hash": "471e52a0f5f702df75dcde8c0bba03d6",
+    "semantic_hash": ""
+  },
+  "moneta/src/test/java/com/kurmashev/moneta/ReceiptStuckTest.kt": {
+    "mtime": 1797346286.9251752,
+    "seen": 1797346306.7731109,
+    "ast_hash": "2fccadd176c5a6e97a09faa436723424",
     "semantic_hash": ""
   }
 }

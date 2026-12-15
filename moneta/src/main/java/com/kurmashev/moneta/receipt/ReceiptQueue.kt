@@ -62,6 +62,33 @@ object ReceiptQueue {
 
     private const val MAX_ATTEMPTS = 6
 
+    /** Срок одного прохода распознавания (все модели) — чтобы чек не висел «распознаётся» без конца */
+    const val RUN_BUDGET_MS = 150_000L
+    /** «распознаётся» дольше этого, а распознавание в приложении не идёт — задачу остановил Android: перезапуск */
+    const val STUCK_MS = 4 * 60_000L
+
+    /** Ход распознавания для экрана: что делается сейчас и с какого момента (только пока идёт в этом процессе) */
+    data class Progress(val text: String, val startedAt: Long, val attempt: Int)
+    val progress = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Progress>>(emptyMap())
+    internal fun setProgress(id: String, p: Progress?) {
+        progress.value = if (p == null) progress.value - id else progress.value + (id to p)
+    }
+
+    /** Чек числится «распознаётся», но распознавание не идёт и давно не обновлялся — завис */
+    fun isStuck(r: ReceiptEntity, now: Long, running: Set<String>): Boolean =
+        !r.deleted && r.status == ReceiptStatus.PROCESSING && r.id !in running && now - r.updatedAt > STUCK_MS
+
+    /** Зависшие чеки — снова в очередь (вызывается с экрана «Чек»); финансовых данных не касается */
+    suspend fun unstick(ctx: Context) = withContext(Dispatchers.IO) {
+        val dao = MonetaApp.dao
+        val now = System.currentTimeMillis()
+        val running = progress.value.keys
+        dao.receiptsOnce().filter { isStuck(it, now, running) }.forEach { r ->
+            dao.upsertReceipt(r.copy(status = ReceiptStatus.QUEUED, error = "Распознавание прервалось — запущено заново", updatedAt = now))
+            schedule(ctx, r.id, replace = true)
+        }
+    }
+
     fun dir(ctx: Context) = File(ctx.filesDir, "receipts").apply { mkdirs() }
     fun originalFile(ctx: Context, id: String) = File(dir(ctx), "$id-orig.jpg")
     fun processedFile(ctx: Context, id: String) = File(dir(ctx), "$id.jpg")
@@ -241,18 +268,31 @@ class ReceiptWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             dao.upsertReceipt(r0.copy(status = ReceiptStatus.FAILED, error = "Файл фото не найден", updatedAt = now()))
             return Result.success()
         }
-        var r = r0.copy(status = ReceiptStatus.PROCESSING, attempts = r0.attempts + 1, updatedAt = now())
+        val r = r0.copy(status = ReceiptStatus.PROCESSING, attempts = r0.attempts + 1, updatedAt = now())
         dao.upsertReceipt(r)
+        val startedAt = now()
+        ReceiptQueue.setProgress(id, ReceiptQueue.Progress("Готовлю запрос", startedAt, r.attempts))
         // 1.7.x: справочник категорий «id | название» — без сумм, счетов и истории
         val cats = dao.categoriesOnce().filter { it.type == OpType.EXPENSE && it.parentId == null }.map { "${it.id} | ${it.name}" }
         // Пока нейросеть думала, пользователь мог остановить распознавание, заполнить чек вручную или удалить его —
         // тогда результат не записываем поверх его решения
         suspend fun stillMine() = dao.receipt(id)?.let { !it.deleted && it.status == ReceiptStatus.PROCESSING } == true
         val stats = ReceiptAi.Stats()
+        return try { work(id, r, file, cats, startedAt, stats) { stillMine() } } finally { ReceiptQueue.setProgress(id, null) }
+    }
+
+    private suspend fun work(id: String, r0: ReceiptEntity, file: File, cats: List<String>, startedAt: Long, stats: ReceiptAi.Stats,
+                             stillMine: suspend () -> Boolean): Result {
+        val dao = MonetaApp.dao
+        val prefs = MonetaApp.instance.prefs
+        fun now() = System.currentTimeMillis()
+        var r = r0
         return try {
             val tree = ReceiptQueue.promptTaxa()
             val res = try {
-                ReceiptAi.recognizeFull(prefs.geminiKey, prefs.geminiModel, file.readBytes(), cats, rounds = 1, stats = stats, tree = tree)
+                ReceiptAi.recognizeFull(prefs.geminiKey, prefs.geminiModel, file.readBytes(), cats, rounds = 1, stats = stats, tree = tree,
+                    budgetMs = ReceiptQueue.RUN_BUDGET_MS,
+                    onStatus = { ReceiptQueue.setProgress(id, ReceiptQueue.Progress(it, startedAt, r.attempts)) })
             } catch (e: Exception) { RecognitionLog.recordRun(applicationContext, id, stats, ""); throw e }
             RecognitionLog.recordRun(applicationContext, id, stats, res.model)
             if (!stillMine()) return Result.success()
@@ -288,6 +328,12 @@ class ReceiptWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 Result.success()
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
+            // Android остановил задачу (экономия батареи, лимит фоновой работы): не оставляем «распознаётся» навсегда —
+            // чек снова в очереди, WorkManager продолжит сам
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                if (stillMine()) dao.upsertReceipt(r.copy(status = ReceiptStatus.QUEUED,
+                    error = "Android приостановил распознавание — продолжится автоматически", updatedAt = now()))
+            }
             throw e
         } catch (e: Exception) {
             if (!stillMine()) return Result.success()

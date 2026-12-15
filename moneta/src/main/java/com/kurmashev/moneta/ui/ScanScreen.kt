@@ -87,6 +87,8 @@ fun ScanScreen(onOpen: (String) -> Unit, onDups: () -> Unit = {}) {
     val dupCount = remember(receipts) { val d = DupDecisions.all(); ReceiptDup.pairs(receipts) { a, b -> DupDecisions.isDifferent(a, b, d) }.size }
     // RECEIPT-003: очень похожий снимок — спросить, отправлять ли в нейросеть
     var similar by remember { mutableStateOf<ReceiptQueue.Added.Similar?>(null) }
+    // 15.12.2026: чек «распознаётся», а распознавание не идёт (задачу остановил Android) — перезапустить
+    LaunchedEffect(Unit) { while (true) { try { ReceiptQueue.unstick(ctx.applicationContext) } catch (_: Exception) {}; kotlinx.coroutines.delay(30_000) } }
 
     fun add(uri: Uri) {
         saving++
@@ -331,7 +333,10 @@ private fun KeyDialog(onClose: () -> Unit) {
 
 @Composable
 private fun ReceiptRow(r: ReceiptEntity, onClick: () -> Unit) {
-    val (st, col) = receiptStatusText(r.status)
+    val (st0, col) = receiptStatusText(r.status)
+    // ход распознавания (15.12.2026): что делается и сколько идёт — вместо безликого «распознаётся…»
+    val live = if (r.status == ReceiptStatus.PROCESSING) progressLine(r.id) else null
+    val st = live ?: st0
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -352,6 +357,20 @@ private fun ReceiptRow(r: ReceiptEntity, onClick: () -> Unit) {
         }
         if (r.total > 0) Text(money(r.total, r.currency), color = if (r.status == ReceiptStatus.REJECTED) C.Dim else C.Text, fontWeight = FontWeight.Medium)
     }
+}
+
+/**
+ * Строка хода распознавания: «Gemini читает чек (gemini-3.8-flash) · 1:20 · попытка 2».
+ * null — распознавание в приложении сейчас не идёт (ждёт очереди или его остановил Android).
+ */
+@Composable
+fun progressLine(id: String): String? {
+    val all by ReceiptQueue.progress.collectAsState()
+    val p = all[id] ?: return null
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(id) { while (true) { kotlinx.coroutines.delay(1000); now = System.currentTimeMillis() } }
+    val sec = ((now - p.startedAt) / 1000).coerceAtLeast(0)
+    return p.text + " · " + "%d:%02d".format(sec / 60, sec % 60) + if (p.attempt > 1) " · попытка ${p.attempt}" else ""
 }
 
 // ======================= Проверка чека =======================
@@ -385,6 +404,7 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onOpenReceipt: (Str
                     Spacer(Modifier.width(12.dp))
                     Text("Чек сохранён, " + receiptStatusText(rec.status).first, color = C.Text, fontSize = 16.sp)
                 }
+                if (rec.status == ReceiptStatus.PROCESSING) progressLine(rec.id)?.let { Text(it, color = C.Gold, fontSize = 13.sp) }
                 if (rec.error.isNotBlank()) Text(rec.error, color = C.Dim, fontSize = 13.sp)
                 Text("Можно закрыть этот экран и даже приложение — когда чек распознается, придёт уведомление.", color = C.Dim, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

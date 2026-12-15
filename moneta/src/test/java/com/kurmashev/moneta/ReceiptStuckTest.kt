@@ -1,0 +1,80 @@
+package com.kurmashev.moneta
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
+import com.kurmashev.moneta.data.ReceiptEntity
+import com.kurmashev.moneta.data.ReceiptStatus
+import com.kurmashev.moneta.receipt.ReceiptAi
+import com.kurmashev.moneta.receipt.ReceiptQueue
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * 15.12.2026: чек висел «распознаётся…» 10–20 минут без ошибки и без хода работы.
+ * Срок на весь перебор моделей, «зависший» чек снова в очередь, ход распознавания для экрана.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ReceiptStuckTest {
+    private lateinit var ctx: Context
+    private val dao get() = MonetaApp.dao
+
+    @Before fun setUp() {
+        ctx = ApplicationProvider.getApplicationContext()
+        WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
+    }
+
+    private fun rec(id: String, status: String, updatedAt: Long) = ReceiptEntity(id = id, date = updatedAt, store = "", total = 0.0,
+        currency = "", accountId = "", imagePath = "/x.jpg", itemsJson = "[]", status = status, createdAt = updatedAt, updatedAt = updatedAt)
+
+    @Test fun isStuck_onlyOldProcessing_notRunningHere() {
+        val now = 10_000_000L
+        val old = now - ReceiptQueue.STUCK_MS - 1
+        assertTrue(ReceiptQueue.isStuck(rec("a", ReceiptStatus.PROCESSING, old), now, emptySet()))
+        assertFalse("идёт в приложении — не трогаем", ReceiptQueue.isStuck(rec("a", ReceiptStatus.PROCESSING, old), now, setOf("a")))
+        assertFalse("недавно начат", ReceiptQueue.isStuck(rec("a", ReceiptStatus.PROCESSING, now - 60_000), now, emptySet()))
+        assertFalse("в очереди — не завис", ReceiptQueue.isStuck(rec("a", ReceiptStatus.QUEUED, old), now, emptySet()))
+        assertFalse(ReceiptQueue.isStuck(rec("a", ReceiptStatus.PROCESSING, old).copy(deleted = true), now, emptySet()))
+    }
+
+    @Test fun unstick_returnsStuckToQueue_leavesOthers() = runBlocking {
+        val now = System.currentTimeMillis()
+        dao.upsertReceipt(rec("stuck1", ReceiptStatus.PROCESSING, now - ReceiptQueue.STUCK_MS - 60_000))
+        dao.upsertReceipt(rec("fresh1", ReceiptStatus.PROCESSING, now - 30_000))
+        dao.upsertReceipt(rec("ready1", ReceiptStatus.READY, now - ReceiptQueue.STUCK_MS - 60_000))
+        ReceiptQueue.unstick(ctx)
+        val s = dao.receipt("stuck1")!!
+        assertEquals(ReceiptStatus.QUEUED, s.status)
+        assertTrue(s.error.contains("заново"))
+        assertEquals(ReceiptStatus.PROCESSING, dao.receipt("fresh1")!!.status)
+        assertEquals(ReceiptStatus.READY, dao.receipt("ready1")!!.status)
+    }
+
+    @Test fun budgetExceeded_givesRetryableTimeout_withoutRequests() = runBlocking {
+        val stats = ReceiptAi.Stats()
+        try {
+            ReceiptAi.recognizeFull("ключ-для-теста", "", ByteArray(10), emptyList(), rounds = 1, stats = stats, budgetMs = -1)
+            fail("должна быть ошибка «долго не отвечает»")
+        } catch (e: ReceiptAi.AiException) {
+            assertTrue(e.message!!, e.message!!.contains("долго не отвечает"))
+            assertTrue("повторяется сама", e.retryable)
+            assertEquals(0, stats.requests)
+        }
+    }
+
+    @Test fun progress_setAndCleared() {
+        ReceiptQueue.setProgress("p1", ReceiptQueue.Progress("Gemini читает чек (m)", 1L, 1))
+        assertEquals("Gemini читает чек (m)", ReceiptQueue.progress.value["p1"]!!.text)
+        ReceiptQueue.setProgress("p1", null)
+        assertFalse(ReceiptQueue.progress.value.containsKey("p1"))
+    }
+}
