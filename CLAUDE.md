@@ -88,6 +88,8 @@
 - **Выпуск** — из облачной сессии: `gh api -X POST repos/Kurmashev-1620/NotifLog/actions/workflows/release.yml/dispatches
   -f ref=main -f 'inputs[confirm]=<versionName>'`. Номер = последний выпуск + 1 (не ниже 265); заметки — сообщение последнего
   коммита (писать его для владельца), в них `commit <sha>` и `db: vN`; хранятся 5 последних выпусков.
+  **Перед запуском выпуска последний коммит в `main` — описание для владельца**, служебные коммиты (HANDOFF и т. п.) —
+  только после выпуска: править заметки выпуска из облачной сессии нельзя (403).
 - **Откат** — `.../workflows/rollback.yml/dispatches -f ref=main -f 'inputs[to]=moneta-<N>'` (или коммит; старше 5 выпусков —
   коммит из CHANGELOG/HANDOFF); `inputs[dry_run]=true` — только собрать и проверить. После отката — запись в HANDOFF,
   исправление и обычный выпуск. Встроенное обновление (`update/Updater.kt`)
