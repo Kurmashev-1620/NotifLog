@@ -17,6 +17,10 @@
 6. Настройки GitHub, которые делает только владелец (защита `main`, окружение выпуска, доступ Codex), — `docs/GITHUB-SETUP.md`.
 7. Подробная история решений: `docs/ZENI-AUDIT.md` (исправления, §1–33), `docs/ZENI-DESIGN.md`, `docs/ZENI-INTELLIGENCE.md`
    (чеки, Knowledge Engine), `docs/ZENI-TRAVEL.md`, `docs/ZENI-BANK.md` (уведомления банков), `docs/ZENI-TZ.md` (ТЗ 11.12.2026).
+8. **Карта кода (graphify)**: `graphify-out/GRAPH_REPORT.md` — главные узлы и подсистемы; `graphify-out/graph.json` — граф
+   для вопросов «где определено / кто вызывает / что сломается». Установка: `pip install graphifyy` (два «y»), затем
+   `graphify query "<вопрос>"`, `graphify callers ИМЯ`, `graphify path A B`. После заметных изменений кода — обновить граф
+   (`/graphify . --update`) и закоммитить `graphify-out/`. Граф может отставать от кода: проверять по `git log`.
 
 ## Владелец
 

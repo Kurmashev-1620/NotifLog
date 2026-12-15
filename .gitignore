@@ -47,3 +47,12 @@ zeni-backup*
 # Система
 .DS_Store
 Thumbs.db
+
+# graphify: в git — только граф (graph.json), отчёт и метки; кэш и HTML пересобираются
+graphify-out/cache/
+graphify-out/graph.html
+graphify-out/.graphify_root
+graphify-out/.graphify_python
+graphify-out/.graphify_*.json
+!graphify-out/.graphify_labels.json
+graphify-out/.needs_update
