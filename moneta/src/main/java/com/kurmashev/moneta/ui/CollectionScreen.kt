@@ -110,7 +110,8 @@ internal fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (
     val now = remember { System.currentTimeMillis() }
     Column(Modifier.fillMaxSize().background(C.Bg)) {
         ZeniTop("Коллекция", "моя база покупок", onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
+        val colScroll = rememberScrollState()
+        Column(Modifier.weight(1f).fillMaxWidth().backdrop(colScroll).verticalScroll(colScroll).padding(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (d != null) {
                 // магазины, товары и наблюдения цен — одной строкой сверху (макет A1)

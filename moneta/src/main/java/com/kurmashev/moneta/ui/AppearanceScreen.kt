@@ -69,7 +69,11 @@ fun AppearanceScreen(onAppIcon: () -> Unit = {}, onBack: () -> Unit) {
             Segmented(listOf("Цветные: + зелёные, − красные" to true, "Обычные" to false), Appearance.coloredAmounts) { set { Appearance.coloredAmounts = it } }
             Section("Шапка экранов")
             Segmented(listOf("Цветная" to false, "Минимальная" to true), Appearance.flatHeader) { set { Appearance.flatHeader = it } }
+            BackdropSection()
+
             Section("Картинка в шапке")
+            if (Backdrop.active) Text("Пока включён фон приложения, отдельная картинка в шапке не показывается",
+                color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
             Text(if (C.isLight) "Для светлых тем — свой набор; тёмные темы помнят свой выбор" else "Для тёмных тем; у светлых тем — свой набор",
                 color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
             (if (C.isLight) HeaderArt.LIGHT else HeaderArt.ALL).chunked(3).forEach { row ->
@@ -172,6 +176,63 @@ private fun Mini(p: Palette, modifier: Modifier, short: Boolean = false) {
             Text("+", color = Color(p.onAccent), fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
     }
+}
+
+/** «Фон приложения» (Adaptive Background Engine): свой выбор для каждой темы, просмотр, интенсивность, выключение */
+@Composable
+private fun BackdropSection() {
+    Section("Фон приложения")
+    val theme = Appearance.palette
+    val sets = Backdrop.setsFor(theme.id)
+    if (sets.isEmpty()) {
+        Text("Для темы «${theme.name}» фоны появятся позже — сейчас оригинальное оформление.", color = C.Dim, fontSize = 13.sp)
+        return
+    }
+    val cfg = Backdrop.cfg(theme.id)
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).clickable { Backdrop.update(theme.id) { it.copy(on = !it.on) } }
+        .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Показывать фон", color = C.Text, fontSize = 15.sp)
+            Text("Тема «${theme.name}» · выбор запоминается для каждой темы", color = C.Dim, fontSize = 12.sp)
+        }
+        androidx.compose.material3.Switch(cfg.on, { v -> Backdrop.update(theme.id) { it.copy(on = v) } },
+            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = C.Gold, checkedThumbColor = C.OnAccent))
+    }
+    Spacer(Modifier.height(10.dp))
+    val all: List<Backdrop.Bg?> = listOf<Backdrop.Bg?>(null) + sets
+    all.chunked(4).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.forEach { b ->
+                val sel = if (b == null) !cfg.on || cfg.id == Backdrop.NONE else cfg.on && cfg.id == b.id
+                Column(Modifier.weight(1f).clickable {
+                    Backdrop.update(theme.id) { if (b == null) it.copy(on = false) else it.copy(id = b.id, on = true, intensity = it.intensity.coerceAtLeast(10)) }
+                }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp)).background(Color(theme.bg))
+                        .border(if (sel) 2.dp else 1.dp, if (sel) C.Gold else C.CardHi, RoundedCornerShape(12.dp))) {
+                        if (b != null) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(b.thumb), b.title,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                            alpha = if (sel) Backdrop.alpha().coerceAtLeast(0.15f) else 1f)
+                        else Text("Без фона", color = C.Dim, fontSize = 11.sp, modifier = Modifier.align(Alignment.Center))
+                        if (sel) Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp).clip(CircleShape).background(C.Gold),
+                            contentAlignment = Alignment.Center) { Icon(Icons.Filled.Check, null, tint = C.OnAccent, modifier = Modifier.size(12.dp)) }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(b?.title ?: "Оригинал", color = C.Text, fontSize = 12.sp, maxLines = 1)
+                }
+            }
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+    // интенсивность: 0 % — фон не виден (как выключен), 100 % — как на картинке
+    var v by remember(theme.id) { mutableStateOf(cfg.intensity.toFloat()) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Интенсивность", color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text("${v.toInt()} %", color = C.Dim, fontSize = 14.sp)
+    }
+    androidx.compose.material3.Slider(v, { v = it }, valueRange = 0f..100f, enabled = cfg.on,
+        onValueChangeFinished = { Backdrop.update(theme.id) { it.copy(intensity = v.toInt()) } },
+        colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = C.Gold, activeTrackColor = C.Gold))
 }
 
 @Composable

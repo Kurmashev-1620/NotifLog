@@ -162,7 +162,8 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
             }) { Text("Применить", color = C.Gold) } },
             dismissButton = { TextButton({ tripBulkAsk = false }) { Text("Отмена", color = C.Dim) } })
         if (days.isEmpty()) { Empty("Ничего не найдено", "Измените запрос или сбросьте фильтры"); return@Column }
-        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+        val opsList = androidx.compose.foundation.lazy.rememberLazyListState()
+        LazyColumn(Modifier.fillMaxSize().backdrop(opsList), state = opsList, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             days.forEach { (day, all) ->
                 val list = all.filterIsInstance<OperationEntity>()
                 item(key = "d$day") {
@@ -225,7 +226,7 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
 
     Box(Modifier.fillMaxSize()) {
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
-        LazyColumn(state = list, contentPadding = PaddingValues(bottom = Z.fabSafe)) {
+        LazyColumn(Modifier.fillMaxSize().backdrop(list), state = list, contentPadding = PaddingValues(bottom = Z.fabSafe)) {
             item {
                 Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -594,7 +595,8 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("Ещё")
-        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(12.dp)) {
+        val moreScroll = androidx.compose.foundation.rememberScrollState()
+        Column(Modifier.fillMaxSize().backdrop(moreScroll).verticalScroll(moreScroll).padding(12.dp)) {
             // ТЗ этап 2: «Ещё» по функциональным группам — те же пункты, ничего не убрано
             val p = MonetaApp.instance.prefs
             MoreGroup("Учёт") {

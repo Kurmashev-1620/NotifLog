@@ -1,0 +1,196 @@
+package com.kurmashev.moneta.ui
+
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import com.kurmashev.moneta.R
+import org.json.JSONObject
+
+/*
+ * ZENI — Adaptive Background Engine 1.0 (ТЗ владельца 15.12.2026).
+ *
+ * Декоративный фон приложения из трёх сегментов (Vertical 3-Slice):
+ *   TOP    — верх картинки с украшениями (монеты, сейф, графики), низ сегмента плавно прозрачен;
+ *   CENTER — нейтральная середина: одна сглаженная по ширине полоса, тянется на любую высоту без полос и повторов;
+ *   BOTTOM — низ картинки с украшениями, верх сегмента плавно прозрачен.
+ * Верх и низ рисуются в исходных пропорциях (масштаб только по ширине экрана), поэтому украшения не деформируются;
+ * прозрачные края сегментов накладываются на середину — стыков нет при любой высоте страницы.
+ *
+ * Фон рисуется под содержимым прокручиваемого списка (Modifier.backdrop) и считает полную высоту страницы:
+ * верх — в начале страницы, низ — в самом конце, середина растёт и сжимается при раскрытии категорий.
+ * Положение читается в фазе рисования — при прокрутке нет перекомпоновки, большой картинки на всю страницу нет,
+ * три небольших изображения декодируются один раз (imageResource кэширует).
+ *
+ * Наборы фонов — у каждой темы свои; пока только ZENI Classic. Чёрно-золотые фоны к светлым темам не применяются.
+ * Выбор, включение и интенсивность хранятся отдельно для каждой темы в настройках «appearance»
+ * (ключ «backdrop», JSON) — переносятся резервной копией вместе с оформлением.
+ */
+object Backdrop {
+    data class Bg(val id: String, val title: String, val top: Int, val center: Int, val bottom: Int, val thumb: Int)
+    /** Настройка фона одной темы: выбранный фон, показывать ли его, интенсивность 0–100 % */
+    data class Cfg(val id: String, val on: Boolean = true, val intensity: Int = 100)
+
+    const val NONE = "none"
+    private const val KEY = "backdrop"
+
+    private fun bg(id: String, title: String, top: Int, center: Int, bottom: Int, thumb: Int) = Bg(id, title, top, center, bottom, thumb)
+
+    /** Фоны по темам; порядок — как прислал владелец */
+    val SETS: Map<String, List<Bg>> = mapOf(
+        "zeni" to listOf(
+            bg("vault", "Сейф", R.drawable.bg_zeni_vault_top, R.drawable.bg_zeni_vault_center, R.drawable.bg_zeni_vault_bottom, R.drawable.bg_zeni_vault_thumb),
+            bg("candles", "Свечи", R.drawable.bg_zeni_candles_top, R.drawable.bg_zeni_candles_center, R.drawable.bg_zeni_candles_bottom, R.drawable.bg_zeni_candles_thumb),
+            bg("temple", "Банк", R.drawable.bg_zeni_temple_top, R.drawable.bg_zeni_temple_center, R.drawable.bg_zeni_temple_bottom, R.drawable.bg_zeni_temple_thumb),
+            bg("coins", "Монеты", R.drawable.bg_zeni_coins_top, R.drawable.bg_zeni_coins_center, R.drawable.bg_zeni_coins_bottom, R.drawable.bg_zeni_coins_thumb),
+            bg("silver", "Серебро", R.drawable.bg_zeni_silver_top, R.drawable.bg_zeni_silver_center, R.drawable.bg_zeni_silver_bottom, R.drawable.bg_zeni_silver_thumb),
+            bg("dollar", "Доллар", R.drawable.bg_zeni_dollar_top, R.drawable.bg_zeni_dollar_center, R.drawable.bg_zeni_dollar_bottom, R.drawable.bg_zeni_dollar_thumb)
+        )
+    )
+
+    /** Настройки по темам; изменение сразу перерисовывает экраны */
+    var byTheme by mutableStateOf<Map<String, Cfg>>(emptyMap())
+        private set
+
+    /** Тема, к которой относится текущая палитра (для «Как в системе» — фактическая палитра) */
+    private fun theme() = Appearance.palette.id
+
+    /** Настройка темы; по умолчанию — первый фон набора, включён, 100 %. Тема без набора — без фона. */
+    fun cfg(themeId: String = theme()): Cfg =
+        byTheme[themeId] ?: SETS[themeId]?.firstOrNull()?.let { Cfg(it.id) } ?: Cfg(NONE, on = false)
+
+    fun setsFor(themeId: String = theme()): List<Bg> = SETS[themeId].orEmpty()
+
+    /** Фон, который сейчас рисуется; null — оригинальное оформление */
+    fun current(): Bg? {
+        val c = cfg()
+        if (!c.on || c.id == NONE || c.intensity <= 0) return null
+        return setsFor().firstOrNull { it.id == c.id }
+    }
+
+    val active get() = current() != null
+    fun alpha(): Float = (cfg().intensity.coerceIn(0, 100)) / 100f
+
+    fun update(themeId: String = theme(), f: (Cfg) -> Cfg) {
+        byTheme = byTheme + (themeId to f(cfg(themeId)))
+        save()
+    }
+
+    fun load() {
+        byTheme = try { parse(prefs().getString(KEY, null)) } catch (_: Exception) { emptyMap() }
+    }
+
+    private fun save() { prefs().edit().putString(KEY, toJson(byTheme)).apply() }
+    private fun prefs() = com.kurmashev.moneta.MonetaApp.instance.getSharedPreferences("appearance", 0)
+
+    fun toJson(m: Map<String, Cfg>): String = JSONObject().apply {
+        m.forEach { (t, c) -> put(t, JSONObject().put("id", c.id).put("on", c.on).put("intensity", c.intensity)) }
+    }.toString()
+
+    /** Неизвестный фон (из копии будущей версии) — первый фон набора темы */
+    fun parse(s: String?): Map<String, Cfg> {
+        if (s.isNullOrBlank()) return emptyMap()
+        val o = JSONObject(s)
+        return o.keys().asSequence().associateWith { t ->
+            val c = o.getJSONObject(t)
+            val id = c.optString("id", NONE).let { id -> if (id == NONE || SETS[t].orEmpty().any { it.id == id }) id else SETS[t]?.firstOrNull()?.id ?: NONE }
+            Cfg(id, c.optBoolean("on", true), c.optInt("intensity", 100).coerceIn(0, 100))
+        }
+    }
+
+    // ---------------- Геометрия: где рисовать сегменты ----------------
+
+    /** Положение сегментов в координатах видимой области: верх, низ и полоса середины */
+    data class Layout(val topY: Float, val bottomY: Float, val topH: Float, val bottomH: Float)
+
+    /**
+     * contentTop / contentBottom — начало и конец всей страницы относительно видимой области (могут быть за экраном).
+     * Короткая страница — фон не короче экрана: низ украшений у нижнего края.
+     */
+    fun layout(contentTop: Float, contentBottom: Float, viewH: Float, width: Float, topW: Int, topHpx: Int, botW: Int, botHpx: Int): Layout {
+        val bottom = maxOf(contentBottom, contentTop + viewH)
+        return Layout(contentTop, bottom, topHpx * width / topW, botHpx * width / botW)
+    }
+
+    internal fun DrawScope.paint(top: ImageBitmap, center: ImageBitmap, bottom: ImageBitmap, contentTop: Float, contentBottom: Float, a: Float) {
+        val w = size.width
+        val l = layout(contentTop, contentBottom, size.height, w, top.width, top.height, bottom.width, bottom.height)
+        // середина: только видимая часть страницы — рисуем полосу на высоту экрана, а не на всю страницу
+        val y0 = maxOf(l.topY, 0f); val y1 = minOf(l.bottomY, size.height)
+        if (y1 > y0) drawImage(center, IntOffset.Zero, IntSize(center.width, center.height),
+            IntOffset(0, y0.toInt()), IntSize(w.toInt() + 1, (y1 - y0).toInt() + 1), alpha = a)
+        if (l.topY + l.topH > 0 && l.topY < size.height)
+            drawImage(top, IntOffset.Zero, IntSize(top.width, top.height), IntOffset(0, l.topY.toInt()), IntSize(w.toInt() + 1, l.topH.toInt()), alpha = a)
+        val by = l.bottomY - l.bottomH
+        if (by < size.height && l.bottomY > 0)
+            drawImage(bottom, IntOffset.Zero, IntSize(bottom.width, bottom.height), IntOffset(0, by.toInt()), IntSize(w.toInt() + 1, l.bottomH.toInt() + 1), alpha = a)
+    }
+
+    /** Начало и конец страницы списка: размеры элементов вне экрана берутся из уже увиденных (или средний) */
+    fun lazyExtent(s: LazyListState, seen: HashMap<Int, Int>, viewH: Float): Pair<Float, Float> {
+        val info = s.layoutInfo
+        val items = info.visibleItemsInfo
+        if (items.isEmpty()) return 0f to viewH
+        items.forEach { seen[it.index] = it.size }
+        val gap = info.mainAxisItemSpacing
+        val avg = seen.values.average().toFloat()
+        val first = items.first(); val last = items.last()
+        val shift = -info.viewportStartOffset                     // смещение координат элементов к видимой области
+        val before = (0 until first.index).sumOf { (seen[it]?.toDouble() ?: avg.toDouble()) + gap }.toFloat()
+        val after = (last.index + 1 until info.totalItemsCount).sumOf { (seen[it]?.toDouble() ?: avg.toDouble()) + gap }.toFloat()
+        val top = first.offset + shift - before - info.beforeContentPadding
+        val bottom = last.offset + shift + last.size + after + info.afterContentPadding
+        return top to bottom
+    }
+}
+
+/** Изображения выбранного фона: декодируются один раз и живут, пока фон не сменят */
+private class Segs(val top: ImageBitmap, val center: ImageBitmap, val bottom: ImageBitmap)
+
+@Composable
+private fun rememberSegs(bg: Backdrop.Bg): Segs {
+    val t = ImageBitmap.imageResource(bg.top); val c = ImageBitmap.imageResource(bg.center); val b = ImageBitmap.imageResource(bg.bottom)
+    return remember(t, c, b) { Segs(t, c, b) }
+}
+
+/** Фон под прокручиваемым списком (LazyColumn): следует за всей длиной страницы */
+fun Modifier.backdrop(state: LazyListState): Modifier = composed {
+    val bg = Backdrop.current() ?: return@composed this
+    val segs = rememberSegs(bg)
+    val a = Backdrop.alpha()
+    val seen = remember(state) { HashMap<Int, Int>() }
+    drawBehind {
+        val (top, bottom) = Backdrop.lazyExtent(state, seen, size.height)
+        with(Backdrop) { paint(segs.top, segs.center, segs.bottom, top, bottom, a) }
+    }
+}
+
+/** Фон под прокручиваемой колонкой (verticalScroll): ставить в цепочке ДО verticalScroll */
+fun Modifier.backdrop(state: ScrollState): Modifier = composed {
+    val bg = Backdrop.current() ?: return@composed this
+    val segs = rememberSegs(bg)
+    val a = Backdrop.alpha()
+    drawBehind {
+        val top = -state.value.toFloat()
+        with(Backdrop) { paint(segs.top, segs.center, segs.bottom, top, top + size.height + state.maxValue, a) }
+    }
+}
+
+/** Фон неподвижного экрана */
+fun Modifier.backdrop(): Modifier = composed {
+    val bg = Backdrop.current() ?: return@composed this
+    val segs = rememberSegs(bg)
+    val a = Backdrop.alpha()
+    drawBehind { with(Backdrop) { paint(segs.top, segs.center, segs.bottom, 0f, size.height, a) } }
+}

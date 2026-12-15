@@ -108,7 +108,8 @@ object HeaderArt {
 
     /** Ресурс для текущей темы; null — ничего не рисовать */
     fun current(): Int? =
-        if (C.isLight) LIGHT.firstOrNull { it.id == Appearance.headerArtLight }?.let { preview(it) }
+        if (Backdrop.active) null          // декоративный фон приложения уже рисует верх страницы
+        else if (C.isLight) LIGHT.firstOrNull { it.id == Appearance.headerArtLight }?.let { preview(it) }
         else ALL.firstOrNull { it.id == Appearance.headerArt }?.res
 }
 
@@ -148,6 +149,7 @@ object Appearance {
     fun load() {
         val s = p
         themeId = themeIdOf(s.getString("theme", "zeni"))
+        Backdrop.load()
         flatHeader = s.getBoolean("flat", false); softIcons = s.getBoolean("soft", true)
         calmColors = s.getBoolean("calm", true); chart = s.getString("chart", "donut") ?: "donut"
         navLabels = s.getBoolean("labels", true); fontScale = s.getFloat("scale", 1f); brandFont = s.getBoolean("font", false)
@@ -191,7 +193,8 @@ object C {
     private val t get() = Appearance.palette
     val Bg get() = Color(t.bg)
     val Header get() = if (Appearance.flatHeader) Color(t.bg) else Color(t.header)
-    val Card get() = Color(t.card)
+    // при декоративном фоне карточки слегка прозрачны (ТЗ Adaptive Background 4): фон виден, текст читается
+    val Card get() = if (Backdrop.active) Color(t.card).copy(alpha = 0.84f) else Color(t.card)
     val CardHi get() = Color(t.cardHi)
     val Gold get() = Color(t.accent)
     val OnAccent get() = Color(t.onAccent)

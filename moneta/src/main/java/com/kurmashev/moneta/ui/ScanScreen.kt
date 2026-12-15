@@ -153,7 +153,9 @@ fun ScanScreen(onOpen: (String) -> Unit, onDups: () -> Unit = {}) {
             Text("Сканер чеков", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
             IconButton({ settings = true }, Modifier.align(Alignment.CenterEnd)) { Icon(Icons.Filled.Settings, "Настройки нейросети", tint = C.Text) }
         }
-        LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val scanList = androidx.compose.foundation.lazy.rememberLazyListState()
+        LazyColumn(Modifier.fillMaxSize().backdrop(scanList), state = scanList,
+            contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (key.isEmpty()) item { KeySetup { key = it } }
             else {
                 item {
