@@ -95,6 +95,15 @@ object Backdrop {
             bg("petals", "Лепестки", R.drawable.bg_sakura_petals_top, R.drawable.bg_sakura_petals_center, R.drawable.bg_sakura_petals_bottom, R.drawable.bg_sakura_petals_thumb),
             bg("ribbon", "Лента", R.drawable.bg_sakura_ribbon_top, R.drawable.bg_sakura_ribbon_center, R.drawable.bg_sakura_ribbon_bottom, R.drawable.bg_sakura_ribbon_thumb),
             bg("branch", "Ветка", R.drawable.bg_sakura_branch_top, R.drawable.bg_sakura_branch_center, R.drawable.bg_sakura_branch_bottom, R.drawable.bg_sakura_branch_thumb)
+        ),
+        // Midnight (16.12.2026) — тёмно-синие фоны владельца: сейф, слитки, графики, ночной город
+        "midnight" to listOf(
+            bg("bars", "Слитки", R.drawable.bg_midnight_bars_top, R.drawable.bg_midnight_bars_center, R.drawable.bg_midnight_bars_bottom, R.drawable.bg_midnight_bars_thumb),
+            bg("coin", "Монета", R.drawable.bg_midnight_coin_top, R.drawable.bg_midnight_coin_center, R.drawable.bg_midnight_coin_bottom, R.drawable.bg_midnight_coin_thumb),
+            bg("reserve", "Резерв", R.drawable.bg_midnight_reserve_top, R.drawable.bg_midnight_reserve_center, R.drawable.bg_midnight_reserve_bottom, R.drawable.bg_midnight_reserve_thumb),
+            bg("network", "Сеть", R.drawable.bg_midnight_network_top, R.drawable.bg_midnight_network_center, R.drawable.bg_midnight_network_bottom, R.drawable.bg_midnight_network_thumb),
+            bg("wallet", "Кошелёк", R.drawable.bg_midnight_wallet_top, R.drawable.bg_midnight_wallet_center, R.drawable.bg_midnight_wallet_bottom, R.drawable.bg_midnight_wallet_thumb),
+            bg("city", "Город", R.drawable.bg_midnight_city_top, R.drawable.bg_midnight_city_center, R.drawable.bg_midnight_city_bottom, R.drawable.bg_midnight_city_thumb)
         )
     )
 

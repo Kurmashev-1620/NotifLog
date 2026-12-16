@@ -36,9 +36,9 @@
     "semantic_hash": "794669d78aef1dd5c7d889ef618b311a"
   },
   "moneta/build.gradle.kts": {
-    "mtime": 1797395439.0683987,
-    "seen": 1797395441.6259153,
-    "ast_hash": "8c19fd1d701c3b0366c464efd7087194",
+    "mtime": 1797405165.817759,
+    "seen": 1797405178.0778215,
+    "ast_hash": "2eaaea267b536b7157089cfe2ee79d3d",
     "semantic_hash": ""
   },
   "moneta/schemas/com.kurmashev.moneta.data.AppDb/10.json": {
@@ -1476,15 +1476,15 @@
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/Backdrop.kt": {
-    "mtime": 1797395427.0578265,
-    "seen": 1797395441.626023,
-    "ast_hash": "f49e05f02323b21e6a65fd1c9033f52d",
+    "mtime": 1797405165.8102925,
+    "seen": 1797405178.078031,
+    "ast_hash": "dcc472ca891f097c3f379192dc0642f8",
     "semantic_hash": ""
   },
   "moneta/src/test/java/com/kurmashev/moneta/BackdropTest.kt": {
-    "mtime": 1797395427.058343,
-    "seen": 1797395441.6260738,
-    "ast_hash": "cdaea830959789dc81b197178011870a",
+    "mtime": 1797405165.8108928,
+    "seen": 1797405178.078138,
+    "ast_hash": "bf843815f1d57c7f43b8407653b483fd",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_zeni_candles_bottom.webp": {
@@ -2094,74 +2094,74 @@
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_arrow_bottom.webp": {
-    "mtime": 1797395409.628397,
-    "seen": 1797395441.626192,
+    "mtime": 1797395965.818313,
+    "seen": 1797405178.0784483,
     "ast_hash": "91165290f1572b14babb8d9c55324c7e",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_arrow_center.webp": {
-    "mtime": 1797395409.637932,
-    "seen": 1797395441.6261938,
+    "mtime": 1797395965.8270001,
+    "seen": 1797405178.078451,
     "ast_hash": "447c38910ba0c8666738d8e72a8ea863",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_arrow_thumb.webp": {
-    "mtime": 1797395409.644397,
-    "seen": 1797395441.626195,
+    "mtime": 1797395965.834313,
+    "seen": 1797405178.0784538,
     "ast_hash": "1b94f912be5df26682f9c8095d5f5e38",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_arrow_top.webp": {
-    "mtime": 1797395409.232397,
-    "seen": 1797395441.6261957,
+    "mtime": 1797395965.4183128,
+    "seen": 1797405178.0784564,
     "ast_hash": "00f5644ef0560b045eea210c06ef0a8c",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_branch_bottom.webp": {
-    "mtime": 1797395413.6483972,
-    "seen": 1797395441.6261966,
+    "mtime": 1797395970.546313,
+    "seen": 1797405178.078459,
     "ast_hash": "20e43b52d7665b5866141443a17c2a4f",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_branch_center.webp": {
-    "mtime": 1797395413.6561482,
-    "seen": 1797395441.6261976,
+    "mtime": 1797395970.5550373,
+    "seen": 1797405178.0784614,
     "ast_hash": "de8387d5aec36af53ec45f8f29206fcf",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_branch_thumb.webp": {
-    "mtime": 1797395413.6643972,
-    "seen": 1797395441.6261985,
+    "mtime": 1797395970.5703132,
+    "seen": 1797405178.0784643,
     "ast_hash": "d5c02a9739c1c426cca03633e2261ec7",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_branch_top.webp": {
-    "mtime": 1797395413.2043972,
-    "seen": 1797395441.6261995,
+    "mtime": 1797395969.914313,
+    "seen": 1797405178.0784667,
     "ast_hash": "067d4beabb88102606b32c21a92646b8",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_candles_bottom.webp": {
-    "mtime": 1797395410.608397,
-    "seen": 1797395441.6262007,
+    "mtime": 1797395966.906313,
+    "seen": 1797405178.0784688,
     "ast_hash": "ba85c6e7f541aca6d40ce62df0b55fcf",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_candles_center.webp": {
-    "mtime": 1797395410.6179168,
-    "seen": 1797395441.6262016,
+    "mtime": 1797395966.9172037,
+    "seen": 1797405178.0784714,
     "ast_hash": "3cb7539f223f3591baeb03c8c68785a0",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_candles_thumb.webp": {
-    "mtime": 1797395410.624397,
-    "seen": 1797395441.6262026,
+    "mtime": 1797395966.926313,
+    "seen": 1797405178.0784736,
     "ast_hash": "22db646400e01509d96909542135a167",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_candles_top.webp": {
-    "mtime": 1797395410.192397,
-    "seen": 1797395441.6262033,
+    "mtime": 1797395966.4303129,
+    "seen": 1797405178.0784757,
     "ast_hash": "18759714b6c08e7b0b009fd859821552",
     "semantic_hash": ""
   },
@@ -2190,51 +2190,195 @@
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_petals_bottom.webp": {
-    "mtime": 1797395411.5883973,
-    "seen": 1797395441.6262088,
+    "mtime": 1797395967.954313,
+    "seen": 1797405178.078529,
     "ast_hash": "c4a543e8d0154ab1d5b3b5572532e3c1",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_petals_center.webp": {
-    "mtime": 1797395411.5988085,
-    "seen": 1797395441.6262097,
+    "mtime": 1797395967.9613314,
+    "seen": 1797405178.0785317,
     "ast_hash": "25e3594afdd39ced887bcced9b60f227",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_petals_thumb.webp": {
-    "mtime": 1797395411.6043973,
-    "seen": 1797395441.626211,
+    "mtime": 1797395967.966313,
+    "seen": 1797405178.0785348,
     "ast_hash": "dde8bedc2e1c46c6e72a045260dd8b1f",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_petals_top.webp": {
-    "mtime": 1797395411.124397,
-    "seen": 1797395441.626212,
+    "mtime": 1797395967.434313,
+    "seen": 1797405178.0785372,
     "ast_hash": "fd60f8a82067acc7210a6a0ea92bc198",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_ribbon_bottom.webp": {
-    "mtime": 1797395412.6683972,
-    "seen": 1797395441.6262126,
+    "mtime": 1797395969.1663132,
+    "seen": 1797405178.0785396,
     "ast_hash": "a3d7a85e1fbfe28df9425a6578b1b566",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_ribbon_center.webp": {
-    "mtime": 1797395412.6780057,
-    "seen": 1797395441.6262136,
+    "mtime": 1797395969.176268,
+    "seen": 1797405178.078542,
     "ast_hash": "3cb7539f223f3591baeb03c8c68785a0",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_ribbon_thumb.webp": {
-    "mtime": 1797395412.6843972,
-    "seen": 1797395441.626215,
+    "mtime": 1797395969.190313,
+    "seen": 1797405178.0785449,
     "ast_hash": "9fe14c9ce9bc60c269cef8cfdc7a15c9",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_sakura_ribbon_top.webp": {
-    "mtime": 1797395412.1763973,
-    "seen": 1797395441.6262157,
+    "mtime": 1797395968.530313,
+    "seen": 1797405178.0785472,
     "ast_hash": "344418077efe6469122bfcfa0b4bb464",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_bars_bottom.webp": {
+    "mtime": 1797405138.9287174,
+    "seen": 1797405178.0783434,
+    "ast_hash": "1d315c16f370ca0bb1d3e1d3846628e7",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_bars_center.webp": {
+    "mtime": 1797405138.9366248,
+    "seen": 1797405178.078346,
+    "ast_hash": "47ba72241da40af40ff0e98c036deb74",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_bars_thumb.webp": {
+    "mtime": 1797405138.9447174,
+    "seen": 1797405178.078348,
+    "ast_hash": "be36e670cb7422c997e6f4b3dabef0b3",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_bars_top.webp": {
+    "mtime": 1797405138.3047175,
+    "seen": 1797405178.0783496,
+    "ast_hash": "e36ea7aea928b7c3ca14d76135c9ee13",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_city_bottom.webp": {
+    "mtime": 1797405146.072718,
+    "seen": 1797405178.0783513,
+    "ast_hash": "c56da667db031ab6efca313686b090c9",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_city_center.webp": {
+    "mtime": 1797405146.0774345,
+    "seen": 1797405178.0783534,
+    "ast_hash": "b4eff67a43e3c7ed6ec6e176a4075cbc",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_city_thumb.webp": {
+    "mtime": 1797405146.084718,
+    "seen": 1797405178.0783556,
+    "ast_hash": "496af0d7d8956b55da13743990e0b796",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_city_top.webp": {
+    "mtime": 1797405145.1727178,
+    "seen": 1797405178.0783572,
+    "ast_hash": "c08d5793a3c5ef6ec026fd016b549c2f",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_coin_bottom.webp": {
+    "mtime": 1797405140.1487176,
+    "seen": 1797405178.078359,
+    "ast_hash": "ca7fe7ba15aab786b3fcf52d675d5dfc",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_coin_center.webp": {
+    "mtime": 1797405140.1544368,
+    "seen": 1797405178.0783613,
+    "ast_hash": "519e746a4bcd112dbf78f286b73b3f56",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_coin_thumb.webp": {
+    "mtime": 1797405140.1647174,
+    "seen": 1797405178.0783632,
+    "ast_hash": "f70aa8d4cff91c01b3f34c93f9ecf470",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_coin_top.webp": {
+    "mtime": 1797405139.5247176,
+    "seen": 1797405178.078365,
+    "ast_hash": "bd7ac0600371d148da77d7c4355cc33f",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_network_bottom.webp": {
+    "mtime": 1797405142.8127177,
+    "seen": 1797405178.0783677,
+    "ast_hash": "ac1a36113574aefdb5b7553af9699454",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_network_center.webp": {
+    "mtime": 1797405142.8167176,
+    "seen": 1797405178.0783696,
+    "ast_hash": "9fa7ebb2be72ef1636226af532fb71d8",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_network_thumb.webp": {
+    "mtime": 1797405142.8327177,
+    "seen": 1797405178.0783715,
+    "ast_hash": "445e877ebd6240b0d33ae9019d016536",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_network_top.webp": {
+    "mtime": 1797405141.8807178,
+    "seen": 1797405178.0783734,
+    "ast_hash": "bcc7f1c0ef7395fe5cf75d1ee1537510",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_reserve_bottom.webp": {
+    "mtime": 1797405141.3287177,
+    "seen": 1797405178.0783753,
+    "ast_hash": "9c2463a7e37c51c695bef498737851e1",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_reserve_center.webp": {
+    "mtime": 1797405141.3327177,
+    "seen": 1797405178.0783775,
+    "ast_hash": "f321cf0be4575bf913ae888a3042e1e7",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_reserve_thumb.webp": {
+    "mtime": 1797405141.3447175,
+    "seen": 1797405178.0783796,
+    "ast_hash": "4a917361e8d83933be941c7458e14ab1",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_reserve_top.webp": {
+    "mtime": 1797405140.7047176,
+    "seen": 1797405178.0783815,
+    "ast_hash": "dbc2a335329e7a9c2d054afc3d68d765",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_wallet_bottom.webp": {
+    "mtime": 1797405144.552718,
+    "seen": 1797405178.0783834,
+    "ast_hash": "7dfe073323a19b2e90d47751b2f7da39",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_wallet_center.webp": {
+    "mtime": 1797405144.5567179,
+    "seen": 1797405178.078385,
+    "ast_hash": "e4c57fcf68335d50d2eda61feefa924b",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_wallet_thumb.webp": {
+    "mtime": 1797405144.5687177,
+    "seen": 1797405178.078387,
+    "ast_hash": "9dd38a4558971339cc4679bd288f9c99",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_midnight_wallet_top.webp": {
+    "mtime": 1797405143.5927176,
+    "seen": 1797405178.078389,
+    "ast_hash": "57c1612ee019a2d15ef83903915fd500",
     "semantic_hash": ""
   }
 }

@@ -64,8 +64,15 @@ class BackdropTest {
         assertEquals(R.drawable.bg_sakura_coins_top, Backdrop.current()!!.top)
     }
 
+    @Test fun midnight_sixOwnBackgrounds_defaultFirst() {
+        assertEquals(listOf("bars", "coin", "reserve", "network", "wallet", "city"), Backdrop.setsFor("midnight").map { it.id })
+        prefs.edit().remove("backdrop").commit(); Backdrop.load()
+        Appearance.themeId = "midnight"
+        assertEquals(R.drawable.bg_midnight_bars_top, Backdrop.current()!!.top)
+    }
+
     @Test fun lightAndOtherThemes_noBlackGoldBackground() {
-        for (t in listOf("arctic", "midnight", "mono", "cyber")) {
+        for (t in listOf("arctic", "mono", "cyber")) {
             Appearance.themeId = t
             assertNull(t, Backdrop.current()); assertFalse(t, Backdrop.active)
         }
