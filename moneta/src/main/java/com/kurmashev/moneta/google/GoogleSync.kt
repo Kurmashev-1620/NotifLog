@@ -121,18 +121,37 @@ object GoogleSync {
         Http.json("GET", "$DRIVE/files/$id?fields=version", token)?.optString("version")?.toLongOrNull() ?: 0L
 
     /** Быстрая проверка (один маленький запрос): меняли ли таблицу после нашей последней записи */
-    suspend fun sheetChanged(ctx: Context): Boolean {
+    suspend fun sheetChanged(ctx: Context): Boolean = sheetState(ctx) == true
+
+    /** true — таблицу поменяли; false — проверено, не меняли; null — проверить не удалось (нет сети/входа) */
+    suspend fun sheetState(ctx: Context): Boolean? {
         val prefs = MonetaApp.instance.prefs
-        if (!prefs.googleOn || prefs.sheetId.isEmpty()) return false
-        val token = GoogleAuth.silentToken(ctx) ?: return false
+        if (!prefs.googleOn || prefs.sheetId.isEmpty()) return null
+        val token = GoogleAuth.silentToken(ctx) ?: return null
         return try {
             version(token, prefs.sheetId) != prefs.sheetVersion
         } catch (e: GoogleApiException) {
-            e.code == 404 // таблицу удалили — синхронизация создаст новую
+            if (e.code == 404) true else null // таблицу удалили — синхронизация создаст новую
         } catch (_: Exception) {
-            false
+            null
         }
     }
+
+    /** Идёт синхронизация прямо сейчас — для строки статуса на Главной */
+    val running: Boolean get() = mutex.isLocked
+
+    /**
+     * Проверка показала, что таблица не менялась. Если и на телефоне нет неотправленного — данные совпадают,
+     * значит «синхронизировано» верно на этот момент. Без этого строка показывала время последней
+     * реальной отправки («50 мин назад»), хотя всё было в порядке.
+     */
+    fun markChecked(now: Long = System.currentTimeMillis()) {
+        val prefs = MonetaApp.instance.prefs
+        if (!prefs.dirty && prefs.lastSyncOk) prefs.lastCheck = now
+    }
+
+    /** Время, которое показывать в «Синхронизировано · …»: последняя отправка или последняя успешная проверка */
+    fun shownSyncTime(lastSync: Long, lastCheck: Long): Long = maxOf(lastSync, lastCheck)
 
     // ======================= Таблица =======================
 

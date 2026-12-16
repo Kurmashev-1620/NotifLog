@@ -341,13 +341,15 @@ private fun TypeCard(title: String, value: Double, sign: String, cur: String, co
 private fun SyncLine(onClick: () -> Unit) {
     val prefs = MonetaApp.instance.prefs
     var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(5_000); tick++ } }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(2_000); tick++ } }
     val on = remember(tick) { prefs.googleOn }
     if (!on) return
-    val last = remember(tick) { prefs.lastSync }
+    val last = remember(tick) { com.kurmashev.moneta.google.GoogleSync.shownSyncTime(prefs.lastSync, prefs.lastCheck) }
+    val running = remember(tick) { com.kurmashev.moneta.google.GoogleSync.running }
     val ok = remember(tick) { prefs.lastSyncOk }
     val dirty = remember(tick) { prefs.dirty }
     val (text, col) = when {
+        running -> "Синхронизация…" to ZC.Warn
         !ok -> "Ошибка синхронизации — подробнее" to C.Expense
         dirty -> "Есть изменения, ждут отправки в Google" to ZC.Warn
         last > 0 -> "Синхронизировано · ${agoShort(last)}" to C.Income

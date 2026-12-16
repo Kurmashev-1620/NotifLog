@@ -91,7 +91,11 @@ class ZeniActivity : androidx.fragment.app.FragmentActivity() {
                 while (true) {
                     delay(20_000)
                     try {
-                        if (GoogleSync.sheetChanged(this@ZeniActivity)) GoogleSync.run(this@ZeniActivity)
+                        when (GoogleSync.sheetState(this@ZeniActivity)) {
+                            true -> GoogleSync.run(this@ZeniActivity)
+                            false -> GoogleSync.markChecked()
+                            null -> Unit
+                        }
                     } catch (_: Exception) {}
                 }
             }

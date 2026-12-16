@@ -77,6 +77,10 @@ class Prefs(ctx: Context) {
     var lastSync: Long
         get() = p.getLong("lastSync", 0)
         set(v) = p.edit().putLong("lastSync", v).apply()
+    /** Последняя проверка, которая подтвердила: телефон и таблица совпадают, отправлять нечего */
+    var lastCheck: Long
+        get() = p.getLong("lastCheck", 0)
+        set(v) = p.edit().putLong("lastCheck", v).apply()
     var sheetVersion: Long
         get() = p.getLong("sheetVersion", 0)
         set(v) = p.edit().putLong("sheetVersion", v).apply()

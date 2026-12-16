@@ -5,16 +5,21 @@ import androidx.work.*
 import com.kurmashev.moneta.MonetaApp
 import java.util.concurrent.TimeUnit
 
-/** Фоновая синхронизация: при открытии/сворачивании приложения и раз в 6 часов */
+/** Фоновая синхронизация: при изменениях, при открытии приложения, проверка раз в 15 минут (полная — не реже 6 часов) */
 class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val prefs = MonetaApp.instance.prefs
         if (!prefs.googleOn) return Result.success()
         // Плановая проверка: если ничего не менялось ни тут, ни в таблице — не тратим трафик
         if (inputData.getBoolean(CHECK_ONLY, false) && !prefs.dirty &&
-            System.currentTimeMillis() - prefs.lastSync < 6 * 3_600_000L &&
-            !GoogleSync.sheetChanged(applicationContext)
-        ) return Result.success()
+            System.currentTimeMillis() - prefs.lastSync < 6 * 3_600_000L
+        ) {
+            when (GoogleSync.sheetState(applicationContext)) {
+                false -> { GoogleSync.markChecked(); return Result.success() }   // совпадает — обновляем время проверки
+                null -> return Result.success()                                   // не проверить сейчас — как раньше
+                true -> Unit                                                      // таблицу поменяли — полная синхронизация
+            }
+        }
         val r = GoogleSync.run(applicationContext)
         return when {
             r.ok || r.needSignIn -> Result.success()
