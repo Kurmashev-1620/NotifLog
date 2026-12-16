@@ -42,8 +42,16 @@ class BackdropTest {
         assertTrue("фоны Classic к Zen не применяются", Backdrop.setsFor("zen").none { it.id == "vault" })
     }
 
+    @Test fun obsidian_sixOwnBackgrounds_defaultFirst() {
+        assertEquals(listOf("vault", "bank", "reserve", "door", "charts", "waves"), Backdrop.setsFor("obsidian").map { it.id })
+        prefs.edit().remove("backdrop").commit(); Backdrop.load()
+        Appearance.themeId = "obsidian"
+        assertEquals("vault", Backdrop.current()!!.id)
+        assertEquals("свои картинки, не Classic", R.drawable.bg_obsidian_vault_top, Backdrop.current()!!.top)
+    }
+
     @Test fun lightAndOtherThemes_noBlackGoldBackground() {
-        for (t in listOf("sakura", "arctic", "obsidian", "emerald", "midnight", "mono", "cyber")) {
+        for (t in listOf("sakura", "arctic", "emerald", "midnight", "mono", "cyber")) {
             Appearance.themeId = t
             assertNull(t, Backdrop.current()); assertFalse(t, Backdrop.active)
         }

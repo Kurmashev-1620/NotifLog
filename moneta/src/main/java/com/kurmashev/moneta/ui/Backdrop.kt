@@ -36,7 +36,7 @@ import org.json.JSONObject
  * Положение читается в фазе рисования — при прокрутке нет перекомпоновки, большой картинки на всю страницу нет,
  * три небольших изображения декодируются один раз (imageResource кэширует).
  *
- * Наборы фонов — у каждой темы свои: ZENI Classic (чёрно-золотые), Japanese Zen (светлые). Фоны одной темы к другим не применяются.
+ * Наборы фонов — у каждой темы свои: ZENI Classic (чёрно-золотые), Japanese Zen (светлые), Obsidian (чёрно-серебряные). Фоны одной темы к другим не применяются.
  * Выбор, включение и интенсивность хранятся отдельно для каждой темы в настройках «appearance»
  * (ключ «backdrop», JSON) — переносятся резервной копией вместе с оформлением.
  */
@@ -68,6 +68,15 @@ object Backdrop {
             bg("torii", "Тории", R.drawable.bg_zen_torii_top, R.drawable.bg_zen_torii_center, R.drawable.bg_zen_torii_bottom, R.drawable.bg_zen_torii_thumb),
             bg("bridge", "Мостик", R.drawable.bg_zen_bridge_top, R.drawable.bg_zen_bridge_center, R.drawable.bg_zen_bridge_bottom, R.drawable.bg_zen_bridge_thumb),
             bg("garden", "Сад камней", R.drawable.bg_zen_garden_top, R.drawable.bg_zen_garden_center, R.drawable.bg_zen_garden_bottom, R.drawable.bg_zen_garden_thumb)
+        ),
+        // Obsidian (16.12.2026) — чёрно-серебряные фоны владельца: сейф, банк, слитки, графики
+        "obsidian" to listOf(
+            bg("vault", "Хранилище", R.drawable.bg_obsidian_vault_top, R.drawable.bg_obsidian_vault_center, R.drawable.bg_obsidian_vault_bottom, R.drawable.bg_obsidian_vault_thumb),
+            bg("bank", "Банк", R.drawable.bg_obsidian_bank_top, R.drawable.bg_obsidian_bank_center, R.drawable.bg_obsidian_bank_bottom, R.drawable.bg_obsidian_bank_thumb),
+            bg("reserve", "Резерв", R.drawable.bg_obsidian_reserve_top, R.drawable.bg_obsidian_reserve_center, R.drawable.bg_obsidian_reserve_bottom, R.drawable.bg_obsidian_reserve_thumb),
+            bg("door", "Сейф", R.drawable.bg_obsidian_door_top, R.drawable.bg_obsidian_door_center, R.drawable.bg_obsidian_door_bottom, R.drawable.bg_obsidian_door_thumb),
+            bg("charts", "Графики", R.drawable.bg_obsidian_charts_top, R.drawable.bg_obsidian_charts_center, R.drawable.bg_obsidian_charts_bottom, R.drawable.bg_obsidian_charts_thumb),
+            bg("waves", "Волны", R.drawable.bg_obsidian_waves_top, R.drawable.bg_obsidian_waves_center, R.drawable.bg_obsidian_waves_bottom, R.drawable.bg_obsidian_waves_thumb)
         )
     )
 
