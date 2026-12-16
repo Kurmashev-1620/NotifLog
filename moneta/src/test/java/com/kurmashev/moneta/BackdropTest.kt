@@ -71,8 +71,15 @@ class BackdropTest {
         assertEquals(R.drawable.bg_midnight_bars_top, Backdrop.current()!!.top)
     }
 
+    @Test fun arctic_sixOwnBackgrounds_defaultFirst() {
+        assertEquals(listOf("vault", "icons", "crystal", "candles", "aurora", "waves"), Backdrop.setsFor("arctic").map { it.id })
+        prefs.edit().remove("backdrop").commit(); Backdrop.load()
+        Appearance.themeId = "arctic"
+        assertEquals(R.drawable.bg_arctic_vault_top, Backdrop.current()!!.top)
+    }
+
     @Test fun lightAndOtherThemes_noBlackGoldBackground() {
-        for (t in listOf("arctic", "mono", "cyber")) {
+        for (t in listOf("mono", "cyber")) {
             Appearance.themeId = t
             assertNull(t, Backdrop.current()); assertFalse(t, Backdrop.active)
         }

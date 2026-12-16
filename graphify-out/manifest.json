@@ -36,9 +36,9 @@
     "semantic_hash": "794669d78aef1dd5c7d889ef618b311a"
   },
   "moneta/build.gradle.kts": {
-    "mtime": 1797405165.817759,
-    "seen": 1797405178.0778215,
-    "ast_hash": "2eaaea267b536b7157089cfe2ee79d3d",
+    "mtime": 1797407410.5969892,
+    "seen": 1797407413.132664,
+    "ast_hash": "93bd6e4d39e86c22c8e1e7782b38df4e",
     "semantic_hash": ""
   },
   "moneta/schemas/com.kurmashev.moneta.data.AppDb/10.json": {
@@ -1416,9 +1416,9 @@
     "semantic_hash": ""
   },
   "moneta/src/test/java/com/kurmashev/moneta/HeaderArtTest.kt": {
-    "mtime": 1797395439.0654442,
-    "seen": 1797395441.6260934,
-    "ast_hash": "30318b6985c38d5a8917ba434044b2b1",
+    "mtime": 1797407410.5856404,
+    "seen": 1797407413.1328397,
+    "ast_hash": "028feb51645a1a3fdc5e0b2e644916e1",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/header_art_bank.webp": {
@@ -1476,15 +1476,15 @@
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/Backdrop.kt": {
-    "mtime": 1797405165.8102925,
-    "seen": 1797405178.078031,
-    "ast_hash": "dcc472ca891f097c3f379192dc0642f8",
+    "mtime": 1797407401.2910888,
+    "seen": 1797407413.13277,
+    "ast_hash": "b59588a8bdd7b48aaae5d8c752aca3ad",
     "semantic_hash": ""
   },
   "moneta/src/test/java/com/kurmashev/moneta/BackdropTest.kt": {
-    "mtime": 1797405165.8108928,
-    "seen": 1797405178.078138,
-    "ast_hash": "bf843815f1d57c7f43b8407653b483fd",
+    "mtime": 1797407401.291808,
+    "seen": 1797407413.1328197,
+    "ast_hash": "792e12c7fbeb658efc79c6c8d4728fe9",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_zeni_candles_bottom.webp": {
@@ -2379,6 +2379,150 @@
     "mtime": 1797405143.5927176,
     "seen": 1797405178.078389,
     "ast_hash": "57c1612ee019a2d15ef83903915fd500",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_aurora_bottom.webp": {
+    "mtime": 1797407388.8753107,
+    "seen": 1797407413.132878,
+    "ast_hash": "d51ad800902e7f55e681449545130ba1",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_aurora_center.webp": {
+    "mtime": 1797407388.8793106,
+    "seen": 1797407413.1328797,
+    "ast_hash": "d16af285401d9467c30fc322819b9fd5",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_aurora_thumb.webp": {
+    "mtime": 1797407388.8873105,
+    "seen": 1797407413.132881,
+    "ast_hash": "41ea327dd06dc61fcc942f4b82495277",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_aurora_top.webp": {
+    "mtime": 1797407388.3073106,
+    "seen": 1797407413.1328819,
+    "ast_hash": "43dce9c65126305c777179ddec97131b",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_candles_bottom.webp": {
+    "mtime": 1797407387.6993105,
+    "seen": 1797407413.1328835,
+    "ast_hash": "f8a4756a114c46b3426e088fd7be3575",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_candles_center.webp": {
+    "mtime": 1797407387.7055242,
+    "seen": 1797407413.1328845,
+    "ast_hash": "6de8cb3344abbb051d888037aad7e898",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_candles_thumb.webp": {
+    "mtime": 1797407387.7153106,
+    "seen": 1797407413.1328852,
+    "ast_hash": "396ebe5a70684ecd9de15523c56a74d3",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_candles_top.webp": {
+    "mtime": 1797407387.0673106,
+    "seen": 1797407413.1328862,
+    "ast_hash": "19939251a6f10777b8318889846ed095",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_crystal_bottom.webp": {
+    "mtime": 1797407386.3713105,
+    "seen": 1797407413.1328874,
+    "ast_hash": "79bd7102d8b42d81e4dcb59fc0c46179",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_crystal_center.webp": {
+    "mtime": 1797407386.3775287,
+    "seen": 1797407413.1328883,
+    "ast_hash": "5e6ba3f2938a333d00ef9a3828264123",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_crystal_thumb.webp": {
+    "mtime": 1797407386.3873105,
+    "seen": 1797407413.1328893,
+    "ast_hash": "c2842edb145da63a8cacf311a9790f2d",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_crystal_top.webp": {
+    "mtime": 1797407385.7313104,
+    "seen": 1797407413.1328905,
+    "ast_hash": "41d77e9f52dd0a5080e94abf5aacaeac",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_icons_bottom.webp": {
+    "mtime": 1797407385.1593103,
+    "seen": 1797407413.1328914,
+    "ast_hash": "09e042d44b8480096abcd8af01dc53c8",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_icons_center.webp": {
+    "mtime": 1797407385.1627133,
+    "seen": 1797407413.1328921,
+    "ast_hash": "9c90c8fa52d73aaf49eb2f1b908df054",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_icons_thumb.webp": {
+    "mtime": 1797407385.1713104,
+    "seen": 1797407413.132893,
+    "ast_hash": "1db6bd66518e7c5362894a159ca2494c",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_icons_top.webp": {
+    "mtime": 1797407384.6313102,
+    "seen": 1797407413.1328943,
+    "ast_hash": "6f81f3446e25b9a04c704ee8d4c98e33",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_vault_bottom.webp": {
+    "mtime": 1797407384.0913103,
+    "seen": 1797407413.1328952,
+    "ast_hash": "c18e9c85955901de14aa3bb0500202ac",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_vault_center.webp": {
+    "mtime": 1797407384.09868,
+    "seen": 1797407413.132896,
+    "ast_hash": "62df3a8e4c37a5e4ac5e7db9cc29e4a9",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_vault_thumb.webp": {
+    "mtime": 1797407384.1073103,
+    "seen": 1797407413.1328974,
+    "ast_hash": "3d6b436a43284fc71668eedbcaa26f9a",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_vault_top.webp": {
+    "mtime": 1797407383.6393104,
+    "seen": 1797407413.132898,
+    "ast_hash": "1c8aa96f77f84a80dcf95a68a0029824",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_waves_bottom.webp": {
+    "mtime": 1797407390.0473106,
+    "seen": 1797407413.132899,
+    "ast_hash": "9e7c38d20818427765712b7bb46b7f3f",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_waves_center.webp": {
+    "mtime": 1797407390.053231,
+    "seen": 1797407413.1329,
+    "ast_hash": "947ac3c8d4338b2a5678af5d336021c6",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_waves_thumb.webp": {
+    "mtime": 1797407390.0633106,
+    "seen": 1797407413.1329012,
+    "ast_hash": "aa074f732a40f66478eeb65afa6ed4e6",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_arctic_waves_top.webp": {
+    "mtime": 1797407389.4473107,
+    "seen": 1797407413.132902,
+    "ast_hash": "7f2cc7c8d0d396d95a2583b596d64ada",
     "semantic_hash": ""
   }
 }

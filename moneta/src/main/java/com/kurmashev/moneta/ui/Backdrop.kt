@@ -104,6 +104,15 @@ object Backdrop {
             bg("network", "Сеть", R.drawable.bg_midnight_network_top, R.drawable.bg_midnight_network_center, R.drawable.bg_midnight_network_bottom, R.drawable.bg_midnight_network_thumb),
             bg("wallet", "Кошелёк", R.drawable.bg_midnight_wallet_top, R.drawable.bg_midnight_wallet_center, R.drawable.bg_midnight_wallet_bottom, R.drawable.bg_midnight_wallet_thumb),
             bg("city", "Город", R.drawable.bg_midnight_city_top, R.drawable.bg_midnight_city_center, R.drawable.bg_midnight_city_bottom, R.drawable.bg_midnight_city_thumb)
+        ),
+        // Arctic (16.12.2026) — светлые ледяные фоны владельца: горы, сейф, серебро (тема светлая)
+        "arctic" to listOf(
+            bg("vault", "Сейф", R.drawable.bg_arctic_vault_top, R.drawable.bg_arctic_vault_center, R.drawable.bg_arctic_vault_bottom, R.drawable.bg_arctic_vault_thumb),
+            bg("icons", "Значки", R.drawable.bg_arctic_icons_top, R.drawable.bg_arctic_icons_center, R.drawable.bg_arctic_icons_bottom, R.drawable.bg_arctic_icons_thumb),
+            bg("crystal", "Кристаллы", R.drawable.bg_arctic_crystal_top, R.drawable.bg_arctic_crystal_center, R.drawable.bg_arctic_crystal_bottom, R.drawable.bg_arctic_crystal_thumb),
+            bg("candles", "Свечи", R.drawable.bg_arctic_candles_top, R.drawable.bg_arctic_candles_center, R.drawable.bg_arctic_candles_bottom, R.drawable.bg_arctic_candles_thumb),
+            bg("aurora", "Сияние", R.drawable.bg_arctic_aurora_top, R.drawable.bg_arctic_aurora_center, R.drawable.bg_arctic_aurora_bottom, R.drawable.bg_arctic_aurora_thumb),
+            bg("waves", "Волны", R.drawable.bg_arctic_waves_top, R.drawable.bg_arctic_waves_center, R.drawable.bg_arctic_waves_bottom, R.drawable.bg_arctic_waves_thumb)
         )
     )
 

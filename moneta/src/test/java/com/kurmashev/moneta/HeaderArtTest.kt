@@ -18,7 +18,11 @@ class HeaderArtTest {
     private val prefs get() = MonetaApp.instance.getSharedPreferences("appearance", 0)
 
     // фон приложения (Backdrop) у ZENI Classic скрывает картинку в шапке — здесь проверяем саму картинку
-    @org.junit.Before fun noBackdrop() { com.kurmashev.moneta.ui.Backdrop.update("zeni") { it.copy(on = false) } }
+    // шапку проверяем без фона приложения (при фоне картинки в шапке нет); Arctic с 1.7.24 тоже с фоном
+    @org.junit.Before fun noBackdrop() {
+        com.kurmashev.moneta.ui.Backdrop.update("zeni") { it.copy(on = false) }
+        com.kurmashev.moneta.ui.Backdrop.update("arctic") { it.copy(on = false) }
+    }
     @org.junit.After fun resetBackdrop() { prefs.edit().remove("backdrop").commit(); com.kurmashev.moneta.ui.Backdrop.load() }
 
     @Test fun ids_defaultAndUnknown() {
