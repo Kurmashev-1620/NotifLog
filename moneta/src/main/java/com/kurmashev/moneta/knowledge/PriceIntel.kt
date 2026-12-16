@@ -189,6 +189,21 @@ object PriceIntel {
         history.map { o -> o to previous(history, o.storeKey, o.currency, o.date, o.receiptId, tz)?.let { delta(it, o.price, o.regular) } }
             .sortedByDescending { it.first.date }
 
+    /**
+     * Изменение последней цены товара к предыдущей в том же магазине и валюте — для списка «Коллекции»
+     * (подорожал / подешевел / без изменений). null — сравнить не с чем (одна покупка или порядок покупок не определён).
+     */
+    fun lastChange(history: List<Obs>, tz: TimeZone = TimeZone.getDefault()): Delta? =
+        timeline(history, tz).firstOrNull()?.second
+
+    /** Короткая подпись изменения для списка: «▲ +10 ৳ · +12,5%», «▼ −5 ৳ · −4%», «= без изменений» */
+    fun shortChange(d: Delta, money: (Double) -> String): String {
+        if (d.dir == Dir.SAME) return "= без изменений"
+        val sign = if (d.abs > 0) "+" else "−"
+        val pct = d.pct?.let { " · $sign" + "%.1f".format(Math.abs(it)).trimEnd('0').trimEnd(',', '.') + "%" } ?: ""
+        return (if (d.dir == Dir.UP) "▲ " else "▼ ") + sign + money(Math.abs(d.abs)) + pct
+    }
+
     /** Последняя известная цена товара в магазине (подсказка для ручной покупки — не наблюдение) */
     fun lastPrice(history: List<Obs>, store: String, currency: String? = null): Obs? {
         val key = Merchants.norm(store)

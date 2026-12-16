@@ -97,7 +97,7 @@ fun ImportScreen(onBack: () -> Unit) {
     }
 
     if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false }, containerColor = C.Card,
+        onDismissRequest = { confirm = false }, containerColor = C.Sheet,
         title = { Text("Заменить все данные?", color = C.Text) },
         text = {
             Text("Будут удалены все операции, переводы, счета, категории, бюджеты, поездки и чеки — " +

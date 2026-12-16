@@ -634,7 +634,7 @@ private fun UnlockDialog(a: Progress.Achievement, onDone: () -> Unit) {
         scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 300f))
     }
     val col = rarityColor(a.rarity)
-    AlertDialog(onDismissRequest = onDone, containerColor = C.Card,
+    AlertDialog(onDismissRequest = onDone, containerColor = C.Sheet,
         confirmButton = { TextButton(onDone) { Text("Отлично", color = C.Gold) } },
         title = null,
         text = {
@@ -736,7 +736,7 @@ private fun MonthReview(ops: List<OperationEntity>, cats: List<CategoryEntity>, 
 private fun ReconcileDialog(accounts: List<AccountEntity>, balances: Map<String, Double>, onDone: (String) -> Unit, onClose: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var answered by remember { mutableStateOf(mapOf<String, Boolean>()) }
-    AlertDialog(onDismissRequest = onClose, containerColor = C.Card,
+    AlertDialog(onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text("Сверка остатков", color = C.Text) },
         text = {
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {

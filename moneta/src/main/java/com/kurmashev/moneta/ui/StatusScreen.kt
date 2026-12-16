@@ -312,7 +312,7 @@ private fun MigrationBlock() {
         }
         Text("Данные не исправлялись. Копия базы v${r.toVersion - 1} на телефоне: ${r.snapshot ?: "нет"}.", color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp))
     }
-    if (ask) AlertDialog(onDismissRequest = { ask = false }, containerColor = C.Card,
+    if (ask) AlertDialog(onDismissRequest = { ask = false }, containerColor = C.Sheet,
         title = { Text("Разрешить синхронизацию?", color = C.Text) },
         text = { Text("Таблица и облачная копия будут обновлены текущими данными телефона. Последняя копия v${r.toVersion - 1} на Диске и копия базы v${r.toVersion - 1} на телефоне сохраняются отдельно и не перезаписываются. Разрешайте, только если проверили расхождения.", color = C.Text) },
         confirmButton = { TextButton({ com.kurmashev.moneta.data.MigrationGuard.allowSync(ctx); ask = false; tick++ }) { Text("Разрешить", color = C.Expense) } },

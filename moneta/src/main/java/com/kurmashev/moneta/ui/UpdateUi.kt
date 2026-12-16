@@ -56,7 +56,7 @@ fun UpdateDialog() {
 
     AlertDialog(
         onDismissRequest = { if (progress == null) UpdateState.release = null },
-        containerColor = C.Card,
+        containerColor = C.Sheet,
         title = { Text("Доступно обновление", color = C.Text) },
         text = {
             Column {

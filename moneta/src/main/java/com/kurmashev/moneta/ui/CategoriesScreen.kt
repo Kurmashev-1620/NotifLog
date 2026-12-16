@@ -152,7 +152,7 @@ fun CategoryDialog(
     val parent = parents.firstOrNull { it.id == parentId }
 
     AlertDialog(
-        onDismissRequest = onClose, containerColor = C.Card,
+        onDismissRequest = onClose, containerColor = C.Sheet,
         title = {
             Text(when { cat != null -> "Категория"; parent != null -> "Подкатегория"; else -> "Новая категория" }, color = C.Text)
         },
@@ -280,7 +280,7 @@ fun CategoryDialog(
             }
         }
         AlertDialog(
-            onDismissRequest = { deleting = false }, containerColor = C.Card,
+            onDismissRequest = { deleting = false }, containerColor = C.Sheet,
             title = { Text("Удалить «${cat.name}»?", color = C.Text) },
             text = {
                 Column {

@@ -286,7 +286,7 @@ private fun TripDetail(t: TripEntity, onBack: () -> Unit, onEdit: (String) -> Un
         val ids = sel.toList()
         scope.launch { ReceiptSaver.setTrip(ids, picked); sel.clear(); selecting = false }
     }
-    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, containerColor = C.Card,
+    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, containerColor = C.Sheet,
         title = { Text("Удалить путешествие?", color = C.Text) },
         text = { Text("Сами операции останутся в учёте, пропадёт только их привязка к «${t.name}».", color = C.Dim) },
         confirmButton = { TextButton({ scope.launch { dao.detachTrip(t.id); dao.upsertTrip(t.copy(deleted = true, updatedAt = System.currentTimeMillis()))
@@ -327,7 +327,7 @@ private fun TripDatesDialog(t: TripEntity, onClose: () -> Unit) {
     var start by remember { mutableStateOf(TripStatus.dayStart(t.start)) }
     var end by remember { mutableStateOf(t.end?.let { TripStatus.dayStart(it) }) }
     val today = TripStatus.dayStart(System.currentTimeMillis())
-    AlertDialog(onDismissRequest = onClose, containerColor = C.Card,
+    AlertDialog(onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text("Даты путешествия", color = C.Text) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ pickDay(ctx, start) { start = it } }, Modifier.fillMaxWidth()) { Text("Начало: " + SimpleDateFormat("dd.MM.yyyy", Locale("ru")).format(Date(start)), color = C.Text) }
@@ -351,7 +351,7 @@ private fun TripDatesDialog(t: TripEntity, onClose: () -> Unit) {
 @Composable
 private fun TzDialog(t: TripEntity, current: String?, onClose: () -> Unit, onPick: (String?) -> Unit) {
     val zones = remember(t.id) { (zonesOf(t) + listOfNotNull(current)).distinct() }
-    AlertDialog(onDismissRequest = onClose, containerColor = C.Card,
+    AlertDialog(onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text("Часовой пояс поездки", color = C.Text) },
         text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
             (listOf<String?>(null) + zones).forEach { z ->
@@ -376,7 +376,7 @@ private fun ExclusionsDialog(e: TripRules.Exclusions, cats: List<CategoryEntity>
     var catMenu by remember { mutableStateOf(false) }
     var merchant by remember { mutableStateOf("") }
     val byId = cats.associateBy { it.id }
-    AlertDialog(onDismissRequest = onClose, containerColor = C.Card,
+    AlertDialog(onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text("Не относить к поездкам", color = C.Text) },
         text = { Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Например: рассрочки, коммунальные, подписки, AliExpress. Действует для всех поездок и в любом режиме привязки.",
@@ -419,7 +419,7 @@ private fun ExclusionsDialog(e: TripRules.Exclusions, cats: List<CategoryEntity>
 
 @Composable
 private fun ModeDialog(current: TripRules.Mode, onClose: () -> Unit, onPick: (TripRules.Mode) -> Unit) {
-    AlertDialog(onDismissRequest = onClose, containerColor = C.Card,
+    AlertDialog(onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text("Привязка новых операций", color = C.Text) },
         text = { Column {
             TripRules.Mode.values().forEach { m ->
@@ -521,7 +521,7 @@ private fun AttachOps(t: TripEntity, onClose: () -> Unit) {
             ZeniButton("Привязать выбранные", Modifier.fillMaxWidth().padding(top = 8.dp)) { confirm = true }
         }
     }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, containerColor = C.Card,
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, containerColor = C.Sheet,
         title = { Text("Привязать к «${t.name}»?", color = C.Text) },
         text = { Text("${chosen.size} ${plural(chosen.size, "операция", "операции", "операций")}. Меняется только привязка к путешествию: " +
             "суммы, даты, счета, категории и чеки остаются прежними, общий баланс не меняется, операции не дублируются. " +
@@ -569,7 +569,7 @@ private fun NewTripDialog(onClose: () -> Unit, onCreated: (String) -> Unit) {
         wantCash = accounts.none { it.currency == c.currency }
     }
 
-    AlertDialog(onDismissRequest = onClose, containerColor = C.Card,
+    AlertDialog(onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text(if (country == null) "Куда едем?" else "${country!!.flag} ${country!!.name}", color = C.Text) },
         text = {
             val c = country

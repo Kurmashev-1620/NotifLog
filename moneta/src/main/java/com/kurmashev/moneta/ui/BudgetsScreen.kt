@@ -122,7 +122,7 @@ fun BudgetDialog(
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf(existing?.amount?.let { money(it).replace(" ", "") } ?: "") }
     AlertDialog(
-        onDismissRequest = onClose, containerColor = C.Card,
+        onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text(title, color = C.Text) },
         text = {
             Column {

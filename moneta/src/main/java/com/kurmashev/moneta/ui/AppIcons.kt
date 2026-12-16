@@ -214,7 +214,7 @@ fun AppIconScreen(onBack: () -> Unit) {
         }
     }
     done?.let { t ->
-        AlertDialog(onDismissRequest = { done = null }, containerColor = C.Card,
+        AlertDialog(onDismissRequest = { done = null }, containerColor = C.Sheet,
             icon = { Icon(Icons.Filled.CheckCircle, null, tint = C.Income) },
             title = { Text("Иконка изменена", color = C.Text) },
             text = { Text("Установлена «$t». Ярлык на рабочем столе обновится в течение нескольких секунд — это зависит от оболочки телефона. Настройки и вход в Google сохранены.", color = C.Text) },

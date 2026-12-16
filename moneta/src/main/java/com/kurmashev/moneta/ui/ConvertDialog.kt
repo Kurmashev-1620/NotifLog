@@ -64,7 +64,7 @@ private fun Frame(title: String, sub: String, busy: Boolean, canDo: Boolean, onD
             content()
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button({ if (!busy) onDismiss() }, Modifier.weight(1f).height(50.dp), enabled = !busy, shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = C.Card, contentColor = C.Text)) { Text("Отмена") }
+                    colors = ButtonDefaults.buttonColors(containerColor = C.Sheet, contentColor = C.Text)) { Text("Отмена") }
                 Button(onDo, Modifier.weight(1f).height(50.dp), enabled = canDo && !busy, shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = C.Gold, contentColor = C.OnAccent)) { Text("Изменить", fontWeight = FontWeight.SemiBold) }
             }

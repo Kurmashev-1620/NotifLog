@@ -243,7 +243,7 @@ fun AddScreen(
     if (askDelete) editing?.let { e ->
         // Запись из чека удаляется только в чеке: там видно, как изменятся позиции и сверка с банковским списанием
         val rid = e.receiptId
-        if (rid != null) AlertDialog(onDismissRequest = { askDelete = false }, containerColor = C.Card,
+        if (rid != null) AlertDialog(onDismissRequest = { askDelete = false }, containerColor = C.Sheet,
             title = { Text("Операция связана с чеком", color = C.Text) },
             text = { Text("Удаление позиций доступно в чеке — там можно проверить, как изменятся записи и сумма банковского списания.", color = C.Dim) },
             confirmButton = { TextButton({ askDelete = false; onReceipt(rid) }) { Text("Открыть чек", color = C.Gold) } },
@@ -566,7 +566,7 @@ fun AddScreen(
         val before = Math.round(recOps.sumOf { it.amount } * 100) / 100.0
         val after = Math.round((before - (e?.amount ?: 0.0) + (amount ?: 0.0)) * 100) / 100.0
         val r = rec
-        AlertDialog(onDismissRequest = { receiptAsk = false }, containerColor = C.Card,
+        AlertDialog(onDismissRequest = { receiptAsk = false }, containerColor = C.Sheet,
             title = { Text("Изменить сумму записи чека?", color = C.Text) },
             text = {
                 Text("Записи чека: ${money(before, accCur)} → ${money(after, accCur)}." +

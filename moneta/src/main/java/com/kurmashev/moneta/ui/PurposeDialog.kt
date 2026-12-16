@@ -23,7 +23,7 @@ fun PurposeDialog(op: OperationEntity, cats: List<CategoryEntity>, onClose: (cha
     var adding by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
-    AlertDialog(onDismissRequest = { onClose(false) }, containerColor = C.Card,
+    AlertDialog(onDismissRequest = { onClose(false) }, containerColor = C.Sheet,
         title = { Text("Назначение покупки", color = C.Text) },
         text = {
             Column {

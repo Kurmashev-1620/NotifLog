@@ -134,7 +134,7 @@ fun DeleteOperationDialog(info: DeletePreview.Info, onDismiss: () -> Unit, onCon
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = { if (!busy) onDismiss() }, enabled = !busy, modifier = Modifier.weight(1f).height(52.dp),
-                    shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = C.Card, contentColor = C.Text)) {
+                    shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = C.Sheet, contentColor = C.Text)) {
                     Text("Отмена", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Button(onClick = {

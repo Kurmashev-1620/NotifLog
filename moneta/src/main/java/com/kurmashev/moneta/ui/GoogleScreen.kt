@@ -284,7 +284,7 @@ fun GoogleScreen(onBack: () -> Unit) {
         }
     }
 
-    if (lightAsk) AlertDialog(onDismissRequest = { lightAsk = false }, containerColor = C.Card,
+    if (lightAsk) AlertDialog(onDismissRequest = { lightAsk = false }, containerColor = C.Sheet,
         title = { Text("Сделать таблицу светлой?", color = C.Text) },
         text = { Text("Сначала на Диске сохранится копия таблицы. Затем таблица станет светлой, в начале появятся «Дашборд» " +
             "с графиками и «Финансовый обзор». Ваши записи не меняются. Вернуть тёмную — тем же переключателем.",
@@ -297,7 +297,7 @@ fun GoogleScreen(onBack: () -> Unit) {
         dismissButton = { TextButton({ lightAsk = false }) { Text("Отмена", color = C.Dim) } })
     restoreAsk?.let { b ->
         AlertDialog(
-            onDismissRequest = { restoreAsk = null }, containerColor = C.Card,
+            onDismissRequest = { restoreAsk = null }, containerColor = C.Sheet,
             title = { Text("Копия от ${GoogleSync.backupLabel(b.name)}", color = C.Text) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -335,12 +335,12 @@ fun GoogleScreen(onBack: () -> Unit) {
         )
     }
     checkResult?.let { r ->
-        AlertDialog(onDismissRequest = { checkResult = null }, containerColor = C.Card,
+        AlertDialog(onDismissRequest = { checkResult = null }, containerColor = C.Sheet,
             title = { Text("Проверка копий", color = C.Text) },
             text = { Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) { Text(r, color = C.Text, fontSize = 13.sp) } },
             confirmButton = { TextButton({ checkResult = null }) { Text("Понятно", color = C.Gold) } })
     }
-    if (restoreChoice) AlertDialog(onDismissRequest = { restoreChoice = false }, containerColor = C.Card,
+    if (restoreChoice) AlertDialog(onDismissRequest = { restoreChoice = false }, containerColor = C.Sheet,
         title = { Text("Откуда восстановить?", color = C.Text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -360,7 +360,7 @@ fun GoogleScreen(onBack: () -> Unit) {
             }
         },
         confirmButton = { TextButton({ restoreChoice = false }) { Text("Отмена", color = C.Dim) } })
-    if (driveList) AlertDialog(onDismissRequest = { driveList = false }, containerColor = C.Card,
+    if (driveList) AlertDialog(onDismissRequest = { driveList = false }, containerColor = C.Sheet,
         title = { Text("Копии на Диске", color = C.Text) },
         text = {
             val list = backups.orEmpty()
@@ -383,7 +383,7 @@ fun GoogleScreen(onBack: () -> Unit) {
         confirmButton = { TextButton({ driveList = false }) { Text("Закрыть", color = C.Dim) } })
 
     if (tableAsk) AlertDialog(
-        onDismissRequest = { tableAsk = false }, containerColor = C.Card,
+        onDismissRequest = { tableAsk = false }, containerColor = C.Sheet,
         title = { Text("Восстановить из резерва в Google Таблице?", color = C.Text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -414,7 +414,7 @@ fun GoogleScreen(onBack: () -> Unit) {
     )
     fullAsk?.let { b ->
         AlertDialog(
-            onDismissRequest = { fullAsk = null }, containerColor = C.Card,
+            onDismissRequest = { fullAsk = null }, containerColor = C.Sheet,
             title = { Text("Заменить данные телефона копией от ${GoogleSync.backupLabel(b.name)}?", color = C.Text) },
             text = {
                 Text("Сейчас на телефоне: то, что есть после установки. Оно сохранится на Диске отдельной копией, и к нему можно " +

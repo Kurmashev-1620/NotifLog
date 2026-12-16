@@ -233,7 +233,7 @@ internal fun ManualPurchaseScreen(d: CollectionData, onBack: () -> Unit, onSaved
         if (newItem) {
             var name by remember { mutableStateOf("") }
             var price by remember { mutableStateOf("") }
-            AlertDialog(onDismissRequest = { newItem = false }, containerColor = C.Card,
+            AlertDialog(onDismissRequest = { newItem = false }, containerColor = C.Sheet,
                 title = { Text("Новый товар", color = C.Text) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

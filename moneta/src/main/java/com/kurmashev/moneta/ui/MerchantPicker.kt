@@ -139,7 +139,7 @@ fun MerchantPicker(current: String, currentId: String?, onPick: (MerchantPick) -
 
     profile?.let { id -> MerchantProfileSheet(id, onClose = { profile = null }) { reload++ } }
     confirm?.let { (name, similar) ->
-        AlertDialog(onDismissRequest = { confirm = null }, containerColor = C.Card,
+        AlertDialog(onDismissRequest = { confirm = null }, containerColor = C.Sheet,
             title = { Text(if (similar.isEmpty()) "Создать продавца «$name»?" else "Похожие продавцы уже есть", color = C.Text) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -295,7 +295,7 @@ fun MerchantProfileSheet(merchantId: String, onClose: () -> Unit, onChanged: (Kn
         }
     }
     mergeAsk?.let { o -> p?.let { pp ->
-        AlertDialog(onDismissRequest = { mergeAsk = null }, containerColor = C.Card,
+        AlertDialog(onDismissRequest = { mergeAsk = null }, containerColor = C.Sheet,
             title = { Text("Объединить продавцов?", color = C.Text) },
             text = { Text("«${o.name}» станет написанием «${pp.m.name}». Написания, признаки, товары и правила перейдут к «${pp.m.name}». " +
                 "Чеки, операции и исходные строки не меняются.", color = C.Dim, fontSize = 13.sp) },
@@ -309,7 +309,7 @@ fun MerchantProfileSheet(merchantId: String, onClose: () -> Unit, onChanged: (Kn
             dismissButton = { TextButton({ mergeAsk = null }) { Text("Отмена", color = C.Dim) } })
     } }
     if (ruleAsk) p?.let { pp -> ruleCat?.let { c ->
-        AlertDialog(onDismissRequest = { ruleAsk = false }, containerColor = C.Card,
+        AlertDialog(onDismissRequest = { ruleAsk = false }, containerColor = C.Sheet,
             title = { Text("Создать правило?", color = C.Text) },
             text = { Text("Все будущие покупки у «${pp.m.name}» будут относиться к «${c.name}». Прошлые операции не меняются. " +
                 "Правило можно отключить.", color = C.Dim, fontSize = 13.sp) },

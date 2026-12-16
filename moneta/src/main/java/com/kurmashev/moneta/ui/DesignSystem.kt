@@ -304,7 +304,7 @@ fun ZeniSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit
         onDismissRequest = onDismiss,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = Z.rSheet, topEnd = Z.rSheet),
-        containerColor = C.Card, contentColor = C.Text, tonalElevation = 0.dp,
+        containerColor = C.Sheet, contentColor = C.Text, tonalElevation = 0.dp,
         dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(ZC.Inactive)) }
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Z.gutter).navigationBarsPadding().imePadding().padding(bottom = 12.dp), content = content)

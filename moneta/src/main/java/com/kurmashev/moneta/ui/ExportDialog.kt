@@ -58,7 +58,7 @@ fun ExportDialog(onClose: () -> Unit) {
     }
 
     AlertDialog(
-        onDismissRequest = onClose, containerColor = C.Card,
+        onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text("Экспорт", color = C.Text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

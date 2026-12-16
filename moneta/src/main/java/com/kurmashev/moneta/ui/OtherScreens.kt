@@ -152,7 +152,7 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
         }
         if (tripBulk) TripSheet("Путешествие для ${opsShown.size} операций", null, onDismiss = { tripBulk = false }) { picked ->
             tripBulk = false; tripBulkTo = picked; tripBulkAsk = true }
-        if (tripBulkAsk) AlertDialog(onDismissRequest = { tripBulkAsk = false }, containerColor = C.Card,
+        if (tripBulkAsk) AlertDialog(onDismissRequest = { tripBulkAsk = false }, containerColor = C.Sheet,
             title = { Text(if (tripBulkTo == null) "Исключить из путешествий?" else "Привязать к «${tripTitle(tripBulkTo, trips)}»?", color = C.Text) },
             text = { Text("${opsShown.size} операций. Меняется только принадлежность к путешествию — суммы, даты, счета, категории, " +
                 "чеки и баланс прежние.", color = C.Dim) },
@@ -660,7 +660,7 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
         }
     }
     if (pick) AlertDialog(
-        onDismissRequest = { pick = false }, containerColor = C.Card,
+        onDismissRequest = { pick = false }, containerColor = C.Sheet,
         title = { Text("Основная валюта", color = C.Text) },
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
@@ -674,7 +674,7 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
     )
     confirm?.let { nw ->
         AlertDialog(
-            onDismissRequest = { confirm = null }, containerColor = C.Card,
+            onDismissRequest = { confirm = null }, containerColor = C.Sheet,
             title = { Text("Сменить на $nw ${symbol(nw)}?", color = C.Text) },
             text = {
                 Text("Итоги и диаграммы будут считаться в новой валюте. Все операции пересчитаются по курсу " +
@@ -697,7 +697,7 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
         )
     }
     progress?.let { p ->
-        AlertDialog(onDismissRequest = {}, containerColor = C.Card, confirmButton = {},
+        AlertDialog(onDismissRequest = {}, containerColor = C.Sheet, confirmButton = {},
             title = { Text("Подождите", color = C.Text) },
             text = { Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = C.Gold, modifier = Modifier.size(28.dp)); Spacer(Modifier.width(14.dp)); Text(p, color = C.Text)

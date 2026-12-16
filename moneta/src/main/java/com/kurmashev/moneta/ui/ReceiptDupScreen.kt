@@ -151,7 +151,7 @@ fun ReceiptDupScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
             }
         }
         val bothOfPair = pairs.count { it.a.id in sel && it.b.id in sel }
-        AlertDialog(onDismissRequest = { confirmDelete = false }, containerColor = C.Card,
+        AlertDialog(onDismissRequest = { confirmDelete = false }, containerColor = C.Sheet,
             title = { Text("Удалить ${chosen.size} ${plural(chosen.size, "чек", "чека", "чеков")}?", color = C.Text) },
             text = {
                 Text(buildString {

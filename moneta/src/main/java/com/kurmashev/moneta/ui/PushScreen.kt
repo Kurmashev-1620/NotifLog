@@ -169,7 +169,7 @@ fun PushScreen(onBack: () -> Unit, onJournal: () -> Unit = {}) {
 
     editRule?.let { r ->
         AlertDialog(
-            onDismissRequest = { editRule = null }, containerColor = C.Card,
+            onDismissRequest = { editRule = null }, containerColor = C.Sheet,
             title = { Text(r.name, color = C.Text) },
             text = {
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {

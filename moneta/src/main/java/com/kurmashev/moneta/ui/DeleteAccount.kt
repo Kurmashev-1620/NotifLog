@@ -63,7 +63,7 @@ fun DeleteAccountFlow(acc: AccountEntity, onCancel: () -> Unit, onDeleted: () ->
     when (step) {
         // ---- 1. Предупреждение ----
         1 -> AlertDialog(
-            onDismissRequest = onCancel, containerColor = C.Card,
+            onDismissRequest = onCancel, containerColor = C.Sheet,
             icon = { Icon(Icons.Filled.Warning, null, tint = C.Expense) },
             title = { Text("Удалить счёт «${acc.name}»?", color = C.Text) },
             text = {
@@ -79,7 +79,7 @@ fun DeleteAccountFlow(acc: AccountEntity, onCancel: () -> Unit, onDeleted: () ->
         )
         // ---- 2. Ползунок ----
         2 -> AlertDialog(
-            onDismissRequest = onCancel, containerColor = C.Card,
+            onDismissRequest = onCancel, containerColor = C.Sheet,
             title = { Text("Подтвердите удаление", color = C.Text) },
             text = {
                 Column {
@@ -93,7 +93,7 @@ fun DeleteAccountFlow(acc: AccountEntity, onCancel: () -> Unit, onDeleted: () ->
         )
         // ---- 3. Что делать с историей ----
         3 -> AlertDialog(
-            onDismissRequest = onCancel, containerColor = C.Card,
+            onDismissRequest = onCancel, containerColor = C.Sheet,
             title = { Text("Что сделать с историей?", color = C.Text) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -126,7 +126,7 @@ fun DeleteAccountFlow(acc: AccountEntity, onCancel: () -> Unit, onDeleted: () ->
         else -> {
             val targets = accounts.filter { it.id != acc.id }
             AlertDialog(
-                onDismissRequest = onCancel, containerColor = C.Card,
+                onDismissRequest = onCancel, containerColor = C.Sheet,
                 title = { Text("Куда перевести остаток?", color = C.Text) },
                 text = {
                     Column {
@@ -229,7 +229,7 @@ fun DeletedAccountsDialog(onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val list by remember { dao.deletedAccounts() }.collectAsState(emptyList())
     AlertDialog(
-        onDismissRequest = onClose, containerColor = C.Card,
+        onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text("Удалённые счета", color = C.Text) },
         text = {
             LazyColumn(Modifier.heightIn(max = 400.dp)) {

@@ -137,7 +137,7 @@ private fun RecurringDialog(r: RecurringEntity?, s: Recurring.Suggestion?, onClo
     val cat = typeCats.firstOrNull { it.id == catId } ?: typeCats.firstOrNull { com.kurmashev.moneta.data.IconLook.roleOf(it.icon).let { r -> r == "bills" || r == "home" } } ?: typeCats.firstOrNull()
 
     AlertDialog(
-        onDismissRequest = onClose, containerColor = C.Card,
+        onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text(if (r == null) "Регулярный платёж" else r.name, color = C.Text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -108,7 +108,7 @@ private fun WrappedShareDialog(
     val scope = rememberCoroutineScope()
     var amounts by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = onClose, containerColor = C.Card,
+    AlertDialog(onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text("Сохранить картинкой", color = C.Text) },
         text = {
             Column {

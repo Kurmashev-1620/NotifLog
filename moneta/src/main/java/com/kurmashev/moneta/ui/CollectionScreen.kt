@@ -144,6 +144,8 @@ internal fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (
                     listOf("Все", "Новые", "Подтверждённые", "С покупками").forEachIndexed { i, t -> ColChip(t, filter == i) { filter = i } }
                 }
                 val built = remember(d) { runCatching { ZeniCollection.productRows(d.products, d.receipts, now) }.getOrNull() }
+                // изменение последней цены каждого товара — сразу видно, что подорожало (красным) и что подешевело (зелёным)
+                val changes = remember(d) { runCatching { PriceIntel.observations(d.receipts).mapValues { PriceIntel.lastChange(it.value) } }.getOrDefault(emptyMap()) }
                 if (built == null) ZCard { Text("Не получилось построить список товаров. Ваши данные не изменены.", color = C.Dim) }
                 val rows = built.orEmpty()
                 val shown = rows.filter { r ->
@@ -163,7 +165,13 @@ internal fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (
                                     if (r.isNew) "новый" else null, if (r.confirmed) "подтверждён" else null).joinToString(" · "),
                                     color = C.Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            r.last?.let { Text(money(it.price, it.currency), color = C.Text, fontSize = 14.sp) }
+                            Column(horizontalAlignment = Alignment.End) {
+                                r.last?.let { Text(money(it.price, it.currency), color = C.Text, fontSize = 14.sp) }
+                                changes[r.product.id]?.let { dl ->
+                                    Text(PriceIntel.shortChange(dl) { money(it, dl.prev.currency) }, color = deltaColor(dl), fontSize = 12.sp,
+                                        fontWeight = if (dl.dir == PriceIntel.Dir.SAME) FontWeight.Normal else FontWeight.SemiBold)
+                                }
+                            }
                         }
                     }
                     if (shown.size > 300) Text("Показаны первые 300 — уточните поиск.", color = C.Dim, fontSize = 12.sp)

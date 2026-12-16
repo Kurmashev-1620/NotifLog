@@ -225,7 +225,7 @@ fun ScanScreen(onOpen: (String) -> Unit, onDups: () -> Unit = {}) {
 
     if (settings) KeyDialog(onClose = { settings = false; key = prefs.geminiKey })
     similar?.let { s ->
-        AlertDialog(onDismissRequest = { }, containerColor = C.Card,
+        AlertDialog(onDismissRequest = { }, containerColor = C.Sheet,
             title = { Text("Похоже на уже загруженный чек", color = C.Text) },
             text = {
                 Text("Снимок почти совпадает с чеком «${s.existing.store.ifBlank { "чек" }}» от ${dayTitle(s.existing.date)}" +
@@ -296,7 +296,7 @@ private fun KeyDialog(onClose: () -> Unit) {
     var sub by remember { mutableStateOf(SmartClassifier.SubMode.of(prefs.subMode) ?: SmartClassifier.SubMode.MERCHANT) }
     var subMenu by remember { mutableStateOf(false) }
     AlertDialog(
-        onDismissRequest = onClose, containerColor = C.Card,
+        onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text("Нейросеть для чеков", color = C.Text) },
         text = {
             Column {
@@ -460,7 +460,7 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onOpenReceipt: (Str
         }
     }
     if (confirmDelete && rec != null) AlertDialog(
-        onDismissRequest = { confirmDelete = false }, containerColor = C.Card,
+        onDismissRequest = { confirmDelete = false }, containerColor = C.Sheet,
         title = { Text("Удалить чек?", color = C.Text) },
         text = {
             // п. 7: заранее показываем, что останется в учёте
@@ -565,7 +565,7 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
     pendingPick?.let { p ->
         var keep by remember { mutableStateOf(true) }
         val rawDiffers = !savedRm.raw.isNullOrBlank() && !Merchants.same(savedRm.raw!!, p.name) && !MerchantName.isGeneric(savedRm.raw!!)
-        AlertDialog(onDismissRequest = { pendingPick = null }, containerColor = C.Card,
+        AlertDialog(onDismissRequest = { pendingPick = null }, containerColor = C.Sheet,
             title = { Text("Продавец: ${p.name}", color = C.Text) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (rawDiffers) RememberSpellingCard(savedRm.raw!!, p.name, savedRm.ids, keep) { keep = it }
@@ -837,7 +837,7 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
         }
     }
     // ---- RECEIPT-004: повторное распознавание — только сравнение, ничего не перезаписывается ----
-    if (askRerun) AlertDialog(onDismissRequest = { askRerun = false }, containerColor = C.Card,
+    if (askRerun) AlertDialog(onDismissRequest = { askRerun = false }, containerColor = C.Sheet,
         title = { Text("Распознать чек заново?", color = C.Text) },
         text = { Text("Фото ещё раз отправится в Gemini. Сначала покажем сравнение со старым результатом; сохранённые записи и данные " +
             "чека не изменятся — можно будет только добавить найденные новые позиции.", color = C.Text) },
@@ -915,7 +915,7 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
     if (confirmRemove) {
         val plan = ReceiptSaver.removePlan(mine, sel.toSet())
         val after = Math.round((if (plan.keep != null) opsSum else opsSum - plan.toDelete.sumOf { it.amount }) * 100) / 100.0
-        AlertDialog(onDismissRequest = { confirmRemove = false }, containerColor = C.Card,
+        AlertDialog(onDismissRequest = { confirmRemove = false }, containerColor = C.Sheet,
             title = { Text(if (plan.blocked) "Нельзя удалить списание банка" else "Удалить ${plan.toDelete.size} ${plural(plan.toDelete.size, "запись", "записи", "записей")}?", color = C.Text) },
             text = {
                 Text(when {
@@ -1687,7 +1687,7 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
     } }
     newSubFor?.let { root ->
         var nm by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { newSubFor = null }, containerColor = C.Card,
+        AlertDialog(onDismissRequest = { newSubFor = null }, containerColor = C.Sheet,
             title = { Text("Новая подкатегория в «${root.name}»", color = C.Text) },
             text = { BasicField(nm, { nm = it }, "Название", Modifier.fillMaxWidth()) },
             confirmButton = { TextButton({
@@ -1706,7 +1706,7 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
     if (ruleAsk) ruleOffer?.let { (keys, c) ->
         var scope by remember { mutableStateOf(com.kurmashev.moneta.knowledge.RuleScope.PRODUCT) }
         val canMerchant = store.isNotBlank() && !MerchantName.isGeneric(store)
-        AlertDialog(onDismissRequest = { ruleAsk = false }, containerColor = C.Card,
+        AlertDialog(onDismissRequest = { ruleAsk = false }, containerColor = C.Sheet,
             title = { Text("Запомнить «${c.name}»?", color = C.Text) },
             text = { Column {
                 Row(Modifier.clickable { scope = com.kurmashev.moneta.knowledge.RuleScope.PRODUCT }, verticalAlignment = Alignment.CenterVertically) {
@@ -1752,14 +1752,18 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
         }, onClose = { ruleOpen = null })
     }
     if (checkOpen) {
-        val entries = items.filter { itemKey(it) !in resolved }.mapNotNull { it0 -> results[itemKey(it0)]?.takeIf { r0 ->
-            com.kurmashev.moneta.knowledge.ReviewLogic.needsDecision(r0) }?.let { it0 to it } }
+        // Список на время проверки не меняется: ответы отмечаются в нём, а не выкидывают позицию из-под пальца
+        val entries = remember { items.filter { itemKey(it) !in resolved }.mapNotNull { it0 -> results[itemKey(it0)]?.takeIf { r0 ->
+            com.kurmashev.moneta.knowledge.ReviewLogic.needsDecision(r0) }?.let { it0 to it } } }
         CheckNewSheet(entries, expenseCats,
             onProduct = { it0, p ->
                 val k = itemKey(it0); choices[k] = p?.id ?: ""
                 val idx = items.indexOfFirst { x -> itemKey(x) == k }
                 if (idx >= 0) items[idx] = items[idx].copy(productId = p?.id)
+                // категория уже известна — ответ про товар был единственным решением, позиция решена
+                if (results[k]?.categoryStatus == SmartClassifier.CategoryStatus.KNOWN && k !in resolved) resolved += k
             },
+            chosen = { it0 -> choices[itemKey(it0)] },
             onCategory = { it0, c ->
                 val k = itemKey(it0)
                 val idx = items.indexOfFirst { x -> itemKey(x) == k }
@@ -1792,7 +1796,7 @@ private fun ItemDialog(item: ReceiptItem, categories: List<String>, onDelete: ()
     var cat by remember { mutableStateOf(item.category) }
     var menu by remember { mutableStateOf(false) }
     AlertDialog(
-        onDismissRequest = onClose, containerColor = C.Card,
+        onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text("Позиция", color = C.Text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

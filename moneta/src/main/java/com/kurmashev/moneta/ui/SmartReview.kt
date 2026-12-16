@@ -296,14 +296,33 @@ fun ScopeSheet(item: ReceiptItem, res: SmartClassifier.Result?, merchantName: St
     }
 }
 
+/** Вариант ответа: крупная строка-кнопка; выбранный — с галочкой и подсветкой */
+@Composable
+private fun AnswerRow(text: String, selected: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(12.dp))
+        .background(if (selected) C.Gold.copy(alpha = 0.18f) else C.CardHi)
+        .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, color = if (selected) C.Gold else C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        if (selected) Text("✓", color = C.Gold, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 /** «Проверить новые»: неоднозначные товары и позиции без уверенной категории — по одной */
 @Composable
 fun CheckNewSheet(entries: List<Pair<ReceiptItem, SmartClassifier.Result>>, roots: List<CategoryEntity>,
-                  onProduct: (ReceiptItem, KnProduct?) -> Unit, onCategory: (ReceiptItem, CategoryEntity) -> Unit, onClose: () -> Unit) {
+                  onProduct: (ReceiptItem, KnProduct?) -> Unit, onCategory: (ReceiptItem, CategoryEntity) -> Unit, onClose: () -> Unit,
+                  chosen: (ReceiptItem) -> String? = { null }) {
     var pos by remember { mutableIntStateOf(0) }
     if (entries.isEmpty()) { LaunchedEffect(Unit) { onClose() }; return }
     val (item, res) = entries[pos.coerceIn(0, entries.lastIndex)]
     var menu by remember(pos) { mutableStateOf(false) }
+    // Выбранный ответ: id товара, "" — «новый товар», null — ещё не отвечали. Видно сразу (галочка и подсветка),
+    // и, если есть следующая позиция, лист сам переходит к ней — раньше нажатие ничего не меняло на экране.
+    var picked by remember(pos) { mutableStateOf(chosen(item)) }
+    val pick: (KnProduct?) -> Unit = { p ->
+        picked = p?.id ?: ""; onProduct(item, p)
+        if (pos < entries.lastIndex) pos++
+    }
     ZeniSheet(onClose) {
         Text("Проверка ${pos + 1} из ${entries.size}", color = C.Dim, fontSize = 12.sp)
         Text(item.name, color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -312,9 +331,9 @@ fun CheckNewSheet(entries: List<Pair<ReceiptItem, SmartClassifier.Result>>, root
         if (res.productStatus == ProductStatus.AMBIGUOUS) {
             Text("Это один из известных товаров?", color = C.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
             res.candidates.take(4).forEach { p ->
-                Text("Да, это «${p.rawName}»", color = C.Gold, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().clickable { onProduct(item, p) }.padding(vertical = 6.dp))
+                AnswerRow("Да, это «${p.nameUser ?: p.rawName}»", picked == p.id) { pick(p) }
             }
-            Text("Нет, это новый товар", color = C.Text, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().clickable { onProduct(item, null) }.padding(vertical = 6.dp))
+            AnswerRow("Нет, это новый товар", picked == "") { pick(null) }
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
             Text("Категория: ", color = C.Dim, fontSize = 14.sp)

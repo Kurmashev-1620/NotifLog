@@ -196,6 +196,8 @@ object C {
     val Header get() = if (Backdrop.active) Color.Transparent else if (Appearance.flatHeader) Color(t.bg) else Color(t.header)
     // при декоративном фоне карточки слегка прозрачны (ТЗ Adaptive Background 4): фон виден, текст читается
     val Card get() = if (Backdrop.active) Color(t.card).copy(alpha = 0.84f) else Color(t.card)
+    /** Окна поверх экрана (листы, диалоги) — всегда непрозрачные: иначе сквозь них виден экран и текст наслаивается */
+    val Sheet get() = Color(t.card)
     val CardHi get() = Color(t.cardHi)
     val Gold get() = Color(t.accent)
     val OnAccent get() = Color(t.onAccent)
