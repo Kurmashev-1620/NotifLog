@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,17 +46,10 @@ fun CollectionScreen(onBack: () -> Unit, onReceipt: (String) -> Unit, onOp: (Str
     var data by remember { mutableStateOf<CollectionData?>(null) }
     var reload by remember { mutableStateOf(0) }
     var buying by remember { mutableStateOf(startBuy) }
-    LaunchedEffect(reload) {
-        data = try {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val db = MonetaApp.instance.db; val kn = db.kn(); val dao = db.dao()
-                CollectionData(kn.productsAll(), kn.merchantsAll(), kn.merchantAliasesAll(), kn.productAliasesAll(), kn.taxaAll(),
-                    kn.rulesAll(), dao.receiptsOnce(), dao.merchantRulesOnce())
-            }
-        } catch (_: Exception) { CollectionData(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList()) }
-    }
+    LaunchedEffect(reload) { data = loadCollection() }
     var product by remember { mutableStateOf<String?>(null) }
     var store by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     val d = data
     when {
         buying -> {
@@ -74,7 +68,16 @@ fun CollectionScreen(onBack: () -> Unit, onReceipt: (String) -> Unit, onOp: (Str
                 val tl = remember(p, d) { runCatching { PriceIntel.timeline(PriceIntel.observations(d.receipts)[p.id].orEmpty()) }.getOrDefault(emptyList()) }
                 if (card == null) CollectionError("Не получилось показать товар", onBack = { product = null })
                 else ProductCardView(card, tl, onBack = { product = null }, onReceipt = onReceipt, onOp = onOp,
-                    onStore = { product = null; store = it }, onProduct = { product = it })
+                    onStore = { product = null; store = it }, onProduct = { product = it },
+                    onSplit = { alias ->
+                        scope.launch {
+                            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching { com.kurmashev.moneta.knowledge.ProductSplit.split(MonetaApp.instance.db, p.id, alias) }.getOrNull()
+                            }
+                            // сначала новые данные, потом открыть новый товар — иначе его ещё нет в списке
+                            if (r != null) { data = loadCollection(); product = r.product.id }
+                        }
+                    })
             }
         }
         d != null && store != null -> {
@@ -89,6 +92,14 @@ fun CollectionScreen(onBack: () -> Unit, onReceipt: (String) -> Unit, onOp: (Str
         else -> CollectionList(d, onBack, onProduct = { product = it }, onStore = { store = it }, onBuy = { buying = true })
     }
 }
+
+private suspend fun loadCollection(): CollectionData = try {
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val db = MonetaApp.instance.db; val kn = db.kn(); val dao = db.dao()
+        CollectionData(kn.productsAll(), kn.merchantsAll(), kn.merchantAliasesAll(), kn.productAliasesAll(), kn.taxaAll(),
+            kn.rulesAll(), dao.receiptsOnce(), dao.merchantRulesOnce())
+    }
+} catch (_: Exception) { CollectionData(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList()) }
 
 /** Если расчёт каталога упал на необычных данных — показываем сообщение, а не закрываем приложение */
 @Composable
@@ -219,7 +230,16 @@ private fun Head(t: String) = Text(t, color = C.Text, fontSize = 16.sp, fontWeig
 
 @Composable
 private fun ProductCardView(c: ZeniCollection.ProductCard, tl: List<Pair<PriceIntel.Obs, PriceIntel.Delta?>>, onBack: () -> Unit, onReceipt: (String) -> Unit, onOp: (String) -> Unit,
-                            onStore: (String) -> Unit, onProduct: (String) -> Unit) {
+                            onStore: (String) -> Unit, onProduct: (String) -> Unit, onSplit: (String) -> Unit = {}) {
+    var splitAsk by remember { mutableStateOf<String?>(null) }
+    splitAsk?.let { a ->
+        AlertDialog(onDismissRequest = { splitAsk = null }, containerColor = C.Sheet,
+            title = { Text("Это другой товар?", color = C.Text) },
+            text = { Text("«$a» станет отдельным товаром, и его покупки уйдут из истории цен «${c.title}». " +
+                "Суммы, операции и категории не меняются.", color = C.Dim) },
+            confirmButton = { TextButton({ splitAsk = null; onSplit(a) }) { Text("Отделить", color = C.Gold) } },
+            dismissButton = { TextButton({ splitAsk = null }) { Text("Отмена", color = C.Dim) } })
+    }
     val p = c.product
     Column(Modifier.fillMaxSize().background(C.Bg)) {
         ZeniTop(c.title, "товар", onBack)
@@ -311,7 +331,17 @@ private fun ProductCardView(c: ZeniCollection.ProductCard, tl: List<Pair<PriceIn
                 }
             }
             if (c.categories.isNotEmpty()) ZCard { Text("Категории в учёте", color = C.Dim, fontSize = 12.sp); Text(c.categories.joinToString(", "), color = C.Text, fontSize = 14.sp) }
-            if (c.aliases.isNotEmpty()) ZCard { Text("Другие написания", color = C.Dim, fontSize = 12.sp); c.aliases.take(20).forEach { Text(it, color = C.Text, fontSize = 13.sp) } }
+            if (c.aliases.isNotEmpty()) ZCard {
+                Text("Другие написания", color = C.Dim, fontSize = 12.sp)
+                c.aliases.take(20).forEach { a ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(a, color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        // ошибочно склеенный товар (например, «Маргарита» под «Пепперони») — отделить обратно
+                        Text("Другой товар", color = C.Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).clickable { splitAsk = a }.padding(horizontal = 10.dp, vertical = 6.dp))
+                    }
+                }
+            }
             Spacer(Modifier.navigationBarsPadding().height(16.dp))
         }
     }
