@@ -4,7 +4,19 @@
 
 ---
 
-## 16.12.2026 — Claude: фоны Arctic, выпуск 1.7.24 (ТОЧКА ПРОДОЛЖЕНИЯ)
+## 16.12.2026 — Claude: фоны Monochrome, выпуск 1.7.25 (ТОЧКА ПРОДОЛЖЕНИЯ)
+
+Шесть картинок владельца → `tools/backdrop_slices.py mono …` → `bg_mono_{briefcase,bull,exchange,bars,globe,vault}_*`
+(верх 468–499 px, низ 518–573 px; склейка на длинной странице проверена — без стыков), `Backdrop.SETS["mono"]`,
+тест `BackdropTest.mono_*`. DESIGN.md: список наборов обновлён. CI 49812424943, Release 49813257033, `moneta-285`
+«ZENI 1.7.25 (сборка 285)», Room v11. Без фона осталась только Cyber.
+**Открыто:** ответ владельцу 16.12 — фото неподтверждённых чеков не выгружаются на Диск (`uploadReceipts` берёт только
+CONFIRMED) → после переустановки такие чеки без фото; предложено исправить, ждёт его ответа.
+**Следующий шаг:** фоны Cyber по его картинкам; исправление выгрузки фото — по его «да»; SECURITY-001 — по согласованию.
+
+---
+
+## 16.12.2026 — Claude: фоны Arctic, выпуск 1.7.24
 
 `bg_arctic_{vault,icons,crystal,candles,aurora,waves}_*`, `Backdrop.SETS["arctic"]`, тест `BackdropTest.arctic_*`;
 `HeaderArtTest` в `@Before` выключает фон и у Arctic. CI 49747393178, выпуск `moneta-284`, Room v11.
