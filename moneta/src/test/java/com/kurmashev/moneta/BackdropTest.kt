@@ -78,8 +78,17 @@ class BackdropTest {
         assertEquals(R.drawable.bg_arctic_vault_top, Backdrop.current()!!.top)
     }
 
+    @Test fun mono_sixOwnBackgrounds_defaultFirst() {
+        assertEquals(listOf("briefcase", "bull", "exchange", "bars", "globe", "vault"), Backdrop.setsFor("mono").map { it.id })
+        prefs.edit().remove("backdrop").commit(); Backdrop.load()
+        Appearance.themeId = "mono"
+        assertEquals(R.drawable.bg_mono_briefcase_top, Backdrop.current()!!.top)
+        // у ZENI Classic свой набор — монохромные фоны туда не попадают
+        assertFalse(Backdrop.setsFor("zeni").any { it.top == R.drawable.bg_mono_briefcase_top })
+    }
+
     @Test fun lightAndOtherThemes_noBlackGoldBackground() {
-        for (t in listOf("mono", "cyber")) {
+        for (t in listOf("cyber")) {
             Appearance.themeId = t
             assertNull(t, Backdrop.current()); assertFalse(t, Backdrop.active)
         }

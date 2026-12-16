@@ -113,6 +113,15 @@ object Backdrop {
             bg("candles", "Свечи", R.drawable.bg_arctic_candles_top, R.drawable.bg_arctic_candles_center, R.drawable.bg_arctic_candles_bottom, R.drawable.bg_arctic_candles_thumb),
             bg("aurora", "Сияние", R.drawable.bg_arctic_aurora_top, R.drawable.bg_arctic_aurora_center, R.drawable.bg_arctic_aurora_bottom, R.drawable.bg_arctic_aurora_thumb),
             bg("waves", "Волны", R.drawable.bg_arctic_waves_top, R.drawable.bg_arctic_waves_center, R.drawable.bg_arctic_waves_bottom, R.drawable.bg_arctic_waves_thumb)
+        ),
+        // Monochrome — картинки владельца 16.12.2026 (чёрно-серебряные)
+        "mono" to listOf(
+            bg("briefcase", "Портфель", R.drawable.bg_mono_briefcase_top, R.drawable.bg_mono_briefcase_center, R.drawable.bg_mono_briefcase_bottom, R.drawable.bg_mono_briefcase_thumb),
+            bg("bull", "Бык", R.drawable.bg_mono_bull_top, R.drawable.bg_mono_bull_center, R.drawable.bg_mono_bull_bottom, R.drawable.bg_mono_bull_thumb),
+            bg("exchange", "Обмен", R.drawable.bg_mono_exchange_top, R.drawable.bg_mono_exchange_center, R.drawable.bg_mono_exchange_bottom, R.drawable.bg_mono_exchange_thumb),
+            bg("bars", "Слитки", R.drawable.bg_mono_bars_top, R.drawable.bg_mono_bars_center, R.drawable.bg_mono_bars_bottom, R.drawable.bg_mono_bars_thumb),
+            bg("globe", "Карты", R.drawable.bg_mono_globe_top, R.drawable.bg_mono_globe_center, R.drawable.bg_mono_globe_bottom, R.drawable.bg_mono_globe_thumb),
+            bg("vault", "Сейф", R.drawable.bg_mono_vault_top, R.drawable.bg_mono_vault_center, R.drawable.bg_mono_vault_bottom, R.drawable.bg_mono_vault_thumb)
         )
     )
 
