@@ -4,7 +4,15 @@
 
 ---
 
-## 16.12.2026 — Claude: «Другой товар» (1.7.21) и фоны Sakura (1.7.22) (ТОЧКА ПРОДОЛЖЕНИЯ)
+## 16.12.2026 — Claude: фоны Midnight, выпуск 1.7.23 (ТОЧКА ПРОДОЛЖЕНИЯ)
+
+`bg_midnight_{bars,coin,reserve,network,wallet,city}_*` (`tools/backdrop_slices.py`), `Backdrop.SETS["midnight"]`,
+тест `BackdropTest.midnight_*`. CI 49741692587, выпуск `moneta-283`, Room v11. Без фона остались Arctic, Mono, Cyber.
+**Не проверено (телефон):** вид фонов Midnight. **Следующий шаг:** фоны Arctic, Mono, Cyber — по картинкам владельца.
+
+---
+
+## 16.12.2026 — Claude: «Другой товар» (1.7.21) и фоны Sakura (1.7.22)
 
 **1.7.21.** Владелец по ошибке ответил «Да, это MINI PIZZA "PEPPERONI"» на «Маргариту» — товары склеились.
 `knowledge/ProductSplit.kt`: написание у старого товара мягко удаляется и переносится к новому товару (`status = USER`,
