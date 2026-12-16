@@ -4,7 +4,18 @@
 
 ---
 
-## 16.12.2026 — Claude: фоны Obsidian, выпуск 1.7.18 (ТОЧКА ПРОДОЛЖЕНИЯ)
+## 16.12.2026 — Claude: фоны Emerald, выпуск 1.7.19 (ТОЧКА ПРОДОЛЖЕНИЯ)
+
+**Сделано:** `bg_emerald_{crystals,temple,gems,bank,vault,charts}_*.webp` (`tools/backdrop_slices.py`), `Backdrop.SETS["emerald"]`,
+тест `BackdropTest.emerald_*`. CI 49710235870, выпуск `moneta-279` «ZENI 1.7.19 (сборка 279)», Room v11.
+**Открыто — Sakura:** владелец прислал 6 **тёмных** фонов для Sakura, а палитра Sakura светлая (`light = true`, тёмный текст,
+белые карточки) — заголовки вне карточек на тёмном фоне не читаются. Нарезка готова (имена fuji, moon, stones, lantern,
+petals, pond), но не закоммичена; ждём решения владельца: сделать Sakura тёмной (смена палитры — согласование, правило 6)
+или другие (светлые) картинки. **Следующий шаг:** по ответу владельца.
+
+---
+
+## 16.12.2026 — Claude: фоны Obsidian, выпуск 1.7.18
 
 **Сделано:** 6 картинок владельца → `bg_obsidian_{vault,bank,reserve,door,charts,waves}_*.webp`, `Backdrop.SETS["obsidian"]`,
 тест `BackdropTest.obsidian_sixOwnBackgrounds_defaultFirst`. Нарезка теперь — скрипт `tools/backdrop_slices.py`
