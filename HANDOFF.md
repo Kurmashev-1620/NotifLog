@@ -4,7 +4,16 @@
 
 ---
 
-## 16.12.2026 — Claude: фоны Midnight, выпуск 1.7.23 (ТОЧКА ПРОДОЛЖЕНИЯ)
+## 16.12.2026 — Claude: фоны Arctic, выпуск 1.7.24 (ТОЧКА ПРОДОЛЖЕНИЯ)
+
+`bg_arctic_{vault,icons,crystal,candles,aurora,waves}_*`, `Backdrop.SETS["arctic"]`, тест `BackdropTest.arctic_*`;
+`HeaderArtTest` в `@Before` выключает фон и у Arctic. CI 49747393178, выпуск `moneta-284`, Room v11.
+Без фона остались Mono и Cyber. **Следующий шаг:** их фоны по картинкам; далее — план из ответа владельцу 16.12:
+проверка на телефоне, SECURITY-001, проверка полного восстановления до поездки в Таиланд.
+
+---
+
+## 16.12.2026 — Claude: фоны Midnight, выпуск 1.7.23
 
 `bg_midnight_{bars,coin,reserve,network,wallet,city}_*` (`tools/backdrop_slices.py`), `Backdrop.SETS["midnight"]`,
 тест `BackdropTest.midnight_*`. CI 49741692587, выпуск `moneta-283`, Room v11. Без фона остались Arctic, Mono, Cyber.
