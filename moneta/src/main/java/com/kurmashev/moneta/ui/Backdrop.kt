@@ -36,7 +36,7 @@ import org.json.JSONObject
  * Положение читается в фазе рисования — при прокрутке нет перекомпоновки, большой картинки на всю страницу нет,
  * три небольших изображения декодируются один раз (imageResource кэширует).
  *
- * Наборы фонов — у каждой темы свои: ZENI Classic (чёрно-золотые), Japanese Zen (светлые), Obsidian (чёрно-серебряные), Emerald (изумрудные). Фоны одной темы к другим не применяются.
+ * Наборы фонов — у каждой темы свои: ZENI Classic (чёрно-золотые), Japanese Zen (светлые), Obsidian (чёрно-серебряные), Emerald (изумрудные), Sakura (светло-розовые). Фоны одной темы к другим не применяются.
  * Выбор, включение и интенсивность хранятся отдельно для каждой темы в настройках «appearance»
  * (ключ «backdrop», JSON) — переносятся резервной копией вместе с оформлением.
  */
@@ -86,6 +86,15 @@ object Backdrop {
             bg("bank", "Банк", R.drawable.bg_emerald_bank_top, R.drawable.bg_emerald_bank_center, R.drawable.bg_emerald_bank_bottom, R.drawable.bg_emerald_bank_thumb),
             bg("vault", "Сейф", R.drawable.bg_emerald_vault_top, R.drawable.bg_emerald_vault_center, R.drawable.bg_emerald_vault_bottom, R.drawable.bg_emerald_vault_thumb),
             bg("charts", "Графики", R.drawable.bg_emerald_charts_top, R.drawable.bg_emerald_charts_center, R.drawable.bg_emerald_charts_bottom, R.drawable.bg_emerald_charts_thumb)
+        ),
+        // Sakura (16.12.2026) — светло-розовые фоны владельца: сакура и монеты из розового золота
+        "sakura" to listOf(
+            bg("coins", "Монеты", R.drawable.bg_sakura_coins_top, R.drawable.bg_sakura_coins_center, R.drawable.bg_sakura_coins_bottom, R.drawable.bg_sakura_coins_thumb),
+            bg("arrow", "Рост", R.drawable.bg_sakura_arrow_top, R.drawable.bg_sakura_arrow_center, R.drawable.bg_sakura_arrow_bottom, R.drawable.bg_sakura_arrow_thumb),
+            bg("candles", "Свечи", R.drawable.bg_sakura_candles_top, R.drawable.bg_sakura_candles_center, R.drawable.bg_sakura_candles_bottom, R.drawable.bg_sakura_candles_thumb),
+            bg("petals", "Лепестки", R.drawable.bg_sakura_petals_top, R.drawable.bg_sakura_petals_center, R.drawable.bg_sakura_petals_bottom, R.drawable.bg_sakura_petals_thumb),
+            bg("ribbon", "Лента", R.drawable.bg_sakura_ribbon_top, R.drawable.bg_sakura_ribbon_center, R.drawable.bg_sakura_ribbon_bottom, R.drawable.bg_sakura_ribbon_thumb),
+            bg("branch", "Ветка", R.drawable.bg_sakura_branch_top, R.drawable.bg_sakura_branch_center, R.drawable.bg_sakura_branch_bottom, R.drawable.bg_sakura_branch_thumb)
         )
     )
 

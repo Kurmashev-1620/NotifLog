@@ -42,6 +42,7 @@ class HeaderArtTest {
         Appearance.headerArt = "rise"; Appearance.headerArtLight = "auto"
         // у Japanese Zen с 1.7.17 свой фон приложения — при нём картинки в шапке нет; проверяем шапку без фона
         Backdrop.update("zen") { it.copy(on = false) }
+        Backdrop.update("sakura") { it.copy(on = false) }
         Appearance.themeId = "zen"; assertEquals(R.drawable.header_light_maple, HeaderArt.current())
         Appearance.themeId = "arctic"; assertEquals(R.drawable.header_light_sky, HeaderArt.current())
         Appearance.themeId = "sakura"; assertEquals(R.drawable.header_light_gold, HeaderArt.current())
@@ -51,6 +52,7 @@ class HeaderArtTest {
         Appearance.themeId = "zeni"; assertEquals(R.drawable.header_art_rise, HeaderArt.current())
         Appearance.headerArt = "bars"; Appearance.headerArtLight = "auto"
         Backdrop.update("zen") { it.copy(on = true) }
+        Backdrop.update("sakura") { it.copy(on = true) }
     }
 
     @Test fun zenWithBackground_headerArtHidden() {

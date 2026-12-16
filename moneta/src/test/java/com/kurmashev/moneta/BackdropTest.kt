@@ -57,8 +57,15 @@ class BackdropTest {
         assertEquals(R.drawable.bg_emerald_crystals_top, Backdrop.current()!!.top)
     }
 
+    @Test fun sakura_sixOwnBackgrounds_defaultFirst() {
+        assertEquals(listOf("coins", "arrow", "candles", "petals", "ribbon", "branch"), Backdrop.setsFor("sakura").map { it.id })
+        prefs.edit().remove("backdrop").commit(); Backdrop.load()
+        Appearance.themeId = "sakura"
+        assertEquals(R.drawable.bg_sakura_coins_top, Backdrop.current()!!.top)
+    }
+
     @Test fun lightAndOtherThemes_noBlackGoldBackground() {
-        for (t in listOf("sakura", "arctic", "midnight", "mono", "cyber")) {
+        for (t in listOf("arctic", "midnight", "mono", "cyber")) {
             Appearance.themeId = t
             assertNull(t, Backdrop.current()); assertFalse(t, Backdrop.active)
         }
