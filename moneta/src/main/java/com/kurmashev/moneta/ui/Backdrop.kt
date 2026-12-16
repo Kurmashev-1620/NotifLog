@@ -36,7 +36,7 @@ import org.json.JSONObject
  * Положение читается в фазе рисования — при прокрутке нет перекомпоновки, большой картинки на всю страницу нет,
  * три небольших изображения декодируются один раз (imageResource кэширует).
  *
- * Наборы фонов — у каждой темы свои: ZENI Classic (чёрно-золотые), Japanese Zen (светлые), Obsidian (чёрно-серебряные). Фоны одной темы к другим не применяются.
+ * Наборы фонов — у каждой темы свои: ZENI Classic (чёрно-золотые), Japanese Zen (светлые), Obsidian (чёрно-серебряные), Emerald (изумрудные). Фоны одной темы к другим не применяются.
  * Выбор, включение и интенсивность хранятся отдельно для каждой темы в настройках «appearance»
  * (ключ «backdrop», JSON) — переносятся резервной копией вместе с оформлением.
  */
@@ -77,6 +77,15 @@ object Backdrop {
             bg("door", "Сейф", R.drawable.bg_obsidian_door_top, R.drawable.bg_obsidian_door_center, R.drawable.bg_obsidian_door_bottom, R.drawable.bg_obsidian_door_thumb),
             bg("charts", "Графики", R.drawable.bg_obsidian_charts_top, R.drawable.bg_obsidian_charts_center, R.drawable.bg_obsidian_charts_bottom, R.drawable.bg_obsidian_charts_thumb),
             bg("waves", "Волны", R.drawable.bg_obsidian_waves_top, R.drawable.bg_obsidian_waves_center, R.drawable.bg_obsidian_waves_bottom, R.drawable.bg_obsidian_waves_thumb)
+        ),
+        // Emerald (16.12.2026) — изумрудно-золотые фоны владельца: кристаллы, банк, сейф, графики
+        "emerald" to listOf(
+            bg("crystals", "Кристаллы", R.drawable.bg_emerald_crystals_top, R.drawable.bg_emerald_crystals_center, R.drawable.bg_emerald_crystals_bottom, R.drawable.bg_emerald_crystals_thumb),
+            bg("temple", "Храм", R.drawable.bg_emerald_temple_top, R.drawable.bg_emerald_temple_center, R.drawable.bg_emerald_temple_bottom, R.drawable.bg_emerald_temple_thumb),
+            bg("gems", "Самоцветы", R.drawable.bg_emerald_gems_top, R.drawable.bg_emerald_gems_center, R.drawable.bg_emerald_gems_bottom, R.drawable.bg_emerald_gems_thumb),
+            bg("bank", "Банк", R.drawable.bg_emerald_bank_top, R.drawable.bg_emerald_bank_center, R.drawable.bg_emerald_bank_bottom, R.drawable.bg_emerald_bank_thumb),
+            bg("vault", "Сейф", R.drawable.bg_emerald_vault_top, R.drawable.bg_emerald_vault_center, R.drawable.bg_emerald_vault_bottom, R.drawable.bg_emerald_vault_thumb),
+            bg("charts", "Графики", R.drawable.bg_emerald_charts_top, R.drawable.bg_emerald_charts_center, R.drawable.bg_emerald_charts_bottom, R.drawable.bg_emerald_charts_thumb)
         )
     )
 

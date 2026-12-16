@@ -50,8 +50,15 @@ class BackdropTest {
         assertEquals("свои картинки, не Classic", R.drawable.bg_obsidian_vault_top, Backdrop.current()!!.top)
     }
 
+    @Test fun emerald_sixOwnBackgrounds_defaultFirst() {
+        assertEquals(listOf("crystals", "temple", "gems", "bank", "vault", "charts"), Backdrop.setsFor("emerald").map { it.id })
+        prefs.edit().remove("backdrop").commit(); Backdrop.load()
+        Appearance.themeId = "emerald"
+        assertEquals(R.drawable.bg_emerald_crystals_top, Backdrop.current()!!.top)
+    }
+
     @Test fun lightAndOtherThemes_noBlackGoldBackground() {
-        for (t in listOf("sakura", "arctic", "emerald", "midnight", "mono", "cyber")) {
+        for (t in listOf("sakura", "arctic", "midnight", "mono", "cyber")) {
             Appearance.themeId = t
             assertNull(t, Backdrop.current()); assertFalse(t, Backdrop.active)
         }

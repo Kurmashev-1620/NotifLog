@@ -36,9 +36,9 @@
     "semantic_hash": "794669d78aef1dd5c7d889ef618b311a"
   },
   "moneta/build.gradle.kts": {
-    "mtime": 1797389033.9207215,
-    "seen": 1797389037.578752,
-    "ast_hash": "5dce0d3984c2b80a0a995a2211b7c450",
+    "mtime": 1797391679.2546027,
+    "seen": 1797391682.4006302,
+    "ast_hash": "a805ac72c0b409e45362dda0831005cc",
     "semantic_hash": ""
   },
   "moneta/schemas/com.kurmashev.moneta.data.AppDb/10.json": {
@@ -1086,10 +1086,10 @@
     "semantic_hash": "b36c531151210d4667c4f44477eec9cd"
   },
   "tools/release-checks.sh": {
-    "mtime": 1797385586.6598978,
-    "seen": 1797385675.396086,
-    "ast_hash": "1fed60631e605247354429be39222d8c",
-    "semantic_hash": "1fed60631e605247354429be39222d8c"
+    "mtime": 1797389668.4648402,
+    "seen": 1797391682.400842,
+    "ast_hash": "aad02ddaf67d38a09bdeb90c4a24f386",
+    "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-xhdpi/ic_zeni_bag_fg.webp": {
     "mtime": 1797385586.6558347,
@@ -1476,15 +1476,15 @@
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/Backdrop.kt": {
-    "mtime": 1797389026.6872854,
-    "seen": 1797389037.5788846,
-    "ast_hash": "1536511725d3854a879791840b1ef89e",
+    "mtime": 1797391671.9452226,
+    "seen": 1797391682.4007347,
+    "ast_hash": "a348fb854c3d5a4283b950f2d103ce84",
     "semantic_hash": ""
   },
   "moneta/src/test/java/com/kurmashev/moneta/BackdropTest.kt": {
-    "mtime": 1797389026.6878738,
-    "seen": 1797389037.5789368,
-    "ast_hash": "f778f5be7df9db08765621deb96dd3ec",
+    "mtime": 1797391671.9461,
+    "seen": 1797391682.400786,
+    "ast_hash": "d2c0f92e92b8ab8d87a4c7f6c6367bd2",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_zeni_candles_bottom.webp": {
@@ -1929,6 +1929,150 @@
     "mtime": 1797389014.7022285,
     "seen": 1797389037.5790167,
     "ast_hash": "e2d92b816bbae800be4ba9f63dc2af9e",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_bank_bottom.webp": {
+    "mtime": 1797391656.7380588,
+    "seen": 1797391682.4008436,
+    "ast_hash": "78a41902478d7b7973641d902c6001ff",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_bank_center.webp": {
+    "mtime": 1797391656.7425652,
+    "seen": 1797391682.4008453,
+    "ast_hash": "cc0bb3474561f9a22f53f7a113183001",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_bank_thumb.webp": {
+    "mtime": 1797391656.7540588,
+    "seen": 1797391682.4008462,
+    "ast_hash": "077a99a2fb810aa8046e2cf27c20102b",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_bank_top.webp": {
+    "mtime": 1797391655.9340587,
+    "seen": 1797391682.4008474,
+    "ast_hash": "300f0f0001cdf1b9366fef6e315897c7",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_charts_bottom.webp": {
+    "mtime": 1797391660.442059,
+    "seen": 1797391682.4008484,
+    "ast_hash": "271b0e8026b4bf9809614295a2e14b5f",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_charts_center.webp": {
+    "mtime": 1797391660.4482343,
+    "seen": 1797391682.4008493,
+    "ast_hash": "9d0ac479603d5c97e818c291eb918e4c",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_charts_thumb.webp": {
+    "mtime": 1797391660.462059,
+    "seen": 1797391682.4008505,
+    "ast_hash": "6538114368a934a00caf003887041bc8",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_charts_top.webp": {
+    "mtime": 1797391659.394059,
+    "seen": 1797391682.4008515,
+    "ast_hash": "f06426e82bda27e2533e8bbd7de0acef",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_crystals_bottom.webp": {
+    "mtime": 1797391652.2500584,
+    "seen": 1797391682.4008524,
+    "ast_hash": "e818e5f6441abf4356a869c5f467d8e4",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_crystals_center.webp": {
+    "mtime": 1797391652.25529,
+    "seen": 1797391682.4008539,
+    "ast_hash": "1ef0ce3d18b373c4bdbaccd2604157a4",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_crystals_thumb.webp": {
+    "mtime": 1797391652.2660584,
+    "seen": 1797391682.4008546,
+    "ast_hash": "a8184894846b0260dfa4f915e9650d33",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_crystals_top.webp": {
+    "mtime": 1797391651.4860585,
+    "seen": 1797391682.4008555,
+    "ast_hash": "9cd0e3f60b22dc0337ae0adce73ee040",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_gems_bottom.webp": {
+    "mtime": 1797391654.9860587,
+    "seen": 1797391682.4008565,
+    "ast_hash": "da618e184c4ab7c769c34b30ceea6068",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_gems_center.webp": {
+    "mtime": 1797391654.9935985,
+    "seen": 1797391682.4008577,
+    "ast_hash": "aeee06cc6720236f109135ea493e583d",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_gems_thumb.webp": {
+    "mtime": 1797391655.0060587,
+    "seen": 1797391682.4008584,
+    "ast_hash": "7796e95251eb750ad400230d023b5a5b",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_gems_top.webp": {
+    "mtime": 1797391654.2220585,
+    "seen": 1797391682.4008594,
+    "ast_hash": "70580177c77dc934db448bcbf662d64e",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_temple_bottom.webp": {
+    "mtime": 1797391653.6660585,
+    "seen": 1797391682.4008603,
+    "ast_hash": "312072a78cad41e7086f7670af593c4a",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_temple_center.webp": {
+    "mtime": 1797391653.6700587,
+    "seen": 1797391682.4008613,
+    "ast_hash": "bf048461f70e14766776d4ab6936066f",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_temple_thumb.webp": {
+    "mtime": 1797391653.6820586,
+    "seen": 1797391682.4008622,
+    "ast_hash": "bd12d15aa27a030de17b70f7e998ff94",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_temple_top.webp": {
+    "mtime": 1797391652.9100585,
+    "seen": 1797391682.4008632,
+    "ast_hash": "b457fcbfaf79a022db04ebcc636b13bf",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_vault_bottom.webp": {
+    "mtime": 1797391658.2020588,
+    "seen": 1797391682.4008684,
+    "ast_hash": "bfabcda36cd424988166d1fc9d724b40",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_vault_center.webp": {
+    "mtime": 1797391658.210479,
+    "seen": 1797391682.4008694,
+    "ast_hash": "7dfa28c7fcec94442d31bf29fb23d0b4",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_vault_thumb.webp": {
+    "mtime": 1797391658.230059,
+    "seen": 1797391682.4008703,
+    "ast_hash": "225b4e991fe8a79ba8b1a204dce45a08",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_emerald_vault_top.webp": {
+    "mtime": 1797391657.434059,
+    "seen": 1797391682.4008715,
+    "ast_hash": "783925a6f09558532517a8928bded10b",
     "semantic_hash": ""
   }
 }
