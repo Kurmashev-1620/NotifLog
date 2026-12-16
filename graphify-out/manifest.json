@@ -36,9 +36,9 @@
     "semantic_hash": "794669d78aef1dd5c7d889ef618b311a"
   },
   "moneta/build.gradle.kts": {
-    "mtime": 1797385666.7282608,
-    "seen": 1797385675.3958807,
-    "ast_hash": "e48b3cd91d7e57b87d09346f2219a154",
+    "mtime": 1797385957.7890506,
+    "seen": 1797386285.121127,
+    "ast_hash": "92bc05e2da89e3e9550a835870e67171",
     "semantic_hash": ""
   },
   "moneta/schemas/com.kurmashev.moneta.data.AppDb/10.json": {
@@ -1476,15 +1476,15 @@
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/Backdrop.kt": {
-    "mtime": 1797385586.6524117,
-    "seen": 1797385675.3959837,
-    "ast_hash": "22ea9deca85d125bbe407c84009bdc04",
+    "mtime": 1797385957.784421,
+    "seen": 1797386285.1212282,
+    "ast_hash": "8b4428a447d3e0e16b41420e6c3a6756",
     "semantic_hash": ""
   },
   "moneta/src/test/java/com/kurmashev/moneta/BackdropTest.kt": {
-    "mtime": 1797385586.6598978,
-    "seen": 1797385675.396032,
-    "ast_hash": "a0d1613cc44c1313c9248249d43735e1",
+    "mtime": 1797385957.785017,
+    "seen": 1797386285.121296,
+    "ast_hash": "15b6dea2a460a65b40da44bf6a720848",
     "semantic_hash": ""
   },
   "moneta/src/main/res/drawable-nodpi/bg_zeni_candles_bottom.webp": {
@@ -1635,6 +1635,150 @@
     "mtime": 1797385647.791295,
     "seen": 1797385675.3960764,
     "ast_hash": "00fb04b7c431365945123f402802d88b",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_bridge_bottom.webp": {
+    "mtime": 1797385928.2953117,
+    "seen": 1797386285.121345,
+    "ast_hash": "851bfca8bb5debbfc44044cbd5efccf3",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_bridge_center.webp": {
+    "mtime": 1797385928.3011744,
+    "seen": 1797386285.1213465,
+    "ast_hash": "10ebeb96687490d617bb2c6072da5943",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_bridge_thumb.webp": {
+    "mtime": 1797385928.3153117,
+    "seen": 1797386285.1213477,
+    "ast_hash": "7e0722ec5c3368ed7a89086be2c6d10e",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_bridge_top.webp": {
+    "mtime": 1797385927.5073116,
+    "seen": 1797386285.1213489,
+    "ast_hash": "981dd879e3510b7f285c71bddecbe2cf",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_charms_bottom.webp": {
+    "mtime": 1797385923.6513114,
+    "seen": 1797386285.1213496,
+    "ast_hash": "a8dcd19178c1385424dd5af54974219c",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_charms_center.webp": {
+    "mtime": 1797385923.6545799,
+    "seen": 1797386285.1213508,
+    "ast_hash": "3aa1b6269e91af7e1fa29dfe40ed7295",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_charms_thumb.webp": {
+    "mtime": 1797385923.6673114,
+    "seen": 1797386285.121352,
+    "ast_hash": "da31aa8c49849209d0c63c4ec555be2f",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_charms_top.webp": {
+    "mtime": 1797385922.8353114,
+    "seen": 1797386285.121353,
+    "ast_hash": "77ecd0bd8ae87307d760aa907503d214",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_enso_bottom.webp": {
+    "mtime": 1797385925.1553116,
+    "seen": 1797386285.1213536,
+    "ast_hash": "ca47d7f03a9416f5add3bde7236cf585",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_enso_center.webp": {
+    "mtime": 1797385925.1593115,
+    "seen": 1797386285.1213548,
+    "ast_hash": "942cca106262457192bfa46c0f0abd12",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_enso_thumb.webp": {
+    "mtime": 1797385925.1713116,
+    "seen": 1797386285.1213555,
+    "ast_hash": "81994e44c618f980510224e1bb7348b5",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_enso_top.webp": {
+    "mtime": 1797385924.5193114,
+    "seen": 1797386285.1213567,
+    "ast_hash": "ff169c83a8d44f88dd6877eb6327a458",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_garden_bottom.webp": {
+    "mtime": 1797385929.9033117,
+    "seen": 1797386285.121358,
+    "ast_hash": "c73d337c7c4e92417626bb82c8ffae1d",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_garden_center.webp": {
+    "mtime": 1797385929.907312,
+    "seen": 1797386285.1213586,
+    "ast_hash": "1411f86a998dd846d0cc2465082a2fee",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_garden_thumb.webp": {
+    "mtime": 1797385929.9193118,
+    "seen": 1797386285.1213596,
+    "ast_hash": "08114578c737b5ac9aa86b07dfcfe844",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_garden_top.webp": {
+    "mtime": 1797385929.1153119,
+    "seen": 1797386285.1213603,
+    "ast_hash": "c9a1ff0281c385aca779d2fc5d932272",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_pagoda_bottom.webp": {
+    "mtime": 1797385922.0313113,
+    "seen": 1797386285.1213615,
+    "ast_hash": "c730aab113fb721b7facb95395374f57",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_pagoda_center.webp": {
+    "mtime": 1797385922.0353115,
+    "seen": 1797386285.1213622,
+    "ast_hash": "6ff4b3f18f97107d8533d8e8b14515f3",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_pagoda_thumb.webp": {
+    "mtime": 1797385922.0473113,
+    "seen": 1797386285.1213632,
+    "ast_hash": "a4ace6d17f5a28f37e981c617ad50545",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_pagoda_top.webp": {
+    "mtime": 1797385921.3273113,
+    "seen": 1797386285.1213639,
+    "ast_hash": "8e8653c421b9daad991d40c7fad3a49f",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_torii_bottom.webp": {
+    "mtime": 1797385926.6633117,
+    "seen": 1797386285.1213648,
+    "ast_hash": "3740d3bea12a03e221a382c0d9a362f0",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_torii_center.webp": {
+    "mtime": 1797385926.6673117,
+    "seen": 1797386285.1213658,
+    "ast_hash": "0e563b17a8a4c71d02057fff2c09275b",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_torii_thumb.webp": {
+    "mtime": 1797385926.6793115,
+    "seen": 1797386285.1213667,
+    "ast_hash": "60097c798472d641deaaca38128ee77b",
+    "semantic_hash": ""
+  },
+  "moneta/src/main/res/drawable-nodpi/bg_zen_torii_top.webp": {
+    "mtime": 1797385925.9993117,
+    "seen": 1797386285.1213675,
+    "ast_hash": "214b9570cccb6e86782c790612e5212f",
     "semantic_hash": ""
   }
 }

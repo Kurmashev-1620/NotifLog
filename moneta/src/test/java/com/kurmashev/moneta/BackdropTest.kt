@@ -34,8 +34,16 @@ class BackdropTest {
         assertEquals("vault", Backdrop.current()!!.id)
     }
 
+    @Test fun japaneseZen_sixOwnBackgrounds_defaultFirst() {
+        assertEquals(listOf("pagoda", "charms", "enso", "torii", "bridge", "garden"), Backdrop.setsFor("zen").map { it.id })
+        prefs.edit().remove("backdrop").commit(); Backdrop.load()
+        Appearance.themeId = "zen"
+        assertEquals("pagoda", Backdrop.current()!!.id)
+        assertTrue("фоны Classic к Zen не применяются", Backdrop.setsFor("zen").none { it.id == "vault" })
+    }
+
     @Test fun lightAndOtherThemes_noBlackGoldBackground() {
-        for (t in listOf("zen", "sakura", "arctic", "obsidian", "emerald", "midnight", "mono", "cyber")) {
+        for (t in listOf("sakura", "arctic", "obsidian", "emerald", "midnight", "mono", "cyber")) {
             Appearance.themeId = t
             assertNull(t, Backdrop.current()); assertFalse(t, Backdrop.active)
         }

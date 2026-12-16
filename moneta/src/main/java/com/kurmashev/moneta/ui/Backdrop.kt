@@ -36,7 +36,7 @@ import org.json.JSONObject
  * Положение читается в фазе рисования — при прокрутке нет перекомпоновки, большой картинки на всю страницу нет,
  * три небольших изображения декодируются один раз (imageResource кэширует).
  *
- * Наборы фонов — у каждой темы свои; пока только ZENI Classic. Чёрно-золотые фоны к светлым темам не применяются.
+ * Наборы фонов — у каждой темы свои: ZENI Classic (чёрно-золотые), Japanese Zen (светлые). Фоны одной темы к другим не применяются.
  * Выбор, включение и интенсивность хранятся отдельно для каждой темы в настройках «appearance»
  * (ключ «backdrop», JSON) — переносятся резервной копией вместе с оформлением.
  */
@@ -59,6 +59,15 @@ object Backdrop {
             bg("coins", "Монеты", R.drawable.bg_zeni_coins_top, R.drawable.bg_zeni_coins_center, R.drawable.bg_zeni_coins_bottom, R.drawable.bg_zeni_coins_thumb),
             bg("silver", "Серебро", R.drawable.bg_zeni_silver_top, R.drawable.bg_zeni_silver_center, R.drawable.bg_zeni_silver_bottom, R.drawable.bg_zeni_silver_thumb),
             bg("dollar", "Доллар", R.drawable.bg_zeni_dollar_top, R.drawable.bg_zeni_dollar_center, R.drawable.bg_zeni_dollar_bottom, R.drawable.bg_zeni_dollar_thumb)
+        ),
+        // Japanese Zen (16.12.2026) — светлые рисованные фоны владельца: Фудзи, сакура, клён, монеты
+        "zen" to listOf(
+            bg("pagoda", "Пагода", R.drawable.bg_zen_pagoda_top, R.drawable.bg_zen_pagoda_center, R.drawable.bg_zen_pagoda_bottom, R.drawable.bg_zen_pagoda_thumb),
+            bg("charms", "Подвески", R.drawable.bg_zen_charms_top, R.drawable.bg_zen_charms_center, R.drawable.bg_zen_charms_bottom, R.drawable.bg_zen_charms_thumb),
+            bg("enso", "Энсо", R.drawable.bg_zen_enso_top, R.drawable.bg_zen_enso_center, R.drawable.bg_zen_enso_bottom, R.drawable.bg_zen_enso_thumb),
+            bg("torii", "Тории", R.drawable.bg_zen_torii_top, R.drawable.bg_zen_torii_center, R.drawable.bg_zen_torii_bottom, R.drawable.bg_zen_torii_thumb),
+            bg("bridge", "Мостик", R.drawable.bg_zen_bridge_top, R.drawable.bg_zen_bridge_center, R.drawable.bg_zen_bridge_bottom, R.drawable.bg_zen_bridge_thumb),
+            bg("garden", "Сад камней", R.drawable.bg_zen_garden_top, R.drawable.bg_zen_garden_center, R.drawable.bg_zen_garden_bottom, R.drawable.bg_zen_garden_thumb)
         )
     )
 
