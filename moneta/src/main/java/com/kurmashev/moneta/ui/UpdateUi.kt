@@ -23,9 +23,13 @@ object UpdateState {
 suspend fun checkUpdate(ctx: android.content.Context, manual: Boolean) {
     try {
         val r = Updater.check(ctx)
+        // ZENI Status: когда последний раз удалось проверить обновления
+        com.kurmashev.moneta.data.Setup.updateCheckAt = System.currentTimeMillis()
+        com.kurmashev.moneta.data.Setup.updateCheckOk = true
         if (r != null) UpdateState.release = r
         else if (manual) Toast.makeText(ctx, "У вас последняя версия", Toast.LENGTH_SHORT).show()
     } catch (e: Exception) {
+        try { com.kurmashev.moneta.data.Setup.updateCheckOk = false } catch (_: Exception) {}
         if (manual) Toast.makeText(ctx, "Не удалось проверить: ${e.message ?: "нет связи"}", Toast.LENGTH_LONG).show()
     }
 }

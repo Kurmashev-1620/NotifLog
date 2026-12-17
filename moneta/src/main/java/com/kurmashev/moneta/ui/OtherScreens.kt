@@ -587,8 +587,15 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
 
 @Composable
 fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, onCategories: () -> Unit = {}, onTrip: () -> Unit = {}, onAppearance: () -> Unit = {}, onBudgets: () -> Unit = {}, onCandles: () -> Unit = {}, onRecurring: () -> Unit = {},
-               onAnalytics: () -> Unit = {}, onStatus: () -> Unit = {}, onDaily: () -> Unit = {}, onCalendar: () -> Unit = {}, onProgress: () -> Unit = {}, onWrapped: () -> Unit = {}, onCollection: () -> Unit = {}, onInsights: () -> Unit = {}) {
+               onAnalytics: () -> Unit = {}, onStatus: () -> Unit = {}, onDaily: () -> Unit = {}, onCalendar: () -> Unit = {}, onProgress: () -> Unit = {}, onWrapped: () -> Unit = {}, onCollection: () -> Unit = {}, onInsights: () -> Unit = {},
+               onSetup: () -> Unit = {}) {
     var exporting by remember { mutableStateOf(false) }
+    var editName by remember { mutableStateOf(false) }
+    var userName by remember { mutableStateOf(MonetaApp.instance.prefs.userName) }
+    // готовность ZENI для подписи — только локальные проверки, без сети (ZENI Status)
+    val readiness by produceState<Int?>(null) {
+        value = try { com.kurmashev.moneta.data.StatusEngine.summarize(StatusCenter.checks(MonetaApp.instance)).percent } catch (_: Exception) { null }
+    }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var base by remember { mutableStateOf(MonetaApp.instance.prefs.baseCurrency) }
     var pick by remember { mutableStateOf(false) }
@@ -602,6 +609,14 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
         Column(Modifier.fillMaxSize().backdropList(bgAnchor, moreScroll).verticalScroll(moreScroll).padding(12.dp)) {
             // ТЗ этап 2: «Ещё» по функциональным группам — те же пункты, ничего не убрано
             val p = MonetaApp.instance.prefs
+            // Onboarding 2.0: профиль, готовность и мастер настройки — первым блоком
+            MoreGroup("Профиль") {
+                MoreRow(Icons.Filled.Person, userName.ifBlank { "Профиль" },
+                    if (userName.isBlank()) "как к вам обращаться" else "имя для приветствия", first = true) { editName = true }
+                MoreRow(Icons.Filled.HealthAndSafety, "ZENI Status",
+                    readiness?.let { "готовность $it% · проверка работы приложения" } ?: "проверка работы приложения", onClick = onStatus)
+                MoreRow(Icons.Filled.Checklist, "Продолжить настройку ZENI", "мастер из 8 шагов, данные не меняются", onClick = onSetup)
+            }
             MoreGroup("Учёт") {
                 MoreRow(Icons.Filled.Category, "Категории", "список и подкатегории", first = true, onClick = onCategories)
                 MoreRow(Icons.Filled.Savings, "Бюджеты", "лимиты на месяц и категории", onClick = onBudgets)
@@ -653,11 +668,32 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
                         else { Appearance.lockEnabled = on; Appearance.save() }
                     }, colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold))
                 }
-                MoreRow(Icons.Filled.HealthAndSafety, "Состояние ZENI", "проверка работы приложения", onClick = onStatus)
                 val ver = remember { com.kurmashev.moneta.update.Updater.let { "ZENI ${it.currentName(ctx)} · сборка ${it.currentCode(ctx)}" } }
                 MoreRow(Icons.Filled.SystemUpdate, "Проверить обновления", ver) { scope.launch { checkUpdate(ctx, manual = true) } }
             }
         }
+    }
+    if (editName) {
+        var v by remember { mutableStateOf(userName) }
+        AlertDialog(
+            onDismissRequest = { editName = false }, containerColor = C.Sheet,
+            title = { Text("Профиль", color = C.Text) },
+            text = {
+                Column {
+                    Text("Имя или псевдоним для приветствия. Хранится на телефоне и в вашей резервной копии.", color = C.Dim, fontSize = 14.sp)
+                    Spacer(Modifier.height(10.dp))
+                    NameField(v) { v = it }
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    MonetaApp.instance.prefs.userName = v; userName = MonetaApp.instance.prefs.userName
+                    if (userName.isNotBlank()) com.kurmashev.moneta.data.Setup.unskip(com.kurmashev.moneta.data.Setup.PROFILE)
+                    editName = false
+                }) { Text("Сохранить", color = C.Gold) }
+            },
+            dismissButton = { TextButton({ editName = false }) { Text("Отмена", color = C.Dim) } }
+        )
     }
     if (pick) AlertDialog(
         onDismissRequest = { pick = false }, containerColor = C.Sheet,

@@ -29,7 +29,9 @@ object PrefsBackup {
     val APP_KEYS = setOf("receiptMode", "subMode", "merchantSub", "knowledgeOn", "geminiModel", "homeAccountId",
         "lastAccount", "lastTransferFrom", "lastTransferTo", "activeTripId",
         // вид Google Таблицы (светлая или тёмная) — выбор владельца, тоже восстанавливается
-        "sheetsLight")
+        "sheetsLight",
+        // 17.12.2026, Onboarding 2.0: имя для приветствия
+        "userName")
     /** Icon Studio: избранные и недавние иконки и цвета */
     const val ICONSTUDIO = "iconstudio"
     /** Свой период на вкладке «Период» */

@@ -19,11 +19,22 @@ class PushListener : NotificationListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val labels = HashMap<String, String>()
 
+    companion object {
+        /**
+         * ZENI Status: подключил ли Android службу чтения уведомлений в этом процессе. null — ещё не было ни
+         * подключения, ни отключения (неизвестно), true/false — последнее событие от системы
+         */
+        @Volatile var connected: Boolean? = null
+            private set
+    }
+
     override fun onListenerConnected() {
+        connected = true
         KeepAliveService.start(this)
     }
 
     override fun onListenerDisconnected() {
+        connected = false
         KeepAliveService.rebindListener(this)
     }
 

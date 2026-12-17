@@ -282,6 +282,9 @@ private fun KeySetup(onSaved: (String) -> Unit) {
         Button({ if (k.isNotBlank()) { MonetaApp.instance.prefs.geminiKey = k; onSaved(k.trim())
             ReceiptQueue.scope.launch { ReceiptQueue.kick(MonetaApp.instance) } } },
             Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Сохранить ключ") }
+        // Onboarding 2.0: пошаговый помощник с проверкой ключа (понятные причины, если ключ не подходит)
+        TextButton({ ZeniActivity.pendingRoute.value = "setup/${com.kurmashev.moneta.data.Setup.GEMINI}" },
+            Modifier.fillMaxWidth()) { Text("Пошаговая настройка с проверкой ключа", color = C.Gold) }
     }
 }
 
