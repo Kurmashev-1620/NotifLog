@@ -135,14 +135,15 @@ class ZeniActivity : androidx.fragment.app.FragmentActivity() {
                         isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light
                     }
                 }
-                // Onboarding 2.0: новая установка (валюта не выбрана) или незаконченный мастер — сначала мастер настройки.
-                // У тех, кто уже пользуется ZENI, мастер сам не открывается: он в «Ещё → Продолжить настройку ZENI»
+                // Onboarding 2.1: новая установка (валюта не выбрана) или незаконченный мастер — сначала мастер настройки,
+                // с первого незавершённого шага. Завершённый мастер сам не открывается — ни после перезапуска, ни после обновления
                 var wizard by remember { mutableStateOf(Setup.opensAtLaunch(MonetaApp.instance.prefs.baseCurrency)) }
+                val wizardStart = remember { Setup.resumeStep(MonetaApp.instance.prefs.baseCurrency) }
                 Surface(Modifier.fillMaxSize(), color = C.Bg) {
                     if (locked.value) LockScreen { authenticate() }
-                    else if (wizard) SetupWizard(firstRun = true) {
-                        // закрыть мастер можно только с выбранной валютой
-                        if (MonetaApp.instance.prefs.baseCurrency.isNotEmpty()) { Setup.active = false; wizard = false }
+                    else if (wizard) SetupWizard(firstRun = true, startStep = wizardStart) {
+                        // закрыть мастер можно только с выбранной валютой; отметку завершения ставит сам мастер
+                        if (MonetaApp.instance.prefs.baseCurrency.isNotEmpty()) wizard = false
                     }
                     else AppRoot()
                 }
@@ -292,7 +293,7 @@ fun AppRoot() {
                     onDaily = { nav.navigate("daily/0") }, onCalendar = { nav.navigate("calendar") },
                     onProgress = { nav.navigate("progress") }, onWrapped = { nav.navigate("wrapped") },
                     onCollection = { nav.navigate("collection") }, onInsights = { nav.navigate("insights") },
-                    onSetup = { nav.navigate("setup/${Setup.step}") })
+                    onSetup = { nav.navigate("setup/${Setup.resumeStep(MonetaApp.instance.prefs.baseCurrency)}") })
             }
             composable("daily/{day}", arguments = listOf(navArgument("day") { type = NavType.LongType })) {
                 val d = it.arguments?.getLong("day") ?: 0L
@@ -312,7 +313,7 @@ fun AppRoot() {
             composable("calendar") { FinCalendarScreen(onBack = { nav.popBackStack() }, onDay = { d -> nav.navigate("daily/$d") }) }
             composable("analytics") { AnalyticsScreen { nav.popBackStack() } }
             composable("status") {
-                StatusScreen(onBack = { nav.popBackStack() }, onFix = { t ->
+                StatusScreen(onBack = { nav.popBackStack() }, onWizard = { step -> nav.navigate("setup/$step") }, onFix = { t ->
                     when (t) {
                         com.kurmashev.moneta.data.StatusEngine.Target.PROFILE -> nav.navigate("setup/${Setup.PROFILE}")
                         com.kurmashev.moneta.data.StatusEngine.Target.CURRENCY -> nav.navigate("more")
@@ -321,11 +322,14 @@ fun AppRoot() {
                         com.kurmashev.moneta.data.StatusEngine.Target.BANKS, com.kurmashev.moneta.data.StatusEngine.Target.PUSH -> nav.navigate("push")
                         com.kurmashev.moneta.data.StatusEngine.Target.APPEARANCE -> nav.navigate("appearance")
                         com.kurmashev.moneta.data.StatusEngine.Target.SECURITY -> nav.navigate("setup/${Setup.SECURITY}")
+                        com.kurmashev.moneta.data.StatusEngine.Target.WIZARD_CONTINUE ->
+                            nav.navigate("setup/${Setup.resumeStep(MonetaApp.instance.prefs.baseCurrency)}")
                         else -> Unit
                     }
                 })
             }
-            // «Ещё → Продолжить настройку ZENI»: тот же мастер; данные не сбрасываются, закрыть можно в любой момент
+            // «Ещё → Продолжить настройку ZENI» (только пока мастер не завершён) и «ZENI Status → Пройти мастер заново»:
+            // тот же мастер; данные и отметка завершения не сбрасываются, закрыть можно в любой момент
             composable("setup/{step}", arguments = listOf(navArgument("step") { type = NavType.IntType })) {
                 SetupWizard(firstRun = false, startStep = it.arguments?.getInt("step") ?: Setup.PROFILE) { nav.popBackStack() }
             }

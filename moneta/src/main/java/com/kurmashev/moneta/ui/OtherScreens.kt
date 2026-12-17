@@ -592,10 +592,12 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
     var exporting by remember { mutableStateOf(false) }
     var editName by remember { mutableStateOf(false) }
     var userName by remember { mutableStateOf(MonetaApp.instance.prefs.userName) }
-    // готовность ZENI для подписи — только локальные проверки, без сети (ZENI Status)
-    val readiness by produceState<Int?>(null) {
-        value = try { com.kurmashev.moneta.data.StatusEngine.summarize(StatusCenter.checks(MonetaApp.instance)).percent } catch (_: Exception) { null }
+    // подпись ZENI Status: процент настройки и, отдельно, ошибки и предупреждения — только локальные проверки, без сети
+    val readiness by produceState<com.kurmashev.moneta.data.StatusEngine.Summary?>(null) {
+        value = try { com.kurmashev.moneta.data.StatusEngine.summarize(StatusCenter.checks(MonetaApp.instance)) } catch (_: Exception) { null }
     }
+    // ONB-001: пункт «Продолжить настройку ZENI» — только пока мастер первой настройки не завершён
+    val setupUnfinished = remember { !com.kurmashev.moneta.data.Setup.finished }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var base by remember { mutableStateOf(MonetaApp.instance.prefs.baseCurrency) }
     var pick by remember { mutableStateOf(false) }
@@ -612,10 +614,11 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
             // Onboarding 2.0: профиль, готовность и мастер настройки — первым блоком
             MoreGroup("Профиль") {
                 MoreRow(Icons.Filled.Person, userName.ifBlank { "Профиль" },
-                    if (userName.isBlank()) "как к вам обращаться" else "имя для приветствия", first = true) { editName = true }
-                MoreRow(Icons.Filled.HealthAndSafety, "ZENI Status",
-                    readiness?.let { "готовность $it% · проверка работы приложения" } ?: "проверка работы приложения", onClick = onStatus)
-                MoreRow(Icons.Filled.Checklist, "Продолжить настройку ZENI", "мастер из 8 шагов, данные не меняются", onClick = onSetup)
+                    if (userName.isBlank()) "как к вам обращаться" else "личный профиль", first = true) { editName = true }
+                MoreRow(Icons.Filled.HealthAndSafety, "ZENI Status", readiness?.let { statusSubtitle(it) } ?: "проверка работы приложения",
+                    onClick = onStatus)
+                if (setupUnfinished)
+                    MoreRow(Icons.Filled.Checklist, "Продолжить настройку ZENI", "мастер не завершён, данные не меняются", onClick = onSetup)
             }
             MoreGroup("Учёт") {
                 MoreRow(Icons.Filled.Category, "Категории", "список и подкатегории", first = true, onClick = onCategories)

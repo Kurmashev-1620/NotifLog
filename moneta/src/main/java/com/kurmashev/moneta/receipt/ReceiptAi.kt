@@ -254,6 +254,8 @@ ${compactTree(taxa, focus, parents)}
                         stats.addTokens(resp)
                         val raw = try { extractText(resp) } catch (e: org.json.JSONException) { stats.trail += "$m: неполный ответ"; throw e }
                         stats.trail += "$m: ok"
+                        // ZENI Status: время последнего успешного ответа Gemini (только время и модель, ключ не сохраняется)
+                        runCatching { com.kurmashev.moneta.data.Setup.recordGeminiWorks(m, apiKey) }
                         return@withContext Result(parse(raw), raw, m, System.currentTimeMillis() - started, stats)
                     } catch (e: GoogleApiException) {
                         val msg = e.message ?: ""
@@ -288,7 +290,7 @@ ${compactTree(taxa, focus, parents)}
         throw when {
             outOfTime && quota == 0 -> AiException("Gemini долго не отвечает (${(System.currentTimeMillis() - started) / 1000} с). Фото сохранено — повторю сам.", kind = Fail.OVERLOADED)
             quota > 0 && overloaded == 0 -> AiException("Закончился бесплатный лимит запросов Gemini. Обычно он обновляется через минуту, суточный — на следующий день.", kind = Fail.QUOTA)
-            overloaded > 0 -> AiException("Серверы Gemini сейчас перегружены или долго отвечают. Фото сохранено — повторю сам.", kind = Fail.OVERLOADED)
+            overloaded > 0 -> AiException(if (lastProblem.contains("overloaded", true)) "Серверы Gemini сейчас перегружены. Фото сохранено — повторю сам." else "Gemini временно не отвечает (ошибка сервера или долгий ответ). Фото сохранено — повторю сам.", kind = Fail.OVERLOADED)
             badJson > 0 -> AiException("Нейросеть ответила неполностью", kind = Fail.BAD_RESPONSE)
             network > 0 -> AiException("Нет связи с Gemini", kind = Fail.NETWORK)
             else -> AiException("Не получилось распознать: $lastProblem", kind = Fail.MODEL)
