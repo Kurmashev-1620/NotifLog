@@ -18,7 +18,7 @@ android {
         // свой счётчик запусков, поэтому номер запуска для выпуска не годится (новый workflow начал бы с 101 < 209)
         versionCode = System.getenv("ZENI_VERSION_CODE")?.toIntOrNull()
             ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 9
-        versionName = "1.7.26"
+        versionName = "1.7.27"
     }
 
 
