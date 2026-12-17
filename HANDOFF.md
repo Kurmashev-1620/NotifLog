@@ -4,7 +4,25 @@
 
 ---
 
-## 17.12.2026 — Claude (Claude Duet): Onboarding 2.0 и ZENI Status, 1.7.26 (ТОЧКА ПРОДОЛЖЕНИЯ)
+## 17.12.2026 — Claude (Claude Duet): Onboarding 2.1 и ZENI Status 2.0 (ТОЧКА ПРОДОЛЖЕНИЯ)
+
+ТЗ владельца 17.12.2026 «Onboarding 2.1 & Status 2.0» (исправления к 1.7.26). Таблица пунктов, состояния, разделы и
+обязательные проверки — `docs/ZENI-ONBOARDING-2.md` (вторая часть). Ветка `claude/zeni-onboarding-2-1-status-2-0-yz7u8u`.
+Room v11, финансовое ядро и данные не трогались.
+Изменено: `data/Setup.kt` (`Flow`, `done/skipped`, `resumeStep`, `complete`, переход старых отметок, время успеха Gemini,
+результаты проверок целостности), `data/GeminiCheck.kt` (OVERLOADED, TIMEOUT, `temporary`, ответ Google), `data/StatusEngine.kt`
+(10 разделов, NOT_CHECKED/INFO, процент только по настройке, `Summary` с ошибками/предупреждениями/временными),
+`ui/StatusScreen.kt` (переписан: сводка, «Требует внимания», 10 раскрываемых разделов, «Технические сведения»),
+`ui/StatusCenter.kt`, `ui/SetupWizard.kt`, `ui/ZeniActivity.kt`, «Ещё», `ReceiptAi` (успех распознавания → время успеха Gemini,
+текст о перегрузке только при подтверждённой перегрузке). Тест `OnboardingTest` дополнен.
+**Выпуск:** только после «да» владельца (он просил без тестовой сборки).
+**Не проверено (телефон):** вид нового ZENI Status и фона, раскрытие разделов, переход в мастер, отзыв разрешений,
+отключение Google, восстановление на новом телефоне.
+**Следующий шаг:** «да» владельца → squash в `main`, выпуск 1.7.27 (сборка 287).
+
+---
+
+## 17.12.2026 — Claude (Claude Duet): Onboarding 2.0 и ZENI Status, 1.7.26
 
 ТЗ владельца 17.12.2026 «ZENI Onboarding 2.0 & Status Engine». Описание, таблица пунктов и реестр настроек (что
 попадает в копию) — `docs/ZENI-ONBOARDING-2.md`. Ветка `claude/project-thread-qcvj7c`, CI 49961177993 зелёный
