@@ -39,6 +39,7 @@ import com.kurmashev.moneta.data.GeminiCheck
 import com.kurmashev.moneta.data.Seed
 import com.kurmashev.moneta.data.Setup
 import com.kurmashev.moneta.data.StatusEngine
+import com.kurmashev.moneta.data.StatusEngine.State as S
 import com.kurmashev.moneta.google.BackupSafety
 import com.kurmashev.moneta.google.GoogleAuth
 import com.kurmashev.moneta.google.GoogleSync
@@ -659,7 +660,6 @@ private fun ColumnScope.GeminiStep(onNext: () -> Unit, onSkip: () -> Unit) {
 @Composable
 private fun ColumnScope.PushStep(refresh: Int, onNext: () -> Unit, onSkip: () -> Unit, onBanks: () -> Unit) {
     val ctx = LocalContext.current
-    val S = StatusEngine.State
     val access = remember(refresh) { hasPushAccess(ctx) }
     val connected = remember(refresh) { com.kurmashev.moneta.push.PushListener.connected }
     val battery = remember(refresh) { StatusCenter.batteryUnrestricted(ctx) }
