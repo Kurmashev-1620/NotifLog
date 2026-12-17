@@ -343,7 +343,8 @@ private fun SyncLine(onClick: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(2_000); tick++ } }
     val on = remember(tick) { prefs.googleOn }
-    if (!on) return
+    // Onboarding 2.0: без Google — спокойная постоянная строка вместо окон-предупреждений; нажатие ведёт к подключению
+    if (!on) { ZeniStatus("Данные только на телефоне · резервная копия выключена", ZC.Warn, Modifier.padding(top = 6.dp), onClick = onClick); return }
     val last = remember(tick) { com.kurmashev.moneta.google.GoogleSync.shownSyncTime(prefs.lastSync, prefs.lastCheck) }
     val running = remember(tick) { com.kurmashev.moneta.google.GoogleSync.running }
     val ok = remember(tick) { prefs.lastSyncOk }

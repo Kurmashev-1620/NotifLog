@@ -44,6 +44,9 @@ object GoogleSync {
         val prefs = MonetaApp.instance.prefs
         // 1.7: показатели миграции v10 разошлись — ни таблица, ни облачная копия не перезаписываются, пока владелец не проверит
         com.kurmashev.moneta.data.MigrationGuard.syncBlockReason(ctx)?.let { return@withLock Result(false, it) }
+        // Onboarding 2.0: первая настройка не закончена (валюта не выбрана) — ни таблицу, ни копии не создаём и не пишем,
+        // чтобы пустая новая установка не легла поверх облачных данных до того, как владелец выбрал копию
+        if (prefs.baseCurrency.isEmpty()) return@withLock Result(false, NO_BASE_MESSAGE)
         quietUntil = Long.MAX_VALUE
         prefs.dirty = false
         try {
@@ -155,7 +158,7 @@ object GoogleSync {
 
     // ======================= Таблица =======================
 
-    private suspend fun email(token: String): String? = try {
+    suspend fun email(token: String): String? = try {
         Http.json("GET", "$DRIVE/about?fields=user(emailAddress)", token)
             ?.optJSONObject("user")?.optString("emailAddress")
     } catch (_: Exception) { null }
@@ -775,6 +778,9 @@ object GoogleSync {
             .filter { it.name.startsWith("moneta-backup-") || it.name.startsWith(V9_FINAL_PREFIX) ||
                 (it.name.startsWith(SAFETY_PREFIX) && !it.name.startsWith(SAFETY_KN_PREFIX)) }
     }
+
+    const val NO_BASE_MESSAGE = "Первая настройка ZENI не закончена: выберите основную валюту. До этого ZENI ничего не пишет " +
+        "ни в таблицу, ни в копии на Диске."
 
     const val RESTORE_OFFER_MESSAGE = "На Google Диске есть резервные копии ZENI. Откройте «Резервные копии» и восстановите нужную " +
         "или нажмите «Начать без копии». До вашего решения ZENI не меняет ни таблицу, ни копии на Диске."

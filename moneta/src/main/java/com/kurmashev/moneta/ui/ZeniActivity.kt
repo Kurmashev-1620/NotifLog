@@ -35,6 +35,7 @@ import com.kurmashev.moneta.data.CURRENCIES
 import com.kurmashev.moneta.data.PeriodType
 import com.kurmashev.moneta.data.Rates
 import com.kurmashev.moneta.data.Seed
+import com.kurmashev.moneta.data.Setup
 import com.kurmashev.moneta.google.SyncWorker
 import com.kurmashev.moneta.google.GoogleSync
 import androidx.lifecycle.Lifecycle
@@ -134,10 +135,16 @@ class ZeniActivity : androidx.fragment.app.FragmentActivity() {
                         isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light
                     }
                 }
-                var base by remember { mutableStateOf(MonetaApp.instance.prefs.baseCurrency) }
+                // Onboarding 2.0: новая установка (валюта не выбрана) или незаконченный мастер — сначала мастер настройки.
+                // У тех, кто уже пользуется ZENI, мастер сам не открывается: он в «Ещё → Продолжить настройку ZENI»
+                var wizard by remember { mutableStateOf(Setup.opensAtLaunch(MonetaApp.instance.prefs.baseCurrency)) }
                 Surface(Modifier.fillMaxSize(), color = C.Bg) {
                     if (locked.value) LockScreen { authenticate() }
-                    else if (base.isEmpty()) OnboardingScreen { base = it } else AppRoot()
+                    else if (wizard) SetupWizard(firstRun = true) {
+                        // закрыть мастер можно только с выбранной валютой
+                        if (MonetaApp.instance.prefs.baseCurrency.isNotEmpty()) { Setup.active = false; wizard = false }
+                    }
+                    else AppRoot()
                 }
                 // Заставка ZENI (ТЗ 4): только при холодном запуске, ждёт лишь локальную базу — не синхронизацию,
                 // не курсы, не Gemini и не Drive; искусственной задержки нет
@@ -284,7 +291,8 @@ fun AppRoot() {
                     onAnalytics = { nav.navigate("analytics") }, onStatus = { nav.navigate("status") },
                     onDaily = { nav.navigate("daily/0") }, onCalendar = { nav.navigate("calendar") },
                     onProgress = { nav.navigate("progress") }, onWrapped = { nav.navigate("wrapped") },
-                    onCollection = { nav.navigate("collection") }, onInsights = { nav.navigate("insights") })
+                    onCollection = { nav.navigate("collection") }, onInsights = { nav.navigate("insights") },
+                    onSetup = { nav.navigate("setup/${Setup.step}") })
             }
             composable("daily/{day}", arguments = listOf(navArgument("day") { type = NavType.LongType })) {
                 val d = it.arguments?.getLong("day") ?: 0L
@@ -303,7 +311,23 @@ fun AppRoot() {
             composable("progress") { ProgressScreen(onBack = { nav.popBackStack() }, onAppearance = { nav.navigate("appearance") }) }
             composable("calendar") { FinCalendarScreen(onBack = { nav.popBackStack() }, onDay = { d -> nav.navigate("daily/$d") }) }
             composable("analytics") { AnalyticsScreen { nav.popBackStack() } }
-            composable("status") { StatusScreen { nav.popBackStack() }
+            composable("status") {
+                StatusScreen(onBack = { nav.popBackStack() }, onFix = { t ->
+                    when (t) {
+                        com.kurmashev.moneta.data.StatusEngine.Target.PROFILE -> nav.navigate("setup/${Setup.PROFILE}")
+                        com.kurmashev.moneta.data.StatusEngine.Target.CURRENCY -> nav.navigate("more")
+                        com.kurmashev.moneta.data.StatusEngine.Target.GOOGLE -> nav.navigate("google")
+                        com.kurmashev.moneta.data.StatusEngine.Target.GEMINI -> nav.navigate("setup/${Setup.GEMINI}")
+                        com.kurmashev.moneta.data.StatusEngine.Target.BANKS, com.kurmashev.moneta.data.StatusEngine.Target.PUSH -> nav.navigate("push")
+                        com.kurmashev.moneta.data.StatusEngine.Target.APPEARANCE -> nav.navigate("appearance")
+                        com.kurmashev.moneta.data.StatusEngine.Target.SECURITY -> nav.navigate("setup/${Setup.SECURITY}")
+                        else -> Unit
+                    }
+                })
+            }
+            // «Ещё → Продолжить настройку ZENI»: тот же мастер; данные не сбрасываются, закрыть можно в любой момент
+            composable("setup/{step}", arguments = listOf(navArgument("step") { type = NavType.IntType })) {
+                SetupWizard(firstRun = false, startStep = it.arguments?.getInt("step") ?: Setup.PROFILE) { nav.popBackStack() }
             }
             composable("budgets") { BudgetsScreen { nav.popBackStack() }
             }
@@ -347,65 +371,6 @@ fun AppRoot() {
         }
     }
     SaveBanner(Modifier.align(Alignment.Center))
-    }
-}
-
-// ---------------- Первый запуск: выбор основной валюты ----------------
-
-@Composable
-fun OnboardingScreen(onDone: (String) -> Unit) {
-    var selected by remember { mutableStateOf("KZT") }
-    val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(20.dp)) {
-        Spacer(Modifier.height(24.dp))
-        Box(
-            Modifier.size(64.dp).clip(RoundedCornerShape(20.dp)).background(C.Gold),
-            contentAlignment = Alignment.Center
-        ) { Text("M", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = C.Header) }
-        Spacer(Modifier.height(20.dp))
-        Text("Добро пожаловать в ZENI", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = C.Text)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Выберите основную валюту. В ней будут считаться итоги и диаграммы. " +
-                "Счета могут быть в любых валютах — суммы пересчитаются по курсу.",
-            color = C.Dim, fontSize = 15.sp
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Уже пользовались ZENI? Выберите ту же валюту, затем войдите в Google (Ещё → «Google Таблица и резервная копия») — " +
-                "ZENI предложит полностью восстановить копию с Диска.",
-            color = C.Dim, fontSize = 13.sp
-        )
-        Spacer(Modifier.height(16.dp))
-        LazyColumn(Modifier.weight(1f)) {
-            items(CURRENCIES) { cur ->
-                val sel = cur.code == selected
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp))
-                        .background(if (sel) C.CardHi else C.Card)
-                        .clickable { selected = cur.code }.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(cur.symbol, fontSize = 22.sp, color = C.Gold, modifier = Modifier.width(52.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(cur.name, color = C.Text, fontSize = 16.sp)
-                        Text(cur.code, color = C.Dim, fontSize = 13.sp)
-                    }
-                    if (sel) Icon(Icons.Filled.CheckCircle, null, tint = C.Mint)
-                }
-            }
-        }
-        Button(
-            onClick = {
-                scope.launch {
-                    MonetaApp.instance.prefs.baseCurrency = selected
-                    Seed.run(MonetaApp.dao, selected)
-                    onDone(selected)
-                }
-            },
-            modifier = Modifier.fillMaxWidth().height(54.dp),
-            shape = RoundedCornerShape(16.dp)
-        ) { Text("Начать", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
     }
 }
 
@@ -513,6 +478,14 @@ private fun SplashOverlay(onDone: () -> Unit) {
             }
             Spacer(Modifier.height(20.dp))
             Text("ZENI", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 4.sp)
+            // Onboarding 2.0: приветствие по местному времени; без имени — нейтральное
+            val hello = remember { Setup.greeting(Setup.currentHour(), MonetaApp.instance.prefs.userName) }
+            Spacer(Modifier.height(14.dp))
+            Text(hello, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(4.dp))
+            Text("Ваши финансы под контролем", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp)
+            Spacer(Modifier.height(18.dp))
+            Text("Проверка состояния приложения", color = Color.White.copy(alpha = 0.4f), fontSize = 12.sp)
         }
     }
 }

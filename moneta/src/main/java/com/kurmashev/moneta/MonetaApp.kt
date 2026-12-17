@@ -61,6 +61,11 @@ class Prefs(ctx: Context) {
         get() = p.getString("base", "") ?: ""
         set(v) = p.edit().putString("base", v).apply()
 
+    /** Имя или псевдоним для приветствия (Onboarding 2.0). Хранится на телефоне и восстанавливается из копии */
+    var userName: String
+        get() = p.getString("userName", "") ?: ""
+        set(v) = p.edit().putString("userName", com.kurmashev.moneta.data.Setup.cleanName(v)).apply()
+
     // ---- Google ----
     var googleOn: Boolean
         get() = p.getBoolean("googleOn", false)

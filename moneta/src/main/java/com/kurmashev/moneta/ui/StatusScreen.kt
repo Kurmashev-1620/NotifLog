@@ -40,9 +40,13 @@ private fun ago(ms: Long): String {
     }
 }
 
-/** «Ещё» → «Состояние ZENI»: всё ли работает — уведомления, синхронизация, резервные копии, курсы */
+/**
+ * «Ещё» → «ZENI Status» (Onboarding 2.0): сверху — готовность по единому реестру проверок [StatusEngine] с кнопками
+ * исправления, ниже — прежние подробности (уведомления, синхронизация, курсы, проверки данных).
+ * onFix — переходы к экранам ZENI (профиль, Google, ключ Gemini…); настройки Android открываются здесь же.
+ */
 @Composable
-fun StatusScreen(onBack: () -> Unit) {
+fun StatusScreen(onBack: () -> Unit, onFix: (StatusEngine.Target) -> Unit = {}) {
     val ctx = LocalContext.current
     val prefs = MonetaApp.instance.prefs
     val ops by Store.ops.collectAsState()
@@ -65,9 +69,11 @@ fun StatusScreen(onBack: () -> Unit) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().background(C.Header).statusBarsPadding().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-                Text("Состояние ZENI", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text("ZENI Status", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReadinessBlock(tick, onFix)
+                Group("Подробности")
                 // замечание к 1.6.7: явное предупреждение, если ключ Gemini не удалось зашифровать
                 if (prefs.secretState() == com.kurmashev.moneta.data.SecretStore.State.PLAIN_FALLBACK)
                     Text("⚠ Ключ Gemini хранится без шифрования: хранилище ключей Android на этом телефоне недоступно. " +
@@ -337,3 +343,46 @@ private fun RestoreIssuesBlock() {
     }
 }
 
+
+
+/** Готовность ZENI: кольцо, что осталось настроить, проверки по группам и отдельно — что вы отключили сами */
+@Composable
+private fun ReadinessBlock(tick: Int, onFix: (StatusEngine.Target) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checks by remember { mutableStateOf<List<StatusEngine.Check>?>(null) }
+    LaunchedEffect(tick) { checks = StatusCenter.checks(ctx) }
+    val list = checks
+    if (list == null) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
+            CircularProgressIndicator(color = C.Gold, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+        }
+        return
+    }
+    val sum = StatusEngine.summarize(list)
+    fun fix(c: StatusEngine.Check) {
+        if (StatusCenter.handleSystem(ctx, c.target)) return
+        if (c.target == StatusEngine.Target.UPDATE) {
+            scope.launch { checkUpdate(ctx, manual = true); checks = StatusCenter.checks(ctx) }
+            return
+        }
+        onFix(c.target)
+    }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        ReadinessRing(sum.percent)
+        Spacer(Modifier.height(6.dp))
+        Text(leftText(sum.left.size), color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        if (sum.errors > 0) Text("Требуют внимания: ${sum.errors}", color = C.Expense, fontSize = 13.sp)
+        if (sum.skipped.isNotEmpty()) Text("Отключено вами: ${sum.skipped.size} — в процент не входит", color = C.Dim, fontSize = 12.sp)
+    }
+    StatusEngine.Group.values().forEach { g ->
+        val items = list.filter { it.group == g && it.state != StatusEngine.State.OFF }
+        if (items.isEmpty()) return@forEach
+        Group(g.title)
+        items.forEach { c -> StatusCheckRow(c, onFix = ::fix) }
+    }
+    if (sum.skipped.isNotEmpty()) {
+        Group("Отключено вами")
+        sum.skipped.forEach { c -> StatusCheckRow(c, expanded = true, onFix = ::fix) }
+    }
+}
