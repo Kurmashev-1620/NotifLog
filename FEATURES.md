@@ -24,6 +24,8 @@
 | Импорт xlsx, экспорт | `data/Import.kt`, `data/Export.kt`, `ui/ImportScreen.kt` | телефон (ранние версии) |
 | Проверка целостности данных | `data/Integrity.kt`, `knowledge/KnIntegrity.kt`, `ui/StatusScreen.kt` | тесты |
 | Оформление: 8 палитр, 6 иконок приложения | `ui/Theme.kt`, `ui/AppearanceScreen.kt` | телефон |
+| Мастер первой настройки (8 шагов, имя, Google и восстановление, валюта, Gemini с проверкой ключа, уведомления, вид, вход по отпечатку) — `docs/ZENI-ONBOARDING-2.md` | `ui/SetupWizard.kt`, `data/Setup.kt`, `data/GeminiCheck.kt` | **только тесты** (1.7.26) |
+| ZENI Status: готовность в %, проблемы с причиной и кнопкой исправления; приветствие по времени суток | `data/StatusEngine.kt`, `ui/StatusCenter.kt`, `ui/StatusScreen.kt` | **только тесты** (1.7.26) |
 | Защита ключа Gemini (Android Keystore) | `data/SecretStore.kt` | тесты |
 | Самообновление из GitHub Releases | `update/Updater.kt` | телефон |
 | Покупка в другой валюте: списание в валюте счёта, курс банка (BANK-001) | `push/Classifier.kt`, `push/Fx.kt` | тесты |

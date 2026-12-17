@@ -126,7 +126,8 @@ class OnboardingTest {
     @Test fun gemini_everyOutcomeHasAnExplanation() {
         Outcome.values().forEach { o ->
             val t = GeminiCheck.text(o)
-            assertTrue(o.name, t.title.isNotBlank() && t.why.isNotBlank() && t.action.isNotBlank())
+            assertTrue(o.name, t.title.isNotBlank() && t.why.isNotBlank())
+            if (o != Outcome.OK) assertTrue("${o.name}: не сказано, что делать", t.action.isNotBlank())
         }
     }
 

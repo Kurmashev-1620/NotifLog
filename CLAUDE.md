@@ -16,7 +16,8 @@
 5. `git log --oneline -15` — сверить с HANDOFF.md (запись могла устареть).
 6. Настройки GitHub, которые делает только владелец (защита `main`, окружение выпуска, доступ Codex), — `docs/GITHUB-SETUP.md`.
 7. Подробная история решений: `docs/ZENI-AUDIT.md` (исправления, §1–33), `docs/ZENI-DESIGN.md`, `docs/ZENI-INTELLIGENCE.md`
-   (чеки, Knowledge Engine), `docs/ZENI-TRAVEL.md`, `docs/ZENI-BANK.md` (уведомления банков), `docs/ZENI-TZ.md` (ТЗ 11.12.2026).
+   (чеки, Knowledge Engine), `docs/ZENI-TRAVEL.md`, `docs/ZENI-BANK.md` (уведомления банков), `docs/ZENI-TZ.md` (ТЗ 11.12.2026),
+   `docs/ZENI-ONBOARDING-2.md` (мастер первой настройки, ZENI Status, реестр настроек: что попадает в копию).
 8. **Карта кода (graphify) — постоянная часть работы (решение владельца 15.12.2026).** `graphify-out/graph.json` — граф кода,
    `graphify-out/GRAPH_REPORT.md` — главные узлы и подсистемы. Установка в начале сессии:
    `pip install graphifyy --break-system-packages` (пакет с двумя «y»; другие `graphify*` не ставить).
@@ -104,6 +105,10 @@
   (прокси), метки (tags) тоже не создаются — архив делать через `git bundle` в `archive/`. Ветки удаляет владелец
   на странице Branches (`docs/GITHUB-SETUP.md`).
 - Google Таблицу владельца можно читать коннектором Google Sheets (если подключён) для проверки формул; менять — только через приложение.
+
+- **Первая настройка (Onboarding 2.0):** мастер сам открывается только на новой установке или незаконченным
+  (`Setup.opensAtLaunch`); у существующих владельцев — только из «Ещё». Пока основная валюта не выбрана,
+  `GoogleSync.run` ничего не пишет в таблицу и копии. ZENI Status не делает сетевых запросов при открытии.
 
 ## Тесты
 
