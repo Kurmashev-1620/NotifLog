@@ -15,7 +15,15 @@ import java.net.URL
  * Ключ уходит только в Google (заголовок x-goog-api-key), в результат и журнал не попадает.
  */
 object GeminiCheck {
-    enum class Outcome { OK, EMPTY, BAD_KEY, NO_INTERNET, REGION, QUOTA, MODEL_UNAVAILABLE, BILLING, API_DISABLED, TEMPORARY, UNKNOWN }
+    enum class Outcome { OK, EMPTY, BAD_KEY, NO_INTERNET, REGION, QUOTA, MODEL_UNAVAILABLE, BILLING, API_DISABLED, TEMPORARY,
+        /** Google сам написал, что модель перегружена (STATUS-003: «перегружены» — только когда это подтверждено) */
+        OVERLOADED,
+        /** Сервер не ответил за отведённое время */
+        TIMEOUT, UNKNOWN }
+
+    /** Сбой, который проходит сам: ключ при этом не нужно ни вводить заново, ни создавать новый */
+    fun temporary(o: Outcome) = o == Outcome.NO_INTERNET || o == Outcome.QUOTA || o == Outcome.TEMPORARY ||
+        o == Outcome.OVERLOADED || o == Outcome.TIMEOUT
 
     data class Result(val outcome: Outcome, val model: String = "", val detail: String = "") {
         val ok get() = outcome == Outcome.OK
@@ -48,9 +56,15 @@ object GeminiCheck {
         Outcome.API_DISABLED -> Text("Gemini API выключен в проекте",
             "В проекте Google Cloud, к которому относится ключ, не включён Gemini API.",
             "Создайте ключ прямо в Google AI Studio — там API включается сам.")
-        Outcome.TEMPORARY -> Text("Временный сбой у Google",
-            "Серверы Gemini сейчас перегружены или ответили с ошибкой.",
-            "Проверьте ещё раз через пару минут.")
+        Outcome.TEMPORARY -> Text("Временная ошибка сервера Google",
+            "Сервер Gemini ответил внутренней ошибкой. Ключ при этом не отклонён.",
+            "Ключ вводить заново не нужно. Проверьте ещё раз через пару минут.")
+        Outcome.OVERLOADED -> Text("Модель Gemini перегружена",
+            "Google ответил, что модель сейчас перегружена. Ключ при этом не отклонён.",
+            "Ключ вводить заново не нужно. Проверьте ещё раз через пару минут.")
+        Outcome.TIMEOUT -> Text("Google не ответил вовремя",
+            "Сервер Gemini не ответил за 30 секунд: медленная сеть или долгий ответ сервера.",
+            "Ключ вводить заново не нужно. Проверьте связь и повторите проверку.")
         Outcome.UNKNOWN -> Text("Не удалось проверить",
             "Google ответил непривычной ошибкой.",
             "Проверьте ещё раз позже. Если повторится — пришлите текст ошибки.")
@@ -89,18 +103,23 @@ object GeminiCheck {
                 m.contains("api has not been used") -> Outcome.API_DISABLED
             code == 404 || st == "NOT_FOUND" || m.contains("is not found") || m.contains("not supported for generatecontent") -> Outcome.MODEL_UNAVAILABLE
             code == 403 || st == "PERMISSION_DENIED" -> Outcome.BAD_KEY
-            code >= 500 || st == "UNAVAILABLE" || st == "INTERNAL" || st == "DEADLINE_EXCEEDED" -> Outcome.TEMPORARY
+            m.contains("overloaded") -> Outcome.OVERLOADED
+            st == "DEADLINE_EXCEEDED" || code == 504 -> Outcome.TIMEOUT
+            code >= 500 || st == "UNAVAILABLE" || st == "INTERNAL" -> Outcome.TEMPORARY
             else -> Outcome.UNKNOWN
         }
     }
 
     /** Сетевая ошибка → нет связи или временный сбой */
     fun classify(e: java.io.IOException): Outcome = when (e) {
-        is java.net.SocketTimeoutException -> Outcome.TEMPORARY
+        is java.net.SocketTimeoutException -> Outcome.TIMEOUT
         else -> Outcome.NO_INTERNET
     }
 
-    private class ApiError(val code: Int, val status: String, msg: String) : Exception(msg)
+    private class ApiError(val code: Int, val status: String, msg: String) : Exception(msg) {
+        /** Для ZENI Status: что именно ответил Google — код, статус, текст (ключа в ответе нет) */
+        val detail get() = "HTTP $code" + (if (status.isNotBlank()) " $status" else "") + ": " + (message ?: "").take(200)
+    }
 
     private const val API = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -141,7 +160,7 @@ object GeminiCheck {
         val available = try {
             val arr = JSONObject(call("GET", "$API/models?pageSize=200", key, null)).optJSONArray("models")
             (0 until (arr?.length() ?: 0)).mapNotNull { arr!!.getJSONObject(it).optString("name").removePrefix("models/").takeIf { n -> n.isNotBlank() } }.toSet()
-        } catch (e: ApiError) { return@withContext Result(classify(e.code, e.status, e.message ?: ""), detail = e.message ?: "") }
+        } catch (e: ApiError) { return@withContext Result(classify(e.code, e.status, e.message ?: ""), detail = e.detail) }
         catch (e: java.io.IOException) { return@withContext Result(classify(e), detail = e.javaClass.simpleName) }
         catch (e: Exception) { return@withContext Result(Outcome.UNKNOWN, detail = e.message ?: "") }
 
@@ -157,9 +176,9 @@ object GeminiCheck {
                 return@withContext Result(Outcome.OK, model)
             } catch (e: ApiError) {
                 val o = classify(e.code, e.status, e.message ?: "")
-                last = Result(o, model, e.message ?: "")
+                last = Result(o, model, e.detail)
                 // модель недоступна или перегружена — пробуем следующую; остальное (ключ, регион, оплата) от модели не зависит
-                if (o != Outcome.MODEL_UNAVAILABLE && o != Outcome.TEMPORARY && o != Outcome.QUOTA) return@withContext last
+                if (o != Outcome.MODEL_UNAVAILABLE && o != Outcome.TEMPORARY && o != Outcome.OVERLOADED && o != Outcome.QUOTA) return@withContext last
             } catch (e: java.io.IOException) {
                 return@withContext Result(classify(e), model, e.javaClass.simpleName)
             }

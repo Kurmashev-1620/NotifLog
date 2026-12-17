@@ -75,10 +75,13 @@ fun SetupWizard(firstRun: Boolean, startStep: Int = Setup.step, onFinish: () -> 
     }
 
     fun go(n: Int) { step = n.coerceIn(1, Setup.STEPS); Setup.step = step }
-    fun next() = go(step + 1)
-    fun skipStep() { Setup.skip(step); next() }
-    fun finish() {
-        Setup.active = false; Setup.finished = true; Setup.step = Setup.PROFILE
+    // «Продолжить» — шаг пройден; «Настроить позже» — пропущен. Незаконченный мастер продолжится с первого
+    // шага, который ни пройден, ни пропущен (Setup.resumeStep), а не с начала
+    fun next() { Setup.markDone(step); go(step + 1) }
+    fun skipStep() { Setup.skip(step); go(step + 1) }
+    /** Постоянная отметка завершения: мастер больше не открывается сам и пропадает из «Ещё» (ONB-001) */
+    fun finish(skippedAll: Boolean = false) {
+        Setup.complete(skippedAll)
         onFinish()
     }
 
@@ -123,12 +126,13 @@ fun SetupWizard(firstRun: Boolean, startStep: Int = Setup.step, onFinish: () -> 
                         StatusEngine.Target.PROFILE -> go(Setup.PROFILE)
                         StatusEngine.Target.CURRENCY -> go(Setup.CURRENCY)
                         StatusEngine.Target.GOOGLE -> if (prefs.googleOn) overlay = "google" else go(Setup.GOOGLE)
-                        StatusEngine.Target.GEMINI -> go(Setup.GEMINI)
+                        StatusEngine.Target.GEMINI, StatusEngine.Target.GEMINI_RECHECK -> go(Setup.GEMINI)
                         StatusEngine.Target.BANKS -> overlay = "push"
                         StatusEngine.Target.APPEARANCE -> go(Setup.LOOK)
                         StatusEngine.Target.SECURITY -> go(Setup.SECURITY)
                         StatusEngine.Target.UPDATE -> scope.launch { checkUpdate(ctx, manual = true); refresh++ }
-                        else -> if (!StatusCenter.handleSystem(ctx, t)) go(Setup.PUSH)
+                        StatusEngine.Target.PUSH -> go(Setup.PUSH)
+                        else -> StatusCenter.handleSystem(ctx, t)
                     }
                 }, onFinish = { finish() })
             }
@@ -142,7 +146,8 @@ fun SetupWizard(firstRun: Boolean, startStep: Int = Setup.step, onFinish: () -> 
             title = { Text("Пропустить настройку?", color = C.Text) },
             text = {
                 Text((if (needBase) "Основной валютой будет казахстанский тенге (KZT). Её можно поменять: Ещё → Основная валюта.\n\n" else "") +
-                    "Остальное можно настроить позже: Ещё → Продолжить настройку ZENI. ZENI Status покажет, что осталось.",
+                    "Настройка будет считаться завершённой, и мастер больше не откроется сам. Пропущенное можно " +
+                    "настроить позже в ZENI Status (Ещё → ZENI Status) — он покажет, что не настроено.",
                     color = C.Dim)
             },
             confirmButton = {
@@ -160,7 +165,7 @@ fun SetupWizard(firstRun: Boolean, startStep: Int = Setup.step, onFinish: () -> 
                             if (!Appearance.lockEnabled) add(Setup.SECURITY)
                         }
                         Setup.skipped = Setup.skipped + notSet.filter { it >= step }
-                        finish()
+                        finish(skippedAll = true)
                     }
                 }) { Text("Пропустить", color = C.Gold) }
             },
@@ -579,10 +584,10 @@ private fun ColumnScope.GeminiStep(onNext: () -> Unit, onSkip: () -> Unit) {
     var replace by remember { mutableStateOf(saved.isEmpty()) }
     val unreadable = prefs.secretState() == com.kurmashev.moneta.data.SecretStore.State.UNREADABLE
 
-    fun save(k: String, outcome: GeminiCheck.Outcome?, model: String) {
+    fun save(k: String, outcome: GeminiCheck.Outcome?, model: String, detail: String = "") {
         prefs.geminiKey = k.trim()
         saved = prefs.geminiKey
-        if (outcome != null) Setup.recordGemini(outcome.name, model, saved)
+        if (outcome != null) Setup.recordGemini(outcome.name, model, saved, detail)
         Setup.unskip(Setup.GEMINI)
         replace = false; key = ""
         com.kurmashev.moneta.receipt.ReceiptQueue.scope.launch { try { com.kurmashev.moneta.receipt.ReceiptQueue.kick(MonetaApp.instance) } catch (_: Exception) {} }
@@ -594,10 +599,11 @@ private fun ColumnScope.GeminiStep(onNext: () -> Unit, onSkip: () -> Unit) {
         scope.launch {
             val r = GeminiCheck.check(k, prefs.geminiModel)
             res = r; checking = false
-            if (!replace) Setup.recordGemini(r.outcome.name, r.model, saved)
+            if (!replace) Setup.recordGemini(r.outcome.name, r.model, saved, r.detail)
             // новый ключ сохраняем, если Google его принял (лимит, регион, модель — проблемы не ключа)
             else if (r.outcome !in listOf(GeminiCheck.Outcome.BAD_KEY, GeminiCheck.Outcome.EMPTY, GeminiCheck.Outcome.NO_INTERNET,
-                    GeminiCheck.Outcome.TEMPORARY, GeminiCheck.Outcome.UNKNOWN)) save(k, r.outcome, r.model)
+                    GeminiCheck.Outcome.TEMPORARY, GeminiCheck.Outcome.OVERLOADED, GeminiCheck.Outcome.TIMEOUT,
+                    GeminiCheck.Outcome.UNKNOWN)) save(k, r.outcome, r.model, r.detail)
         }
     }
 
@@ -805,13 +811,13 @@ private fun ColumnScope.StatusStep(refresh: Int, onFix: (StatusEngine.Target) ->
         }
         val sum = StatusEngine.summarize(list)
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            ReadinessRing(sum.percent, 150.dp)
+            ReadinessRing(sum.percent, 150.dp, label = "Настройка", color = ringColor(sum))
             Spacer(Modifier.height(8.dp))
             Text(leftText(sum.left.size), color = C.Text, fontSize = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
-            if (sum.skipped.isNotEmpty()) Text("Отключено вами: ${sum.skipped.size} — в процент не входит", color = C.Dim, fontSize = 13.sp)
+            HealthLines(sum)
         }
         Spacer(Modifier.height(12.dp))
-        list.filter { it.state != StatusEngine.State.N_A }.forEach { c ->
+        list.filter { it.state != StatusEngine.State.N_A && it.state != StatusEngine.State.INFO && it.id != "wizard" }.forEach { c ->
             StatusCheckRow(c, expanded = false, onFix = { onFix(it.target) })
             Spacer(Modifier.height(6.dp))
         }
