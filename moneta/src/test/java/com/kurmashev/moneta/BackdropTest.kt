@@ -87,11 +87,23 @@ class BackdropTest {
         assertFalse(Backdrop.setsFor("zeni").any { it.top == R.drawable.bg_mono_briefcase_top })
     }
 
-    @Test fun lightAndOtherThemes_noBlackGoldBackground() {
-        for (t in listOf("cyber")) {
-            Appearance.themeId = t
-            assertNull(t, Backdrop.current()); assertFalse(t, Backdrop.active)
+    @Test fun cyber_sixOwnBackgrounds_defaultFirst() {
+        assertEquals(listOf("market", "vault", "crypto", "bank", "coin", "city"), Backdrop.setsFor("cyber").map { it.id })
+        prefs.edit().remove("backdrop").commit(); Backdrop.load()
+        Appearance.themeId = "cyber"
+        assertEquals(R.drawable.bg_cyber_market_top, Backdrop.current()!!.top); assertTrue(Backdrop.active)
+        // у ZENI Classic свой набор — неоновые фоны туда не попадают
+        assertFalse(Backdrop.setsFor("zeni").any { it.top == R.drawable.bg_cyber_market_top })
+    }
+
+    @Test fun everyTheme_hasOwnSixBackgrounds() {
+        // с 1.7.28 у всех девяти тем свой набор; тема без набора осталась бы с оригинальным оформлением
+        for (t in com.kurmashev.moneta.ui.THEMES) {
+            assertEquals(t.id, 6, Backdrop.setsFor(t.id).size)
         }
+        Backdrop.update("cyber") { it.copy(on = false) }
+        Appearance.themeId = "cyber"
+        assertNull("выключен — оригинальное оформление", Backdrop.current()); assertFalse(Backdrop.active)
     }
 
     @Test fun perTheme_choiceIntensityAndOff_savedAndRestored() {

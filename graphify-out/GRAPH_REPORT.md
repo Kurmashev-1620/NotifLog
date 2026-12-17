@@ -1,31 +1,31 @@
 # Graph Report - notiflog  (2026-12-17)
 
 ## Corpus Check
-- 197 files · ~271,661 words
+- 197 files · ~271,807 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 31 file(s) not represented in the graph (top: .xml 22, (none) 2, .properties 2)
 
 ## Summary
-- 3772 nodes · 11931 edges · 158 communities (102 shown, 56 thin omitted)
+- 3773 nodes · 11938 edges · 169 communities (111 shown, 58 thin omitted)
 - Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 797 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `8f8fbeb3`
+- Built from commit: `e450c7ba`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - SheetFormat
-- RecurringEntity
+- Recurring
 - Backdrop.kt
-- .onCreate
+- AppIcons.kt
 - База Room и журнал пушей
-- AddScreen.kt
+- ScanScreen.kt
 - HomeScreen.kt
-- StatusCenter.kt
-- ImportTest.kt
-- QuickSaveTest
+- ReceiptAi
+- Import.kt
+- moneyRaw
 - Строки таблицы и счета
 - Хранилище знаний
 - DesignSystem.kt
@@ -34,36 +34,35 @@
 - TripEntity
 - SmartClassifier.kt
 - GoogleSync.kt
-- .cards
-- ZeniScreens.kt
+- .clear
 - Pro-листы таблицы
-- AddScreen
+- AddScreen.kt
 - KnowledgeTest
-- assertequals
+- InsightsTest
 - Коллекция товаров
 - GeminiCheck.kt
 - Доски (Boards)
 - .handle
-- .find
+- .norm
 - ReceiptQueue
 - Формат Pro-листов
 - Приёмка и сохранение чеков
 - .restore
 - BackupSafety
 - StatusEngine
-- FullRestoreTest.kt
+- ReceiptItem
 - KnRule
 - Репозиторий знаний
-- MonetaApp
+- SyncWorker
 - .classify
 - TripDetail
 - .toTransfer
 - ContextClassificationTest (модуль)
 - Updater
 - Text
-- .of
-- AppDb
-- CollectionScreenTest.kt
+- Status
+- KnMerchant
+- CollectionList
 - AccountsScreen
 - BackdropTest
 - ManualPurchase
@@ -71,99 +70,109 @@
 - Boards (модуль)
 - .itemsFromJson
 - TravelReceiptTest (модуль)
-- .norm
+- ProductSplitTest.kt
 - SmartClassificationTest.kt
 - AccountMatch (модуль)
-- CollectionList
-- ReceiptAi
+- ManualPurchaseScreen
+- SmartClassification171Test.kt
 - PriceIntel
 - DesignPolishTest (модуль)
 - BankSafetyTest (модуль)
 - applicationprovider
 - AppIconTest.kt
-- CandlesScreen.kt
-- .clear
-- ThemesTest.kt
-- runblocking
-- GameBlockTest
+- IconFiles
+- RestoreIssues
+- .load
+- BankTransferTest.kt
+- FullRestoreTest.kt
 - OperationEntity
 - .rate
 - Integrity (модуль)
-- AnalyticsScreen
-- ScanScreen.kt
+- .deltas
+- ReceiptStuckTest.kt
 - MerchantTypes
-- Purpose
-- IconLook
+- PurposeDailyTest.kt
+- Target
 - Setup
-- IconStudioTest
+- DailyScreen
 - ci.yml (модуль)
 - release.yml (модуль)
 - release.yml (модуль)
 - Progress (модуль)
-- evalExpr
+- LogicTest.kt
 - GoogleAuth.kt
 - Block5Test
 - Theme (модуль)
 - release-candidate.yml (модуль)
 - TripRules
 - SyncStatusTest
-- PeriodType
+- CandlesScreen.kt
 - ci.yml (модуль)
 - Group
 - rollback.yml (модуль)
 - rollback.yml (модуль)
 - WrappedScreen.kt
-- ManualPurchaseScreen
+- ProgressWrappedTest
 - TxType
-- BudgetCard
-- SmartReview.kt
-- DailyTest
+- MonetaWidget.kt
+- KeepAliveService.kt
 - assertnull
-- IconStudio
-- ReceiptDupScreen
-- assertnotnull
-- tripStateColor
+- assertequals
+- IconLook
+- ReceiptEntity
+- MerchantPicker
+- .onCreate
 - release-candidate.yml (модуль)
 - rollback.yml (модуль)
-- .k
+- PushListener.kt
 - TravelStage3Test.kt
-- KnowledgeBackup
-- .load
+- assertfalse
+- .update
 - release-candidate.yml (модуль)
 - Lvl
 - PriceDiscountTest
 - Trips.kt
 - Analysis (модуль)
 - Status
-- .apply
-- calendar
-- .start
+- .restore
+- ReceiptQueue.kt
+- startOfDay
 - .observations
-- Fx
-- ZeniActivity.kt
+- BankFxTest
+- ReceiptScreen
 - ScanScreen (модуль)
 - ReceiptDateTest.kt
-- AppRoot
+- ReceiptImage
+- ZeniActivity.kt
 - PushStep
-- ColorEditor
-- money
+- IconStudio.kt
+- MerchantName
+- .of
 - backdrop_slices.py
+- MoreScreen
 - AppearanceScreen
-- MerchantSelectorTest
-- IconLibrary
-- ReceiptItem
+- .resolve
+- Test
+- ReceiptPlan.kt
 - SubMode
 - Backdrop
-- .afterSave
-- LookIcon
+- Basis
+- .work
+- ImportTest
 - NewTripDialog
-- ReceiptDup
+- Export
 - TableVaultTest
-- DeleteAccount.kt
-- Contrast
+- XlsxReader
+- Test
 - Daily
-- Callback
+- withtransaction
+- productUses
+- groupVote
+- .apply
+- CategoryStatus
 - StatusScreen
+- ProductStatus
+- NetworkCallback
 
 ## God Nodes (most connected - your core abstractions)
 1. `MonetaDao` - 174 edges
@@ -180,106 +189,102 @@
 ## Surprising Connections (you probably didn't know these)
 - `AddScreen()` --calls--> `isExpression()`  [INFERRED]
   moneta/src/main/java/com/kurmashev/moneta/ui/AddScreen.kt → moneta/src/main/java/com/kurmashev/moneta/data/Logic.kt
-- `ZeniAmount()` --calls--> `Text`  [INFERRED]
-  moneta/src/main/java/com/kurmashev/moneta/ui/DesignSystem.kt → moneta/src/main/java/com/kurmashev/moneta/data/GeminiCheck.kt
-- `ZeniButton()` --calls--> `Text`  [INFERRED]
-  moneta/src/main/java/com/kurmashev/moneta/ui/DesignSystem.kt → moneta/src/main/java/com/kurmashev/moneta/data/GeminiCheck.kt
-- `ZeniEmptyState()` --calls--> `Text`  [INFERRED]
-  moneta/src/main/java/com/kurmashev/moneta/ui/DesignSystem.kt → moneta/src/main/java/com/kurmashev/moneta/data/GeminiCheck.kt
-- `ZeniFilterChip()` --calls--> `Text`  [INFERRED]
-  moneta/src/main/java/com/kurmashev/moneta/ui/DesignSystem.kt → moneta/src/main/java/com/kurmashev/moneta/data/GeminiCheck.kt
+- `CatIcon()` --calls--> `isCustomIcon()`  [INFERRED]
+  moneta/src/main/java/com/kurmashev/moneta/ui/HomeScreen.kt → moneta/src/main/java/com/kurmashev/moneta/ui/CustomIcons.kt
+- `CollectionList()` --calls--> `rememberBackdropAnchor()`  [INFERRED]
+  moneta/src/main/java/com/kurmashev/moneta/ui/CollectionScreen.kt → moneta/src/main/java/com/kurmashev/moneta/ui/Backdrop.kt
+- `HomeScreen()` --calls--> `rememberBackdropAnchor()`  [INFERRED]
+  moneta/src/main/java/com/kurmashev/moneta/ui/HomeScreen.kt → moneta/src/main/java/com/kurmashev/moneta/ui/Backdrop.kt
+- `AccountsScreen()` --calls--> `rememberBackdropAnchor()`  [INFERRED]
+  moneta/src/main/java/com/kurmashev/moneta/ui/OtherScreens.kt → moneta/src/main/java/com/kurmashev/moneta/ui/Backdrop.kt
 
 ## Import Cycles
 - None detected.
 
-## Communities (158 total, 56 thin omitted)
+## Communities (169 total, 58 thin omitted)
 
 ### Community 0 - "SheetFormat"
-Cohesion: 0.19
+Cohesion: 0.21
 Nodes (4): SheetFormat, Pal, SheetDef, SheetInfo
 
-### Community 1 - "RecurringEntity"
-Cohesion: 0.28
-Nodes (6): RecurringEntity, Recurring, Suggestion, DueRecurringBanner(), RecurringDialog(), RecurringScreen()
+### Community 1 - "Recurring"
+Cohesion: 0.33
+Nodes (5): Recurring, Suggestion, DueRecurringBanner(), RecurringDialog(), RecurringScreen()
 
 ### Community 2 - "Backdrop.kt"
 Cohesion: 0.14
-Nodes (7): backdrop(), BackdropAnchor, backdropList(), backdropRoot(), rememberSegs(), rootPage(), Segs
+Nodes (8): backdrop(), BackdropAnchor, backdropList(), backdropRoot(), rememberBackdropAnchor(), rememberSegs(), rootPage(), Segs
 
-### Community 3 - ".onCreate"
-Cohesion: 0.08
-Nodes (15): AppIconImage(), IconCard(), IconPreview(), PreviewMode, HOME, LIST, LOCK, SPLASH (+7 more)
+### Community 3 - "AppIcons.kt"
+Cohesion: 0.14
+Nodes (10): AppIconImage(), AppIconScreen(), IconCard(), IconPreview(), PreviewMode, HOME, LIST, LOCK (+2 more)
 
 ### Community 4 - "База Room и журнал пушей"
 Cohesion: 0.05
-Nodes (4): MonetaDao, CatUsage, PushLogEntity, pull()
+Nodes (3): MonetaDao, CatUsage, PushLogEntity
+
+### Community 5 - "ScanScreen.kt"
+Cohesion: 0.15
+Nodes (4): MonetaApp, chooseMath(), rekey(), UpdateState
 
 ### Community 6 - "HomeScreen.kt"
+Cohesion: 0.06
+Nodes (51): clean(), Currency, CustomPeriod, isExpression(), money(), moneyShort(), signedMoney(), symbol() (+43 more)
+
+### Community 7 - "ReceiptAi"
 Cohesion: 0.10
-Nodes (27): moneyShort(), CategoryScreen(), SortToggle(), agoShort(), BarHint, CategoryRow(), CatSlice, Chip() (+19 more)
+Nodes (14): TripSheet, ReceiptAi, AiException, Fail, BAD_KEY, BAD_RESPONSE, MODEL, NETWORK (+6 more)
 
-### Community 7 - "StatusCenter.kt"
-Cohesion: 0.10
-Nodes (7): SaveSummary, Lines, SaveBanner(), SaveFeedback, Event, SaveSound, SummaryRow()
+### Community 8 - "Import.kt"
+Cohesion: 0.20
+Nodes (5): ImpOp, ImportParser, ImportResult, ImpTransfer, ParsedImport
 
-### Community 8 - "ImportTest.kt"
-Cohesion: 0.08
-Nodes (9): Export, ImpOp, ImportParser, ImportResult, ImpTransfer, ParsedImport, XlsxReader, ImportTest (+1 more)
-
-### Community 9 - "QuickSaveTest"
-Cohesion: 0.09
-Nodes (15): QuickInput, Template, Kind, AVG_PURCHASE, BUDGET, CATEGORY_CHANGE, CATEGORY_SHARE, PRICE_CHANGE (+7 more)
+### Community 9 - "moneyRaw"
+Cohesion: 0.11
+Nodes (9): moneyRaw(), QuickInput, Template, SaveSummary, Lines, SaveFeedback, Event, SaveSound (+1 more)
 
 ### Community 10 - "Строки таблицы и счета"
-Cohesion: 0.13
-Nodes (5): push(), SheetRows, CatStats, TripTables, GoogleTest
-
-### Community 11 - "Хранилище знаний"
-Cohesion: 0.09
-Nodes (3): KnLog, KnMerchantAlias, KnowledgeDao
+Cohesion: 0.12
+Nodes (4): push(), SheetRows, CatStats, GoogleTest
 
 ### Community 12 - "DesignSystem.kt"
-Cohesion: 0.13
-Nodes (16): AppIconScreen(), fabVisible(), Haptic, Motion, pressable(), Z, ZC, ZeniButton() (+8 more)
+Cohesion: 0.08
+Nodes (32): Privacy, fabVisible(), Motion, pressable(), Z, ZC, ZeniAmount(), ZeniButton() (+24 more)
 
 ### Community 13 - ".process"
-Cohesion: 0.10
-Nodes (9): PushItemEntity, PushProcessor, Reparsed, Trace, TripChoice, Auto, Picked, PushScreen() (+1 more)
+Cohesion: 0.09
+Nodes (11): PushItemEntity, Parsed, PushProcessor, Reparsed, Trace, TripChoice, Auto, Picked (+3 more)
 
 ### Community 14 - "OnboardingTest"
 Cohesion: 0.10
 Nodes (3): leftText(), integrityResult(), OnboardingTest
 
 ### Community 15 - "TripEntity"
-Cohesion: 0.21
-Nodes (7): TripEntity, TripStatus, State, ACTIVE, FINISHED, PLANNED, tripDays()
+Cohesion: 0.18
+Nodes (8): TripEntity, TripStatus, State, ACTIVE, FINISHED, PLANNED, TripTables, tripDays()
 
 ### Community 16 - "SmartClassifier.kt"
-Cohesion: 0.08
-Nodes (44): Basis, GEMINI, GROUP, HISTORY, MANUAL, MERCHANT, NONE, RULE (+36 more)
+Cohesion: 0.26
+Nodes (16): classify(), compatible(), d(), Hint, hintFor(), hints(), MerchantHint, merchantHint() (+8 more)
 
 ### Community 17 - "GoogleSync.kt"
+Cohesion: 0.14
+Nodes (15): create(), email(), ensureLayout(), ensureSpreadsheet(), info(), read(), Result, run() (+7 more)
+
+### Community 18 - ".clear"
 Cohesion: 0.13
-Nodes (16): baseAmount(), create(), email(), ensureLayout(), ensureSpreadsheet(), info(), read(), Result (+8 more)
-
-### Community 18 - ".cards"
-Cohesion: 0.08
 Nodes (13): Wrapped, Card, Period, Span, ALL, DAY, MONTH, QUARTER (+5 more)
-
-### Community 19 - "ZeniScreens.kt"
-Cohesion: 0.10
-Nodes (18): Progress, AchievementCard(), achievementIcon(), CalChip(), cellBg(), dayWord(), FinCalendarScreen(), GameSettingsCard() (+10 more)
 
 ### Community 20 - "Pro-листы таблицы"
 Cohesion: 0.13
 Nodes (3): Pro, Calc, ProSheetsTest
 
-### Community 21 - "AddScreen"
+### Community 21 - "AddScreen.kt"
 Cohesion: 0.09
-Nodes (34): dayTitle(), fullName(), orderByUsage(), AddScreen(), BasicField(), CalculatorDialog(), CatCell(), CategoryPicker() (+26 more)
+Nodes (26): fullName(), orderByUsage(), AddScreen(), BasicField(), CalculatorDialog(), CatCell(), CategoryPicker(), DateChip() (+18 more)
 
 ### Community 22 - "KnowledgeTest"
-Cohesion: 0.11
+Cohesion: 0.12
 Nodes (3): KnowledgeTest, Callback, Callback
 
 ### Community 24 - "Коллекция товаров"
@@ -291,104 +296,116 @@ Cohesion: 0.09
 Nodes (20): ApiError, call(), classify(), Outcome, API_DISABLED, BAD_KEY, BILLING, EMPTY (+12 more)
 
 ### Community 26 - "Доски (Boards)"
-Cohesion: 0.17
-Nodes (3): Board, Boards, Input
-
-### Community 28 - ".find"
 Cohesion: 0.16
-Nodes (12): MerchantMatcher, Match, Ambiguous, Known, New, Query, ProductMatcher, Match (+4 more)
+Nodes (7): Area, Board, Boards, Input, ChartSpec, NumFmt, Styled
+
+### Community 28 - ".norm"
+Cohesion: 0.11
+Nodes (14): KnText, Measures, MerchantMatcher, Match, Ambiguous, Known, New, Query (+6 more)
 
 ### Community 29 - "ReceiptQueue"
-Cohesion: 0.05
-Nodes (18): ReceiptImage, ReceiptQueue, Added, Duplicate, Ok, Similar, NetworkCallback, ReceiptWorker (+10 more)
+Cohesion: 0.20
+Nodes (5): ReceiptQueue, Added, Duplicate, Ok, Similar
 
 ### Community 31 - "Приёмка и сохранение чеков"
-Cohesion: 0.17
-Nodes (5): Outcome, AlreadySaved, Error, Saved, AcceptanceTest
+Cohesion: 0.14
+Nodes (6): Outcome, AlreadySaved, Error, Saved, AcceptanceTest, Callback
+
+### Community 32 - ".restore"
+Cohesion: 0.16
+Nodes (6): KnJson, KnowledgeBackup, Check, Entry, Manifest, Report
 
 ### Community 33 - "BackupSafety"
 Cohesion: 0.08
 Nodes (9): ControlTotals, MigrationGuard, Gen, Report, BackupSafety, Counts, Head, Slot (+1 more)
 
 ### Community 34 - "StatusEngine"
-Cohesion: 0.05
-Nodes (46): StatusEngine, Check, Group, AI, APP, BACKUP, BANK, DATA (+38 more)
+Cohesion: 0.08
+Nodes (27): StatusEngine, Check, Group, AI, APP, BACKUP, BANK, DATA (+19 more)
+
+### Community 35 - "ReceiptItem"
+Cohesion: 0.20
+Nodes (6): ReceiptTables, ReceiptItem, save(), tripOfItem(), itemKey(), ReceiptsFromSheetTest
 
 ### Community 36 - "KnRule"
-Cohesion: 0.11
-Nodes (23): KnProductAlias, KnRule, KnTaxon, RuleScope, KnIntegrity, Counts, Issue, Level (+15 more)
-
-### Community 38 - "MonetaApp"
 Cohesion: 0.10
-Nodes (5): SyncWorker, MonetaApp, Observer, Prefs, feeKey()
+Nodes (23): KnLog, KnProductAlias, KnRule, KnTaxon, RuleScope, KnIntegrity, Counts, Issue (+15 more)
+
+### Community 38 - "SyncWorker"
+Cohesion: 0.11
+Nodes (4): SyncWorker, Observer, Prefs, Found
 
 ### Community 39 - ".classify"
 Cohesion: 0.13
-Nodes (3): Classifier, BankFxTest, ClassifierTest
+Nodes (3): Classifier, ClassifierTest, KindsTest
 
 ### Community 40 - "TripDetail"
-Cohesion: 0.22
-Nodes (13): rootMap(), tripDates(), ActionRow(), AttachOps(), ExclusionsDialog(), flagOf(), MiniStat(), ModeDialog() (+5 more)
+Cohesion: 0.17
+Nodes (16): rootMap(), tripDates(), TripRow(), TripSheet(), tripStateColor(), ActionRow(), AttachOps(), ExclusionsDialog() (+8 more)
 
 ### Community 41 - ".toTransfer"
-Cohesion: 0.13
-Nodes (11): OpConvert, Preview, PushLinkEntity, PushStatus, TransferRouteEntity, CategoryChips(), ConvertOpDialog(), ConvertTransferDialog() (+3 more)
+Cohesion: 0.15
+Nodes (5): OpConvert, Preview, PushLinkEntity, TransferRouteEntity, OpConvertTest
 
 ### Community 43 - "Updater"
-Cohesion: 0.24
-Nodes (4): checkUpdate(), UpdateDialog(), Release, Updater
+Cohesion: 0.30
+Nodes (3): UpdateDialog(), Release, Updater
 
 ### Community 44 - "Text"
-Cohesion: 0.21
-Nodes (21): Text, Seed, applyBase(), Bullet(), CheckLine(), CurrencyStep(), fieldColors(), Found (+13 more)
+Cohesion: 0.26
+Nodes (19): Text, Seed, applyBase(), Bullet(), CheckLine(), CurrencyStep(), fieldColors(), GeminiStep() (+11 more)
 
-### Community 45 - ".of"
-Cohesion: 0.16
-Nodes (11): MerchantName, Status, AMBIGUOUS, CONFIRM, DAMAGED, KNOWN, MISSING, RECOGNIZED (+3 more)
+### Community 45 - "Status"
+Cohesion: 0.25
+Nodes (8): Status, AMBIGUOUS, CONFIRM, DAMAGED, KNOWN, MISSING, RECOGNIZED, UNREADABLE
 
-### Community 46 - "AppDb"
-Cohesion: 0.14
-Nodes (8): AppDb, KnMerchant, Knowledge, MerchantIdentity, Candidate, Resolution, MerchantProfileSheet(), pickMerchant()
+### Community 46 - "KnMerchant"
+Cohesion: 0.13
+Nodes (8): KnMerchant, Learning, Decision, ProductChoice, Report, MerchantIdentity, Candidate, Resolution
+
+### Community 47 - "CollectionList"
+Cohesion: 0.15
+Nodes (5): ColChip(), CollectionData, CollectionList(), loadCollection(), CollectionScreenTest
 
 ### Community 48 - "AccountsScreen"
-Cohesion: 0.17
-Nodes (10): AccountKind, AccountDialog(), AccountGroups, AccountRow(), AccountsScreen(), dayShort(), MoreGroup(), MoreRow() (+2 more)
+Cohesion: 0.20
+Nodes (11): Choice(), DeleteAccountFlow(), DeletedAccountsDialog(), restoreAccount(), SwipeToConfirm(), Warn(), AccountDialog(), AccountGroups (+3 more)
 
 ### Community 49 - "BackdropTest"
-Cohesion: 0.21
+Cohesion: 0.20
 Nodes (3): Bg, C, BackdropTest
 
 ### Community 50 - "ManualPurchase"
-Cohesion: 0.12
-Nodes (9): Preview, ManualPurchase, Line, Match, Plan, Result, Error, Saved (+1 more)
+Cohesion: 0.13
+Nodes (10): newId(), ManualPurchase, Line, Match, Plan, Result, Error, Saved (+2 more)
 
 ### Community 52 - "Boards (модуль)"
-Cohesion: 0.09
-Nodes (21): Area, ChartSpec, NumFmt, St, BOLD, CARD, CARD_LABEL, CARD_SUB (+13 more)
+Cohesion: 0.12
+Nodes (17): St, BOLD, CARD, CARD_LABEL, CARD_SUB, CARD_VALUE, HEAD, HEAD_R (+9 more)
 
 ### Community 53 - ".itemsFromJson"
-Cohesion: 0.27
-Nodes (5): ReceiptSaver, AddPlan, DeletePlan, RemovePlan, SavedReceipt()
+Cohesion: 0.24
+Nodes (6): ReceiptSaver, AddPlan, DeletePlan, Draft, RemovePlan, SavedReceipt()
 
-### Community 55 - ".norm"
-Cohesion: 0.14
-Nodes (6): KnStatus, KnText, Measures, ProductSplit, Result, ProductSplitTest
+### Community 55 - "ProductSplitTest.kt"
+Cohesion: 0.22
+Nodes (4): KnStatus, ProductSplit, Result, ProductSplitTest
 
 ### Community 57 - "AccountMatch (модуль)"
 Cohesion: 0.16
-Nodes (9): AccountMatch, Hit, Parsed, PushRouting, Decision, Op, Review, Transfer (+1 more)
+Nodes (8): AccountMatch, Hit, PushRouting, Decision, Op, Review, Transfer, AuditTest
 
-### Community 58 - "CollectionList"
-Cohesion: 0.30
-Nodes (14): ColChip(), CollectionError(), CollectionList(), CollectionScreen(), day(), deltaColor(), fmtQty(), Head() (+6 more)
+### Community 58 - "ManualPurchaseScreen"
+Cohesion: 0.26
+Nodes (12): CollectionError(), CollectionScreen(), Head(), KV(), StoreCardView(), BackHandlerCompat(), ItemRow(), ManualPurchaseScreen() (+4 more)
 
-### Community 59 - "ReceiptAi"
-Cohesion: 0.05
-Nodes (26): ReceiptAi, AiException, Fail, BAD_KEY, BAD_RESPONSE, MODEL, NETWORK, OVERLOADED (+18 more)
+### Community 59 - "SmartClassification171Test.kt"
+Cohesion: 0.07
+Nodes (13): Currency, ReceiptMath, Check, Doc, ItemMoney, Option, Status, AMBIGUOUS (+5 more)
 
 ### Community 60 - "PriceIntel"
-Cohesion: 0.17
-Nodes (14): PriceIntel, Assortment, Check, Delta, Dir, DOWN, SAME, UP (+6 more)
+Cohesion: 0.14
+Nodes (19): PriceIntel, Assortment, Check, Delta, Dir, DOWN, SAME, UP (+11 more)
 
 ### Community 61 - "DesignPolishTest (модуль)"
 Cohesion: 0.17
@@ -398,29 +415,45 @@ Nodes (5): balanceSteps(), BalStep, GroupDigits, OffsetMapping, DesignPolishTest
 Cohesion: 0.09
 Nodes (9): SecretStore, State, ENCRYPTED, NONE, PLAIN_FALLBACK, UNREADABLE, AppIcons, Variant (+1 more)
 
-### Community 65 - "CandlesScreen.kt"
-Cohesion: 0.07
-Nodes (8): SparkMode, Art, ArtIcon(), CustomIcon(), IconFiles, L, path(), WalletRedMint()
+### Community 67 - ".load"
+Cohesion: 0.18
+Nodes (3): Appearance, themeIdOf(), ThemesTest
+
+### Community 69 - "FullRestoreTest.kt"
+Cohesion: 0.09
+Nodes (3): PrefsBackup, FullRestoreTest, GameBlockTest
 
 ### Community 70 - "OperationEntity"
-Cohesion: 0.06
-Nodes (32): Backup, Content, Budgets, BudgetState, AccountEntity, BudgetEntity, CategoryEntity, MerchantRuleEntity (+24 more)
+Cohesion: 0.10
+Nodes (21): AppDb, Backup, Content, Budgets, RateBook, AccountEntity, BudgetEntity, CategoryEntity (+13 more)
 
 ### Community 72 - "Integrity (модуль)"
 Cohesion: 0.16
 Nodes (8): Integrity, Issue, Level, ERROR, INFO, OK, WARN, Money
 
-### Community 73 - "AnalyticsScreen"
-Cohesion: 0.18
-Nodes (9): Analytics, Delta, Merchant, Summary, DateRange, AnalyticsScreen(), Card(), Stat() (+1 more)
+### Community 73 - ".deltas"
+Cohesion: 0.31
+Nodes (5): Analytics, Delta, Merchant, Summary, DateRange
 
 ### Community 75 - "MerchantTypes"
-Cohesion: 0.14
-Nodes (15): MerchantTypes, Ctx, CLOTHING, COSMETICS, ELECTRONICS, FOOD_SERVICE, GROCERY, OTHER (+7 more)
+Cohesion: 0.17
+Nodes (13): MerchantTypes, Ctx, CLOTHING, COSMETICS, ELECTRONICS, FOOD_SERVICE, GROCERY, OTHER (+5 more)
+
+### Community 76 - "PurposeDailyTest.kt"
+Cohesion: 0.16
+Nodes (3): Purpose, PurposeDialog(), PurposeDailyTest
+
+### Community 77 - "Target"
+Cohesion: 0.10
+Nodes (20): Target, APPEARANCE, BANKS, BATTERY, CURRENCY, DEVICE_SECURITY, GEMINI, GEMINI_RECHECK (+12 more)
 
 ### Community 78 - "Setup"
 Cohesion: 0.11
 Nodes (11): Setup, DayPart, DAY, EVENING, MORNING, NIGHT, Flow, COMPLETED (+3 more)
+
+### Community 79 - "DailyScreen"
+Cohesion: 0.21
+Nodes (12): Progress, AchievementCard(), achievementIcon(), DailyScreen(), dayWord(), GameSettingsCard(), ProgressScreen(), rarityColor() (+4 more)
 
 ### Community 80 - "ci.yml (модуль)"
 Cohesion: 0.14
@@ -438,9 +471,9 @@ Nodes (16): GH_TOKEN, release, environment, if, runs-on, steps, timeout-minutes,
 Cohesion: 0.18
 Nodes (16): Achievement, historyOps(), HistoryReport, Level, level(), Log, Rarity, COMMON (+8 more)
 
-### Community 84 - "evalExpr"
-Cohesion: 0.14
-Nodes (9): Retention, calc(), evalExpr(), ImportScreen(), InfoCard(), CalcTest, CandlesTest, LogicTest (+1 more)
+### Community 84 - "LogicTest.kt"
+Cohesion: 0.15
+Nodes (10): Retention, calc(), evalExpr(), BudgetTest, CalcTest, CandlesTest, LogicTest, RetentionTest (+2 more)
 
 ### Community 85 - "GoogleAuth.kt"
 Cohesion: 0.15
@@ -454,9 +487,9 @@ Nodes (14): concurrency, cancel-in-progress, group, ref, jobs, name, on, workflo
 Cohesion: 0.19
 Nodes (7): TripRules, Exclusions, Mode, AUTO, MANUAL, SMART, Suggestion
 
-### Community 91 - "PeriodType"
-Cohesion: 0.12
-Nodes (17): Candle, Candles, RateBook, PeriodType, DAY, MONTH, PERIOD, WEEK (+9 more)
+### Community 91 - "CandlesScreen.kt"
+Cohesion: 0.11
+Nodes (15): Candle, Candles, PeriodType, DAY, MONTH, PERIOD, WEEK, YEAR (+7 more)
 
 ### Community 92 - "ci.yml (модуль)"
 Cohesion: 0.14
@@ -474,29 +507,29 @@ Nodes (12): concurrency, cancel-in-progress, group, jobs, rollback, name, permis
 Cohesion: 0.15
 Nodes (13): GH_TOKEN, TO, steps, env, if, name, run, uses (+5 more)
 
-### Community 97 - "ManualPurchaseScreen"
-Cohesion: 0.43
-Nodes (7): BackHandlerCompat(), ItemRow(), ManualPurchaseScreen(), num(), Pick, plain(), valid()
+### Community 96 - "WrappedScreen.kt"
+Cohesion: 0.05
+Nodes (9): Art, ArtIcon(), CustomIcon(), isCustomIcon(), L, path(), WalletRedMint(), SaveBanner() (+1 more)
 
 ### Community 98 - "TxType"
 Cohesion: 0.17
 Nodes (10): TxKind, CASHBACK, FEE, PLAIN, REFUND, WITHDRAWAL, TxType, EXPENSE (+2 more)
 
-### Community 99 - "BudgetCard"
-Cohesion: 0.43
-Nodes (5): BudgetBar(), BudgetCard(), budgetColor(), BudgetDialog(), BudgetsScreen()
+### Community 103 - "IconLook"
+Cohesion: 0.06
+Nodes (27): Contrast, Hsl, Hsv, IconLook, IconLibrary, Group, Item, StudioPrefs (+19 more)
 
-### Community 100 - "SmartReview.kt"
+### Community 105 - "ReceiptEntity"
+Cohesion: 0.14
+Nodes (11): DupDecisions, ReceiptEntity, ReceiptStatus, ReceiptDup, Level, LIKELY, POSSIBLE, Match (+3 more)
+
+### Community 106 - "MerchantPicker"
 Cohesion: 0.25
-Nodes (13): ZeniSheet(), AnswerRow(), BulkCard(), CheckNewSheet(), ItemDetails(), MathCard(), ProposalCard(), ProposalStyle (+5 more)
+Nodes (8): MerchantDirectory, Entry, Source, BANK, HISTORY, KNOWN, MerchantPick, MerchantPicker()
 
-### Community 103 - "IconStudio"
-Cohesion: 0.31
-Nodes (3): StudioPrefs, IconStudio(), isCustom()
-
-### Community 107 - "tripStateColor"
-Cohesion: 0.38
-Nodes (5): ReceiptTripCard(), TripRow(), TripSheet(), tripStateColor(), tripTitle()
+### Community 107 - ".onCreate"
+Cohesion: 0.15
+Nodes (4): MonetaTheme(), Tab, ZeniActivity, AuthenticationCallback
 
 ### Community 108 - "release-candidate.yml (модуль)"
 Cohesion: 0.20
@@ -506,13 +539,9 @@ Nodes (10): GH_TOKEN, rc, environment, runs-on, steps, timeout-minutes, env, nam
 Cohesion: 0.20
 Nodes (10): default, description, type, dry_run, to, on, workflow_dispatch, description (+2 more)
 
-### Community 112 - "KnowledgeBackup"
-Cohesion: 0.33
-Nodes (5): KnowledgeBackup, Check, Entry, Manifest, Report
-
-### Community 113 - ".load"
-Cohesion: 0.13
-Nodes (5): HeaderArtCard(), Appearance, HeaderArt, Art, HeaderArtTest
+### Community 113 - ".update"
+Cohesion: 0.15
+Nodes (4): HeaderArtCard(), HeaderArt, Art, HeaderArtTest
 
 ### Community 114 - "release-candidate.yml (модуль)"
 Cohesion: 0.22
@@ -526,45 +555,57 @@ Nodes (5): Lvl, BAD, INFO, OK, WARN
 Cohesion: 0.25
 Nodes (8): Status, DOWN, FIRST_IN_STORE, NEW_PRODUCT, NO_PRICE, SAME, UNKNOWN_PRODUCT, UP
 
-### Community 120 - ".apply"
-Cohesion: 0.13
-Nodes (5): Importer, OldLinks, Special, TagsToSubs, feeCategory()
+### Community 120 - ".restore"
+Cohesion: 0.08
+Nodes (9): Importer, OldLinks, RuleIssues, Issue, Special, TagsToSubs, baseAmount(), pull() (+1 more)
 
-### Community 122 - "calendar"
-Cohesion: 0.05
-Nodes (5): RecurringWorker, KeepAliveService, PushListener, ReceiptSweepWorker, MonetaWidget
+### Community 123 - "startOfDay"
+Cohesion: 0.11
+Nodes (14): BudgetState, BudgetWatcher, range(), startOfDay(), ZeniInsights, Insight, Kind, AVG_PURCHASE (+6 more)
+
+### Community 125 - "BankFxTest"
+Cohesion: 0.18
+Nodes (3): Fx, Info, BankFxTest
+
+### Community 126 - "ReceiptScreen"
+Cohesion: 0.29
+Nodes (9): dayTitle(), Counter(), KeyDialog(), KeySetup(), progressLine(), ReceiptRow(), ReceiptScreen(), receiptStatusText() (+1 more)
 
 ### Community 127 - "ScanScreen (модуль)"
 Cohesion: 0.33
 Nodes (6): RFilter, ALL, ARCHIVE, ERR, REVIEW, WORK
 
-### Community 134 - "AppRoot"
-Cohesion: 0.18
-Nodes (12): InsightsScreen(), Compare(), Field(), kindLabel(), LogRow(), PushLogCardScreen(), PushLogLink(), PushLogScreen() (+4 more)
+### Community 134 - "ZeniActivity.kt"
+Cohesion: 0.07
+Nodes (18): PushStatus, ImportScreen(), InfoCard(), InsightsScreen(), Compare(), Field(), kindLabel(), LogRow() (+10 more)
 
-### Community 139 - "ColorEditor"
-Cohesion: 0.23
-Nodes (9): Hsl, Hsv, BasicHex(), color(), ColorEditor(), Seg(), SliderRow(), Swatches() (+1 more)
+### Community 137 - "PushStep"
+Cohesion: 0.31
+Nodes (3): hasPushAccess(), PushStep(), StatusCenter
 
-### Community 140 - "money"
-Cohesion: 0.13
-Nodes (17): clean(), Currency, CustomPeriod, isExpression(), money(), moneyRaw(), Privacy, signedMoney() (+9 more)
+### Community 138 - "IconStudio.kt"
+Cohesion: 0.06
+Nodes (14): AccountScreen(), BalanceSpark(), dayLabel(), MiniStat(), SparkMode, CategoryChips(), ConvertLink(), ConvertOpDialog() (+6 more)
+
+### Community 139 - "MerchantName"
+Cohesion: 0.30
+Nodes (3): MerchantName, RememberSpellingCard(), pickMerchant()
+
+### Community 140 - ".of"
+Cohesion: 0.35
+Nodes (4): DeletePreview, Effect, Info, DeleteConfirmTest
+
+### Community 142 - "MoreScreen"
+Cohesion: 0.24
+Nodes (7): MoreGroup(), MoreRow(), MoreScreen(), ScreenTitle(), ru(), statusSubtitle(), checkUpdate()
 
 ### Community 143 - "AppearanceScreen"
 Cohesion: 0.40
 Nodes (8): AppearanceScreen(), BackdropSection(), Mini(), Preview(), Section(), Segmented(), ThemeCard(), Palette
 
-### Community 144 - "MerchantSelectorTest"
-Cohesion: 0.12
-Nodes (10): MerchantDirectory, Entry, Source, BANK, HISTORY, KNOWN, MerchantPick, MerchantPicker() (+2 more)
-
-### Community 145 - "IconLibrary"
+### Community 146 - "ReceiptPlan.kt"
 Cohesion: 0.29
-Nodes (3): IconLibrary, Group, Item
-
-### Community 146 - "ReceiptItem"
-Cohesion: 0.13
-Nodes (14): ReceiptItem, build(), Line, mixedTrips(), Mode, CATEGORIES, ITEMS, ONE (+6 more)
+Nodes (8): build(), Line, mixedTrips(), Mode, CATEGORIES, ITEMS, ONE, plain()
 
 ### Community 147 - "SubMode"
 Cohesion: 0.25
@@ -574,53 +615,57 @@ Nodes (6): SubMode, ASK, MERCHANT, NONE, RULES, TYPE
 Cohesion: 0.36
 Nodes (3): Backdrop, Cfg, Layout
 
-### Community 149 - ".afterSave"
-Cohesion: 0.16
-Nodes (4): Learning, Decision, ProductChoice, Report
-
-### Community 151 - "LookIcon"
-Cohesion: 0.42
-Nodes (8): argb(), autoGlyph(), backdropOf(), effShape(), effStyle(), IconStyleSettings(), LookIcon(), shownGlyph()
+### Community 150 - "Basis"
+Cohesion: 0.20
+Nodes (10): Basis, GEMINI, GROUP, HISTORY, MANUAL, MERCHANT, NONE, RULE (+2 more)
 
 ### Community 154 - "NewTripDialog"
 Cohesion: 0.25
 Nodes (6): Country, isoOfFlag(), NewTripDialog(), pickDay(), TripDatesDialog(), zonesOf()
 
-### Community 155 - "ReceiptDup"
-Cohesion: 0.31
-Nodes (6): ReceiptDup, Level, LIKELY, POSSIBLE, Match, Pair2
-
-### Community 157 - "DeleteAccount.kt"
-Cohesion: 0.35
-Nodes (6): Choice(), DeleteAccountFlow(), DeletedAccountsDialog(), restoreAccount(), SwipeToConfirm(), Warn()
-
 ### Community 159 - "Daily"
-Cohesion: 0.12
-Nodes (16): Daily, Cell, Day, Line, Mode, ACTIVITY, INCOME, OPS (+8 more)
+Cohesion: 0.11
+Nodes (22): Daily, Cell, Day, Line, Mode, ACTIVITY, INCOME, OPS (+14 more)
+
+### Community 162 - "productUses"
+Cohesion: 0.40
+Nodes (4): productCategories(), productUses(), typeFromResult(), subtitle()
+
+### Community 163 - "groupVote"
+Cohesion: 0.60
+Nodes (5): GroupVote, groupVote(), Agree, Conflict, None
+
+### Community 165 - "CategoryStatus"
+Cohesion: 0.50
+Nodes (4): CategoryStatus, CONFIRM, KNOWN, PROPOSED
 
 ### Community 166 - "StatusScreen"
-Cohesion: 0.13
-Nodes (16): healthLines(), ringColor(), ru(), shortName(), StatusCheckRow(), statusSubtitle(), ActionRow(), ago() (+8 more)
+Cohesion: 0.16
+Nodes (14): healthLines(), ReadinessRing(), ringColor(), shortName(), StatusCheckRow(), ActionRow(), ago(), dateTime() (+6 more)
+
+### Community 167 - "ProductStatus"
+Cohesion: 0.50
+Nodes (4): ProductStatus, AMBIGUOUS, KNOWN, NEW
 
 ## Knowledge Gaps
-- **223 isolated node(s):** `OK`, `EMPTY`, `BAD_KEY`, `NO_INTERNET`, `REGION` (+218 more)
+- **223 isolated node(s):** `Auto`, `Picked`, `None`, `New`, `AlreadySaved` (+218 more)
   These have ≤1 connection - possible missing edges. (Counts symbols only; 596 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **56 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **58 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `CategoryEntity` connect `OperationEntity` to `База Room и журнал пушей`, `HomeScreen.kt`, `QuickSaveTest`, `Строки таблицы и счета`, `money`, `.process`, `SmartClassifier.kt`, `MerchantSelectorTest`, `.cards`, `Pro-листы таблицы`, `AddScreen`, `assertequals`, `Коллекция товаров`, `Доски (Boards)`, `.handle`, `Daily`, `Приёмка и сохранение чеков`, `FullRestoreTest.kt`, `KnRule`, `TripDetail`, `.toTransfer`, `ContextClassificationTest (модуль)`, `AppDb`, `ManualPurchase`, `ThailandBankTest (модуль)`, `TravelReceiptTest (модуль)`, `SmartClassificationTest.kt`, `BankSafetyTest (модуль)`, `runblocking`, `GameBlockTest`, `AnalyticsScreen`, `Purpose`, `Block5Test`, `TripRules`, `SmartReview.kt`, `DailyTest`, `assertnotnull`, `TravelStage3Test.kt`, `.apply`?**
+- **Why does `CategoryEntity` connect `OperationEntity` to `База Room и журнал пушей`, `HomeScreen.kt`, `moneyRaw`, `Строки таблицы и счета`, `IconStudio.kt`, `.of`, `.process`, `DesignSystem.kt`, `TripEntity`, `SmartClassifier.kt`, `.resolve`, `.clear`, `Pro-листы таблицы`, `AddScreen.kt`, `InsightsTest`, `Коллекция товаров`, `Доски (Boards)`, `.handle`, `Daily`, `Приёмка и сохранение чеков`, `productUses`, `ReceiptItem`, `KnRule`, `groupVote`, `.apply`, `TripDetail`, `.toTransfer`, `ContextClassificationTest (модуль)`, `ManualPurchase`, `ThailandBankTest (модуль)`, `TravelReceiptTest (модуль)`, `SmartClassificationTest.kt`, `BankSafetyTest (модуль)`, `BankTransferTest.kt`, `FullRestoreTest.kt`, `Integrity (модуль)`, `.deltas`, `MerchantTypes`, `PurposeDailyTest.kt`, `LogicTest.kt`, `Block5Test`, `TripRules`, `ProgressWrappedTest`, `assertnull`, `IconLook`, `ReceiptEntity`, `TravelStage3Test.kt`, `assertfalse`, `.restore`, `startOfDay`?**
   _High betweenness centrality (0.090) - this node is a cross-community bridge._
 - **Are the 28 inferred relationships involving `OperationEntity` (e.g. with `.apply()` and `.r167_addItem_toBankLinkedReceipt_doesNotIncreaseCharge()`) actually correct?**
   _`OperationEntity` has 28 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `OK`, `EMPTY`, `BAD_KEY` to the rest of the system?**
+- **What connects `Auto`, `Picked`, `None` to the rest of the system?**
   _223 weakly-connected nodes found - possible missing edges._
 - **Should `Backdrop.kt` be split into smaller, more focused modules?**
-  _Cohesion score 0.13538461538461538 - nodes in this community are weakly interconnected._
-- **Why does `AccountEntity` connect `OperationEntity` to `База Room и журнал пушей`, `AppRoot`, `QuickSaveTest`, `Строки таблицы и счета`, `.process`, `ReceiptItem`, `.cards`, `Pro-листы таблицы`, `AddScreen`, `assertequals`, `NewTripDialog`, `Доски (Boards)`, `.handle`, `DeleteAccount.kt`, `Приёмка и сохранение чеков`, `.classify`, `.toTransfer`, `ContextClassificationTest (модуль)`, `AppDb`, `AccountsScreen`, `ManualPurchase`, `ThailandBankTest (модуль)`, `TravelReceiptTest (модуль)`, `SmartClassificationTest.kt`, `AccountMatch (модуль)`, `DesignPolishTest (модуль)`, `BankSafetyTest (модуль)`, `runblocking`, `GameBlockTest`, `.rate`, `Block5Test`, `TripRules`, `TravelStage3Test.kt`, `PriceDiscountTest`, `.apply`?**
-  _High betweenness centrality (0.069) - this node is a cross-community bridge._
+  _Cohesion score 0.14153846153846153 - nodes in this community are weakly interconnected._
+- **Why does `AppDb` connect `OperationEntity` to `База Room и журнал пушей`, `ScanScreen.kt`, `Хранилище знаний`, `MerchantName`, `.process`, `TripEntity`, `.resolve`, `SmartClassifier.kt`, `jsonobject`, `KnowledgeTest`, `Коллекция товаров`, `AppDb.kt`, `withtransaction`, `BackupSafety`, `productUses`, `KnRule`, `SyncWorker`, `.toTransfer`, `KnMerchant`, `ProductSplitTest.kt`, `FullRestoreTest.kt`, `ReceiptEntity`, `MerchantPicker`?**
+  _High betweenness centrality (0.084) - this node is a cross-community bridge._
 - **Are the 31 inferred relationships involving `CategoryEntity` (e.g. with `.run()` and `pull()`) actually correct?**
   _`CategoryEntity` has 31 INFERRED edges - model-reasoned connections that need verification._
-- **Should `.onCreate` be split into smaller, more focused modules?**
-  _Cohesion score 0.0766488413547237 - nodes in this community are weakly interconnected._
+- **Should `AppIcons.kt` be split into smaller, more focused modules?**
+  _Cohesion score 0.13768115942028986 - nodes in this community are weakly interconnected._

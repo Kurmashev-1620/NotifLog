@@ -122,6 +122,15 @@ object Backdrop {
             bg("bars", "Слитки", R.drawable.bg_mono_bars_top, R.drawable.bg_mono_bars_center, R.drawable.bg_mono_bars_bottom, R.drawable.bg_mono_bars_thumb),
             bg("globe", "Карты", R.drawable.bg_mono_globe_top, R.drawable.bg_mono_globe_center, R.drawable.bg_mono_globe_bottom, R.drawable.bg_mono_globe_thumb),
             bg("vault", "Сейф", R.drawable.bg_mono_vault_top, R.drawable.bg_mono_vault_center, R.drawable.bg_mono_vault_bottom, R.drawable.bg_mono_vault_thumb)
+        ),
+        // Cyber — картинки владельца 17.12.2026 (чёрные с неоново-зелёным); верх и низ сжаты сильнее (BG_QUALITY=75)
+        "cyber" to listOf(
+            bg("market", "Рынок", R.drawable.bg_cyber_market_top, R.drawable.bg_cyber_market_center, R.drawable.bg_cyber_market_bottom, R.drawable.bg_cyber_market_thumb),
+            bg("vault", "Сейф", R.drawable.bg_cyber_vault_top, R.drawable.bg_cyber_vault_center, R.drawable.bg_cyber_vault_bottom, R.drawable.bg_cyber_vault_thumb),
+            bg("crypto", "Крипто", R.drawable.bg_cyber_crypto_top, R.drawable.bg_cyber_crypto_center, R.drawable.bg_cyber_crypto_bottom, R.drawable.bg_cyber_crypto_thumb),
+            bg("bank", "Банк", R.drawable.bg_cyber_bank_top, R.drawable.bg_cyber_bank_center, R.drawable.bg_cyber_bank_bottom, R.drawable.bg_cyber_bank_thumb),
+            bg("coin", "Монета", R.drawable.bg_cyber_coin_top, R.drawable.bg_cyber_coin_center, R.drawable.bg_cyber_coin_bottom, R.drawable.bg_cyber_coin_thumb),
+            bg("city", "Город", R.drawable.bg_cyber_city_top, R.drawable.bg_cyber_city_center, R.drawable.bg_cyber_city_bottom, R.drawable.bg_cyber_city_thumb)
         )
     )
 

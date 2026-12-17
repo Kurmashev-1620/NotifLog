@@ -18,6 +18,8 @@ import numpy as np
 from PIL import Image
 
 FADE = 170
+# качество webp для верха и низа; для детальных неоновых картинок (Cyber) — ниже, чтобы APK не раздувался
+QUALITY = int(__import__("os").environ.get("BG_QUALITY", "88"))
 OUT = Path(__file__).resolve().parent.parent / "moneta/src/main/res/drawable-nodpi"
 
 
@@ -39,11 +41,11 @@ def slice_one(theme: str, path: str, name: str) -> None:
 
     top = np.asarray(img.crop((0, 0, w, th)).convert("RGBA")).copy()
     a = np.full(th, 255.0); a[th - FADE:] = np.linspace(255, 0, FADE); top[..., 3] = a[:, None]
-    Image.fromarray(top.astype(np.uint8)).save(OUT / f"bg_{theme}_{name}_top.webp", quality=88, method=6)
+    Image.fromarray(top.astype(np.uint8)).save(OUT / f"bg_{theme}_{name}_top.webp", quality=QUALITY, method=6)
 
     bot = np.asarray(img.crop((0, bs, w, h)).convert("RGBA")).copy()
     a = np.full(h - bs, 255.0); a[:FADE] = np.linspace(0, 255, FADE); bot[..., 3] = a[:, None]
-    Image.fromarray(bot.astype(np.uint8)).save(OUT / f"bg_{theme}_{name}_bottom.webp", quality=88, method=6)
+    Image.fromarray(bot.astype(np.uint8)).save(OUT / f"bg_{theme}_{name}_bottom.webp", quality=QUALITY, method=6)
 
     band = im[th:bs].mean(0)
     k = np.exp(-np.linspace(-3, 3, 121) ** 2); k /= k.sum()
