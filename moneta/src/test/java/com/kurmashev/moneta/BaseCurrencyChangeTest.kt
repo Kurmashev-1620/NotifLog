@@ -4,8 +4,13 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.kurmashev.moneta.data.*
+import com.kurmashev.moneta.google.GoogleSync
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -58,11 +63,14 @@ class BaseCurrencyChangeTest {
         accountId = acc.id, categoryId = food.id, date = date, updatedAt = 1_000L
     )
 
-    /** Что делает экран «Ещё → Основная валюта» по нажатию «Пересчитать» (main на 17.12.2026) */
-    private suspend fun switchBase(old: String, new: String) {
-        BaseCurrency.change(dao, old, new) { _, _ -> }
-        prefs.baseCurrency = new
-    }
+    /**
+     * Что делает экран «Ещё → Основная валюта» по нажатию «Пересчитать».
+     * До исправления (main на 17.12.2026) экран после пересчёта сам ставил новую валюту при любом исходе;
+     * теперь валюту ставит BaseCurrency.change — и только если пересчёт прошёл целиком.
+     * Сети в тестах нет: network = false (курсы лежат в базе заранее).
+     */
+    private suspend fun switchBase(old: String, new: String): BaseCurrency.Outcome =
+        BaseCurrency.change(dao, old, new, network = false) { _, _ -> }
 
     private fun assertConsistent(o: OperationEntity) {
         if (o.amount != 0.0) assertEquals("amountBase = amount × rate", o.amountBase, o.amount * o.rate, 1e-6)
@@ -74,9 +82,13 @@ class BaseCurrencyChangeTest {
     @Test fun noRate_changeCancelled_baseAndOperationsUnchanged() = runBlocking {
         setup()
         val o = op(100.0, "USD", 100.0, day1, usd); dao.upsertOperation(o)
-        switchBase("USD", "KZT")
+        val r = switchBase("USD", "KZT")
         assertEquals("основная валюта не меняется", "USD", prefs.baseCurrency)
         assertEquals("операция не тронута", o, dao.operationById(o.id))
+        assertTrue(r is BaseCurrency.Outcome.Blocked)
+        assertEquals(listOf(Rates.day(day1)), (r as BaseCurrency.Outcome.Blocked).missingDays)
+        assertTrue("понятное сообщение", BaseCurrency.message(r, "KZT").contains("Смена отменена"))
+        assertEquals("отметки незавершённой смены нет", "", prefs.baseChange)
     }
 
     /** Частичный кеш: на один день курс есть, на другой нет — ничего не пересчитывается частично */
@@ -179,5 +191,78 @@ class BaseCurrencyChangeTest {
         switchBase("USD", "KZT")
         assertEquals("второй раз не умножается", 50_000.0, dao.operationById(o.id)!!.amountBase, 1e-6)
         assertEquals("KZT", prefs.baseCurrency)
+    }
+
+    // ---------- после исправления: приближённый курс, сбой, перезапуск, синхронизация ----------
+
+    /** Курс с ближайшего предыдущего дня допустим, но отмечается в итоге (не путается с курсом на сам день) */
+    @Test fun earlierDayRate_usedAndReported() = runBlocking {
+        setup()
+        dao.upsertRates(listOf(RateEntity(Rates.day(day0), "KZT", 480.0)))
+        val o = op(10.0, "USD", 10.0, day1, usd); dao.upsertOperation(o)
+        val r = switchBase("USD", "KZT") as BaseCurrency.Outcome.Done
+        assertEquals(4_800.0, dao.operationById(o.id)!!.amountBase, 1e-6)
+        assertEquals(listOf(Rates.day(day1)), r.earlierDays)
+        assertTrue(BaseCurrency.message(r, "KZT").contains("ближайшего предыдущего дня"))
+    }
+
+    /** Сбой внутри транзакции: ни одна операция не изменена, валюта прежняя, отметки нет */
+    @Test fun failureInsideTransaction_rollsBackEverything() = runBlocking {
+        setup()
+        dao.upsertRates(listOf(RateEntity(Rates.day(day1), "KZT", 500.0)))
+        val a = op(100.0, "USD", 100.0, day1, usd); dao.upsertOperation(a)
+        val b = op(-5.0, "USD", -5.0, day1, usd); dao.upsertOperation(b)
+        val failed = runCatching {
+            GoogleSync.exclusive { BaseCurrency.apply(dao, prefs, "USD", "KZT") { throw IllegalStateException("сбой") } }
+        }
+        assertTrue(failed.isFailure)
+        assertEquals(a, dao.operationById(a.id)); assertEquals(b, dao.operationById(b.id))
+        assertEquals("USD", prefs.baseCurrency)
+        assertEquals("", prefs.baseChange)
+    }
+
+    /** Приложение закрылось после записи операций, но до записи валюты: при запуске смена доводится */
+    @Test fun restartAfterCommit_finishesChange() = runBlocking {
+        setup()
+        val stamp = 5_000L
+        val o = op(100.0, "USD", 100.0, day1, usd)
+        dao.upsertOperation(o.copy(amountBase = 50_000.0, rate = 500.0, updatedAt = stamp))   // транзакция записалась
+        prefs.baseChange = "USD>KZT>$stamp"
+        BaseCurrency.recover(dao, prefs)
+        assertEquals("KZT", prefs.baseCurrency)
+        assertEquals("", prefs.baseChange)
+        // и повторное нажатие уже ничего не умножает
+        assertTrue(switchBase("USD", "KZT") is BaseCurrency.Outcome.Blocked)
+        assertEquals(50_000.0, dao.operationById(o.id)!!.amountBase, 1e-6)
+    }
+
+    /** Приложение закрылось до конца транзакции: операции прежние — отметка снимается, валюта прежняя */
+    @Test fun restartBeforeCommit_cancelsChange() = runBlocking {
+        setup()
+        val o = op(100.0, "USD", 100.0, day1, usd); dao.upsertOperation(o)
+        prefs.baseChange = "USD>KZT>5000"
+        BaseCurrency.recover(dao, prefs)
+        assertEquals("USD", prefs.baseCurrency)
+        assertEquals("", prefs.baseChange)
+        assertEquals(o, dao.operationById(o.id))
+    }
+
+    /** Пока синхронизация (таблица, копии) держит замок, смена ждёт и не меняет базу посередине */
+    @Test fun changeWaitsForSync() = runBlocking {
+        setup()
+        dao.upsertRates(listOf(RateEntity(Rates.day(day1), "KZT", 500.0)))
+        val o = op(100.0, "USD", 100.0, day1, usd); dao.upsertOperation(o)
+        val inSync = CompletableDeferred<Unit>(); val release = CompletableDeferred<Unit>()
+        val sync = async { GoogleSync.exclusive { inSync.complete(Unit); release.await() } }
+        inSync.await()
+        val change = async { switchBase("USD", "KZT") }
+        delay(300)
+        assertFalse("пересчёт ждёт синхронизацию", change.isCompleted)
+        assertEquals(o, dao.operationById(o.id))
+        assertEquals("USD", prefs.baseCurrency)
+        release.complete(Unit); sync.await()
+        assertTrue(change.await() is BaseCurrency.Outcome.Done)
+        assertEquals("KZT", prefs.baseCurrency)
+        assertEquals(50_000.0, dao.operationById(o.id)!!.amountBase, 1e-6)
     }
 }

@@ -603,6 +603,7 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
     var pick by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<String?>(null) }
+    var baseNote by remember { mutableStateOf<String?>(null) }   // STAB-CUR-001: итог смены основной валюты
     val scope = rememberCoroutineScope()
     val bgAnchor = rememberBackdropAnchor()
     Column(Modifier.fillMaxSize().backdropRoot(bgAnchor)) {
@@ -717,7 +718,8 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
             title = { Text("Сменить на $nw ${symbol(nw)}?", color = C.Text) },
             text = {
                 Text("Итоги и диаграммы будут считаться в новой валюте. Все операции пересчитаются по курсу " +
-                    "на день каждой операции (нужен интернет). Суммы в валюте покупки не изменятся.", color = C.Dim)
+                    "на день каждой операции (нужен интернет). Суммы в валюте покупки не изменятся. Если курса нет хотя бы " +
+                    "на один день, смена отменится и ничего не изменится.", color = C.Dim)
             },
             confirmButton = {
                 TextButton({
@@ -725,15 +727,22 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
                     confirm = null
                     progress = "Пересчёт…"
                     scope.launch {
-                        BaseCurrency.change(MonetaApp.dao, old, nw) { i, n -> progress = "Пересчёт: $i из $n" }
-                        MonetaApp.instance.prefs.baseCurrency = nw
-                        base = nw
+                        // STAB-CUR-001: валюту меняет сам пересчёт — только если он прошёл целиком
+                        val r = BaseCurrency.change(MonetaApp.dao, old, nw) { i, n -> progress = "Пересчёт: $i из $n" }
+                        base = MonetaApp.instance.prefs.baseCurrency
                         progress = null
+                        baseNote = BaseCurrency.message(r, nw)
                     }
                 }) { Text("Пересчитать", color = C.Gold) }
             },
             dismissButton = { TextButton({ confirm = null }) { Text("Отмена", color = C.Dim) } }
         )
+    }
+    baseNote?.let { t ->
+        AlertDialog(onDismissRequest = { baseNote = null }, containerColor = C.Sheet,
+            title = { Text("Основная валюта", color = C.Text) },
+            text = { Text(t, color = C.Dim) },
+            confirmButton = { TextButton({ baseNote = null }) { Text("Понятно", color = C.Gold) } })
     }
     progress?.let { p ->
         AlertDialog(onDismissRequest = {}, containerColor = C.Sheet, confirmButton = {},

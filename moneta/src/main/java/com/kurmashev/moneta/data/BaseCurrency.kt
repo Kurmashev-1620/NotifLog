@@ -1,32 +1,161 @@
 package com.kurmashev.moneta.data
 
-/** Смена основной валюты: все суммы «в основной валюте» пересчитываются по курсу на день операции */
+import androidx.room.withTransaction
+import com.kurmashev.moneta.MonetaApp
+import com.kurmashev.moneta.Prefs
+import com.kurmashev.moneta.google.GoogleSync
+
+/**
+ * Смена основной валюты: все суммы «в основной валюте» пересчитываются по курсу на день операции.
+ *
+ * STAB-CUR-001 (GitHub #14) — смена либо выполняется целиком, либо не выполняется вовсе:
+ * - Курс «старая → новая» берётся только на день операции или ближайший предыдущий день, который есть в базе.
+ *   Подстановки 1:1 и курса более позднего дня нет: если хотя бы для одного дня курса нет — смена отменяется,
+ *   ни операции, ни основная валюта не меняются. Курс предыдущего дня (точного на день нет) отмечается в итоге.
+ * - Сеть — только до транзакции (скачать недостающие курсы). Пересчёт — одна транзакция Room без сети.
+ * - Пока идёт пересчёт, синхронизация с таблицей и копии ждут (замок [GoogleSync.exclusive]): они не прочитают
+ *   операции в новой валюте с подписью старой.
+ * - Room и настройки нельзя записать одной транзакцией, поэтому перед записью операций в настройки синхронно кладётся
+ *   отметка «старая>новая>метка», а пересчитанные операции получают updatedAt = метка. Новая валюта и снятие отметки —
+ *   одна синхронная запись настроек. Если приложение закрылось между ними, [recover] при следующем запуске
+ *   (и перед синхронизацией) по метке понимает, записались ли операции, и доводит смену или отменяет отметку.
+ * - Сохраняются ID, суммы и валюты операций, связи (чек, импорт, поездка), ручные курсы (старая сумма в основной ×
+ *   курс старая→новая). Удалённые записи не трогаются. Нулевая операция — сумма в основной 0, курс 1.0, как раньше.
+ */
 object BaseCurrency {
 
-    suspend fun change(dao: MonetaDao, old: String, new: String, progress: (Int, Int) -> Unit): Int {
-        if (old == new) return 0
-        val ops = dao.operationsOnce()
-        val factorByDay = HashMap<String, Double?>()
-        val latest = Rates.rate(dao, System.currentTimeMillis(), old, new) ?: 1.0
-        val updated = ArrayList<OperationEntity>()
-        ops.forEachIndexed { i, o ->
-            if (i % 20 == 0) progress(i, ops.size)
-            val newBase = if (o.currency == new) o.amount else {
-                // старая сумма в основной × курс старая→новая на тот день (сохраняет ручные курсы)
-                val d = Rates.day(o.date)
-                val f = factorByDay.getOrPut(d) { Rates.rate(dao, o.date, old, new) } ?: latest
-                o.amountBase * f
+    sealed class Outcome {
+        /** Готово. earlierDays — дни операций, где курс взят с ближайшего предыдущего дня (на сам день курса нет) */
+        data class Done(val changed: Int, val earlierDays: List<String> = emptyList()) : Outcome()
+        /** Отменено: операции и основная валюта не изменены */
+        data class Blocked(val message: String, val missingDays: List<String> = emptyList()) : Outcome()
+    }
+
+    /** Курс «старая → новая»: factor; rateDay — день курса (не позже дня операции) */
+    internal data class DayRate(val factor: Double, val rateDay: String)
+
+    suspend fun change(dao: MonetaDao, old: String, new: String, network: Boolean = true,
+                       progress: (Int, Int) -> Unit = { _, _ -> }): Outcome {
+        if (old == new) return Outcome.Done(0)
+        return try {
+            // 1. Недостающие курсы — заранее и вне транзакции (сеть только здесь)
+            if (network) {
+                val days = dao.operationsOnce().filter { needsRate(it, new) }.map { rateDayOf(it.date) }.toSortedSet().toList()
+                days.forEachIndexed { i, d ->
+                    progress(i, days.size)
+                    if (dao.rateCountOn(d) == 0) Rates.fetch(dao, d)
+                }
             }
-            updated.add(
-                o.copy(
-                    amountBase = newBase,
-                    rate = if (o.amount > 0) newBase / o.amount else 1.0,
-                    updatedAt = System.currentTimeMillis()
-                )
-            )
+            // 2. Пересчёт и новая валюта — под замком синхронизации
+            GoogleSync.exclusive {
+                val prefs = MonetaApp.instance.prefs
+                recover(dao, prefs)
+                if (prefs.baseCurrency != old) Outcome.Blocked("Основная валюта уже ${prefs.baseCurrency} — пересчёт не выполнен.")
+                else apply(dao, prefs, old, new, progress)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Outcome.Blocked("Смена отменена из-за ошибки: ${e.message?.take(120) ?: e.javaClass.simpleName}. " +
+                "Операции и основная валюта не изменены.")
         }
-        dao.upsertOperations(updated)
-        progress(ops.size, ops.size)
-        return updated.size
+    }
+
+    /**
+     * Пересчёт одной транзакцией и запись новой валюты. Вызывать под [GoogleSync.exclusive].
+     * beforeCommit — только для тестов (сбой внутри транзакции).
+     */
+    internal suspend fun apply(dao: MonetaDao, prefs: Prefs, old: String, new: String, progress: (Int, Int) -> Unit = { _, _ -> },
+                               beforeCommit: suspend () -> Unit = {}): Outcome {
+        val r = try {
+            MonetaApp.instance.db.withTransaction {
+                val ops = dao.operationsOnce()
+                val rates = HashMap<String, DayRate?>()
+                for (o in ops) if (needsRate(o, new)) rates.getOrPut(rateDayOf(o.date)) { resolve(dao, rateDayOf(o.date), old, new) }
+                val missing = rates.filterValues { it == null }.keys.sorted()
+                if (missing.isNotEmpty()) return@withTransaction Outcome.Blocked(missingMessage(old, new, missing), missing)
+
+                val stamp = maxOf(System.currentTimeMillis(), (ops.maxOfOrNull { it.updatedAt } ?: 0L) + 1)
+                if (ops.isNotEmpty()) prefs.baseChange = "$old>$new>$stamp"
+                val earlier = sortedSetOf<String>()
+                val updated = ops.mapIndexed { i, o ->
+                    if (i % 200 == 0) progress(i, ops.size)
+                    val dr = if (needsRate(o, new)) rates[rateDayOf(o.date)] else null
+                    if (dr != null && dr.rateDay != Rates.day(o.date)) earlier += Rates.day(o.date)
+                    convert(o, new, dr?.factor, stamp)
+                }
+                dao.upsertOperations(updated)
+                beforeCommit()
+                progress(ops.size, ops.size)
+                Outcome.Done(updated.size, earlier.toList())
+            }
+        } catch (e: Exception) {
+            // транзакция откатилась (или не началась): отметку снимает recover — по метке операций он видит, что записи не было
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { recover(dao, prefs) }
+            throw e
+        }
+        if (r is Outcome.Done) prefs.finishBaseChange(new)
+        return r
+    }
+
+    /** Новая запись операции: сумма в основной × курс старая→новая; курс = сумма в основной / сумма */
+    internal fun convert(o: OperationEntity, new: String, factor: Double?, stamp: Long): OperationEntity {
+        val newBase = when {
+            o.currency == new -> o.amount
+            o.amountBase == 0.0 -> 0.0
+            else -> o.amountBase * requireNotNull(factor) { "нет курса для операции ${o.id}" }
+        }
+        // ненулевая (в том числе отрицательная — возврат) сумма: курс согласован с суммой в основной;
+        // нулевая — курс 1.0, как было до STAB-CUR-001
+        val rate = if (o.amount != 0.0) newBase / o.amount else 1.0
+        return o.copy(amountBase = newBase, rate = rate, updatedAt = stamp)
+    }
+
+    /** Нужен ли курс: операция не в новой валюте и сумма в основной не нулевая */
+    private fun needsRate(o: OperationEntity, new: String) = o.currency != new && o.amountBase != 0.0
+
+    /** День, на который ищем курс: день операции, но не позже сегодняшнего (как в [Rates.rate]) */
+    private fun rateDayOf(ms: Long): String {
+        val d = Rates.day(ms); val today = Rates.day(System.currentTimeMillis())
+        return if (d > today) today else d
+    }
+
+    /** Курс from → to на день d или ближайший предыдущий день в базе. Без сети и без курсов более поздних дней */
+    internal suspend fun resolve(dao: MonetaDao, d: String, from: String, to: String): DayRate? {
+        if (from == to) return DayRate(1.0, d)
+        val a = if (from == "USD") null else dao.rateOnOrBefore(d, from) ?: return null
+        val b = if (to == "USD") null else dao.rateOnOrBefore(d, to) ?: return null
+        val pa = a?.perUsd ?: 1.0; val pb = b?.perUsd ?: 1.0
+        if (!(pa > 0 && pb > 0) || pa.isInfinite() || pb.isInfinite()) return null
+        val f = Rates.cross(pa, pb)
+        if (!(f > 0) || f.isInfinite()) return null
+        return DayRate(f, listOfNotNull(a?.date, b?.date).minOrNull() ?: d)
+    }
+
+    /**
+     * Незавершённая смена (приложение закрылось между записью операций и записью новой валюты):
+     * операции с меткой есть — транзакция записалась, ставим новую валюту; нет — операции не менялись, снимаем отметку.
+     */
+    suspend fun recover(dao: MonetaDao, prefs: Prefs) {
+        val j = prefs.baseChange
+        if (j.isEmpty()) return
+        val p = j.split('>')
+        val stamp = p.getOrNull(2)?.toLongOrNull()
+        if (p.size != 3 || stamp == null) { prefs.clearBaseChange(); return }
+        val committed = dao.operationsOnce().any { it.updatedAt == stamp }
+        if (committed && prefs.baseCurrency == p[0]) prefs.finishBaseChange(p[1]) else prefs.clearBaseChange()
+    }
+
+    private fun missingMessage(old: String, new: String, days: List<String>): String {
+        val first = days.first().split('-').reversed().joinToString(".")
+        return "Смена отменена: нет курса $old → $new на ${days.size} дн. (первый — $first). " +
+            "Подключите интернет и попробуйте снова. Операции и основная валюта не изменены."
+    }
+
+    /** Текст для владельца после смены */
+    fun message(r: Outcome, new: String): String = when (r) {
+        is Outcome.Blocked -> r.message
+        is Outcome.Done -> "Основная валюта — $new. Пересчитано операций: ${r.changed}." +
+            if (r.earlierDays.isEmpty()) "" else " Для ${r.earlierDays.size} дн. курса на сам день нет — взят курс ближайшего предыдущего дня."
     }
 }

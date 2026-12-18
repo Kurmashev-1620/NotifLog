@@ -30,6 +30,8 @@ class MonetaApp : Application() {
         com.kurmashev.moneta.receipt.ReceiptQueue.watchNetwork(this)
         // 1.7: показатели после миграции v10 (сравнение с «до») и встроенное товарное дерево
         com.kurmashev.moneta.receipt.ReceiptQueue.scope.launch {
+            // STAB-CUR-001: смена основной валюты прервалась (приложение закрылось) — довести или отменить
+            try { GoogleSync.exclusive { com.kurmashev.moneta.data.BaseCurrency.recover(dao, prefs) } } catch (_: Exception) {}
             try { com.kurmashev.moneta.data.MigrationGuard.afterOpen(this@MonetaApp, db) } catch (_: Exception) {}
             try { com.kurmashev.moneta.data.MigrationGuard.afterOpen(this@MonetaApp, db, gen = com.kurmashev.moneta.data.MigrationGuard.GEN11) } catch (_: Exception) {}
             try { com.kurmashev.moneta.knowledge.Knowledge.onStart(db) } catch (_: Exception) {}
@@ -60,6 +62,17 @@ class Prefs(ctx: Context) {
     var baseCurrency: String
         get() = p.getString("base", "") ?: ""
         set(v) = p.edit().putString("base", v).apply()
+
+    /**
+     * STAB-CUR-001: смена основной валюты начата, но не завершена — «старая>новая>метка» (см. BaseCurrency.recover).
+     * Запись синхронная: отметка должна лечь на диск до записи операций. В копию не попадает (нет в APP_KEYS)
+     */
+    var baseChange: String
+        get() = p.getString("baseChange", "") ?: ""
+        set(v) { p.edit().putString("baseChange", v).commit() }
+    fun clearBaseChange() { p.edit().remove("baseChange").commit() }
+    /** STAB-CUR-001: новая основная валюта и снятие отметки — одной синхронной записью */
+    fun finishBaseChange(base: String) { p.edit().putString("base", base).remove("baseChange").commit() }
 
     /** Имя или псевдоним для приветствия (Onboarding 2.0). Хранится на телефоне и восстанавливается из копии */
     var userName: String

@@ -32,6 +32,9 @@ object GoogleSync {
 
     data class Result(val ok: Boolean, val message: String, val needSignIn: Boolean = false)
 
+    /** STAB-CUR-001: работа с базой, во время которой синхронизация, копии и восстановление ждут (смена основной валюты) */
+    suspend fun <T> exclusive(block: suspend () -> T): T = mutex.withLock { block() }
+
     /**
      * Пока идёт синхронизация (и пару секунд после), изменения в базе делает она сама —
      * их не нужно считать «пользователь что-то поменял».
@@ -44,6 +47,9 @@ object GoogleSync {
         val prefs = MonetaApp.instance.prefs
         // 1.7: показатели миграции v10 разошлись — ни таблица, ни облачная копия не перезаписываются, пока владелец не проверит
         com.kurmashev.moneta.data.MigrationGuard.syncBlockReason(ctx)?.let { return@withLock Result(false, it) }
+        // STAB-CUR-001: смена основной валюты прервалась — сначала довести или отменить, иначе в таблицу и копию не пишем
+        try { com.kurmashev.moneta.data.BaseCurrency.recover(MonetaApp.dao, prefs) } catch (_: Exception) {}
+        if (prefs.baseChange.isNotEmpty()) return@withLock Result(false, "Смена основной валюты не завершена — синхронизирую позже")
         // Onboarding 2.0: первая настройка не закончена (валюта не выбрана) — ни таблицу, ни копии не создаём и не пишем,
         // чтобы пустая новая установка не легла поверх облачных данных до того, как владелец выбрал копию
         if (prefs.baseCurrency.isEmpty()) return@withLock Result(false, NO_BASE_MESSAGE)
