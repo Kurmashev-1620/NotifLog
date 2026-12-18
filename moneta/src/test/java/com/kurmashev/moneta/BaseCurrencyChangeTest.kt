@@ -1,0 +1,183 @@
+package com.kurmashev.moneta
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
+import com.kurmashev.moneta.data.*
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.ZoneId
+
+/**
+ * STAB-CUR-001 (GitHub #14): смена основной валюты без некорректного пересчёта.
+ * Данные вымышленные. Курсы в базу кладутся заранее на каждый нужный день (и на сегодня) —
+ * так ни старый, ни новый код не ходит в интернет: курс «есть в базе» или «его нет совсем».
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class BaseCurrencyChangeTest {
+    private val dao get() = MonetaApp.dao
+    private val prefs get() = MonetaApp.instance.prefs
+    private lateinit var usd: AccountEntity
+    private lateinit var kzt: AccountEntity
+    private lateinit var rub: AccountEntity
+    private lateinit var food: CategoryEntity
+
+    private val day0 = noon(2026, 3, 9)    // раньше
+    private val day1 = noon(2026, 3, 10)   // позже
+    private val today get() = Rates.day(System.currentTimeMillis())
+
+    private fun noon(y: Int, m: Int, d: Int) =
+        LocalDate.of(y, m, d).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    @Before fun setUp() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
+        prefs.baseCurrency = "USD"
+    }
+
+    private suspend fun setup() {
+        usd = AccountEntity(name = "Card USD", currency = "USD"); dao.upsertAccount(usd)
+        kzt = AccountEntity(name = "Card KZT", currency = "KZT"); dao.upsertAccount(kzt)
+        rub = AccountEntity(name = "Card RUB", currency = "RUB"); dao.upsertAccount(rub)
+        food = CategoryEntity(name = "Продукты", type = OpType.EXPENSE, icon = "cart", color = 0); dao.upsertCategory(food)
+        // «на день есть хоть какие-то курсы» — значит, скачивать нечего; нужного курса при этом может не быть
+        dao.upsertRates(listOf(RateEntity(Rates.day(day0), "EUR", 0.9), RateEntity(Rates.day(day1), "EUR", 0.9), RateEntity(today, "EUR", 0.9)))
+    }
+
+    private fun op(amount: Double, currency: String, amountBase: Double, date: Long, acc: AccountEntity, rate: Double = 1.0,
+                   manual: Boolean = false) = OperationEntity(
+        type = OpType.EXPENSE, amount = amount, currency = currency, amountBase = amountBase, rate = rate, rateManual = manual,
+        accountId = acc.id, categoryId = food.id, date = date, updatedAt = 1_000L
+    )
+
+    /** Что делает экран «Ещё → Основная валюта» по нажатию «Пересчитать» (main на 17.12.2026) */
+    private suspend fun switchBase(old: String, new: String) {
+        BaseCurrency.change(dao, old, new) { _, _ -> }
+        prefs.baseCurrency = new
+    }
+
+    private fun assertConsistent(o: OperationEntity) {
+        if (o.amount != 0.0) assertEquals("amountBase = amount × rate", o.amountBase, o.amount * o.rate, 1e-6)
+    }
+
+    // ---------- нет курса ----------
+
+    /** Пример из задачи: основная USD, операция 100 USD, курса KZT нет. Нельзя записать «100» как тенге */
+    @Test fun noRate_changeCancelled_baseAndOperationsUnchanged() = runBlocking {
+        setup()
+        val o = op(100.0, "USD", 100.0, day1, usd); dao.upsertOperation(o)
+        switchBase("USD", "KZT")
+        assertEquals("основная валюта не меняется", "USD", prefs.baseCurrency)
+        assertEquals("операция не тронута", o, dao.operationById(o.id))
+    }
+
+    /** Частичный кеш: на один день курс есть, на другой нет — ничего не пересчитывается частично */
+    @Test fun partialRates_noPartialRecalculation() = runBlocking {
+        setup()
+        dao.upsertRates(listOf(RateEntity(Rates.day(day1), "KZT", 500.0)))
+        val a = op(100.0, "USD", 100.0, day1, usd); dao.upsertOperation(a)
+        val b = op(50.0, "USD", 50.0, day0, usd); dao.upsertOperation(b)
+        switchBase("USD", "KZT")
+        assertEquals("USD", prefs.baseCurrency)
+        assertEquals(a, dao.operationById(a.id))
+        assertEquals(b, dao.operationById(b.id))
+    }
+
+    /** Исторический курс не подменяется будущим: курс есть только после дня операции */
+    @Test fun onlyLaterRate_notUsedForEarlierOperation() = runBlocking {
+        setup()
+        dao.upsertRates(listOf(RateEntity(Rates.day(day1), "KZT", 500.0)))
+        val b = op(50.0, "USD", 50.0, day0, usd); dao.upsertOperation(b)
+        switchBase("USD", "KZT")
+        assertEquals("USD", prefs.baseCurrency)
+        assertEquals("курс 10 марта не применяется к 9 марта", 50.0, dao.operationById(b.id)!!.amountBase, 0.0)
+    }
+
+    // ---------- курс есть ----------
+
+    /** Возврат (отрицательная сумма) пересчитывается с тем же курсом, что и покупка; amountBase = amount × rate */
+    @Test fun negativeRefund_rateConsistentWithAmountBase() = runBlocking {
+        setup()
+        dao.upsertRates(listOf(RateEntity(Rates.day(day1), "KZT", 500.0)))
+        val buy = op(100.0, "USD", 100.0, day1, usd); dao.upsertOperation(buy)
+        val refund = op(-40.0, "USD", -40.0, day1, usd); dao.upsertOperation(refund)
+        switchBase("USD", "KZT")
+        assertEquals("KZT", prefs.baseCurrency)
+        val b = dao.operationById(buy.id)!!; val r = dao.operationById(refund.id)!!
+        assertEquals(50_000.0, b.amountBase, 1e-6); assertEquals(500.0, b.rate, 1e-9)
+        assertEquals(-20_000.0, r.amountBase, 1e-6)
+        assertEquals("курс возврата — как у покупки, не 1.0", 500.0, r.rate, 1e-9)
+        assertEquals(-40.0, r.amount, 0.0); assertEquals("USD", r.currency)
+        assertConsistent(b); assertConsistent(r)
+    }
+
+    /** Ручной курс сохраняется: старая сумма в основной × курс старая→новая; связи и исходные данные не меняются */
+    @Test fun manualRate_keptAndLinksPreserved() = runBlocking {
+        setup()
+        // рыночный RUB (90 за USD) есть, но у операции свой курс 0,0125 — по нему и должна остаться
+        dao.upsertRates(listOf(RateEntity(Rates.day(day1), "KZT", 500.0), RateEntity(Rates.day(day1), "RUB", 90.0)))
+        val o = op(1_000.0, "RUB", 12.5, day1, rub, rate = 0.0125, manual = true)
+            .copy(receiptId = "rc-1", importKey = "imp-1", tripId = "trip-1", comment = "Магазин", tags = "еда")
+        dao.upsertOperation(o)
+        switchBase("USD", "KZT")
+        val n = dao.operationById(o.id)!!
+        assertEquals(6_250.0, n.amountBase, 1e-6)
+        assertEquals(6.25, n.rate, 1e-9)
+        assertTrue(n.rateManual)
+        assertEquals(o.copy(amountBase = n.amountBase, rate = n.rate, updatedAt = n.updatedAt), n)
+        assertConsistent(n)
+    }
+
+    /** Операции уже в новой валюте курса не требуют: сумма в основной = сумма операции */
+    @Test fun operationsInNewCurrency_needNoRate() = runBlocking {
+        setup()
+        val o = op(5_000.0, "KZT", 10.0, day1, kzt, rate = 0.002); dao.upsertOperation(o)
+        switchBase("USD", "KZT")
+        assertEquals("KZT", prefs.baseCurrency)
+        val n = dao.operationById(o.id)!!
+        assertEquals(5_000.0, n.amountBase, 0.0); assertEquals(1.0, n.rate, 0.0)
+    }
+
+    /** Нулевая операция: сумма в основной 0, курс 1.0 — как и раньше */
+    @Test fun zeroOperation_semanticsUnchanged() = runBlocking {
+        setup()
+        dao.upsertRates(listOf(RateEntity(Rates.day(day1), "KZT", 500.0)))
+        val o = op(0.0, "USD", 0.0, day1, usd); dao.upsertOperation(o)
+        switchBase("USD", "KZT")
+        val n = dao.operationById(o.id)!!
+        assertEquals(0.0, n.amountBase, 0.0); assertEquals(1.0, n.rate, 0.0)
+    }
+
+    /** Удалённые записи не трогаются (их восстанавливает «вернуть счёт» по времени изменения) */
+    @Test fun deletedOperations_untouched() = runBlocking {
+        setup()
+        dao.upsertRates(listOf(RateEntity(Rates.day(day1), "KZT", 500.0)))
+        val d = op(70.0, "USD", 70.0, day1, usd).copy(deleted = true); dao.upsertOperation(d)
+        val live = op(10.0, "USD", 10.0, day1, usd); dao.upsertOperation(live)
+        switchBase("USD", "KZT")
+        assertEquals(d, dao.operationById(d.id))
+        assertEquals(5_000.0, dao.operationById(live.id)!!.amountBase, 1e-6)
+    }
+
+    // ---------- повтор ----------
+
+    /** Повторное нажатие (или повтор после перезапуска) с той же старой валютой не пересчитывает второй раз */
+    @Test fun repeatedChange_doesNotConvertTwice() = runBlocking {
+        setup()
+        dao.upsertRates(listOf(RateEntity(Rates.day(day1), "KZT", 500.0)))
+        val o = op(100.0, "USD", 100.0, day1, usd); dao.upsertOperation(o)
+        switchBase("USD", "KZT")
+        assertEquals(50_000.0, dao.operationById(o.id)!!.amountBase, 1e-6)
+        switchBase("USD", "KZT")
+        assertEquals("второй раз не умножается", 50_000.0, dao.operationById(o.id)!!.amountBase, 1e-6)
+        assertEquals("KZT", prefs.baseCurrency)
+    }
+}
