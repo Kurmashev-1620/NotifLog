@@ -12,11 +12,14 @@ import kotlinx.coroutines.delay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -42,11 +45,38 @@ class BaseCurrencyChangeTest {
     private fun noon(y: Int, m: Int, d: Int) =
         LocalDate.of(y, m, d).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
+    private val ctx: Context get() = ApplicationProvider.getApplicationContext()
+    private val prefsDir get() = File(ctx.dataDir, "shared_prefs")
+
     @Before fun setUp() {
-        val ctx: Context = ApplicationProvider.getApplicationContext()
         WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
+        BaseCurrency.unconfirmed = null
         prefs.baseCurrency = "USD"
     }
+
+    @After fun tearDown() {
+        prefsDir.setWritable(true)
+        BaseCurrency.unconfirmed = null
+    }
+
+    /** Отказ записи настроек: папка настроек только для чтения — commit() вернёт false, память и диск разойдутся */
+    private fun breakPrefsDisk() {
+        assertTrue("файл настроек на диске", File(prefsDir, "moneta.xml").exists())
+        assertTrue(prefsDir.setWritable(false))
+        // под root права не действуют — тогда отказ не сымитировать
+        assumeFalse("отказ записи не имитируется (root)", ctx.getSharedPreferences("probe", 0).edit().putString("x", "y").commit())
+    }
+
+    /** Снимок файла настроек на диске в этот момент (как если бы процесс сейчас завершился) */
+    private fun snapshotDisk(): File = File(prefsDir, "moneta.xml").copyTo(File(ctx.cacheDir, "snap-${System.nanoTime()}.xml"))
+
+    /** «Перезапуск»: новый объект настроек, прочитанный с диска из снимка (без кеша памяти процесса) */
+    private fun prefsAfterRestart(name: String, snap: File = File(prefsDir, "moneta.xml")): Prefs {
+        snap.copyTo(File(prefsDir, "$name.xml"), overwrite = true)
+        return Prefs(ctx.getSharedPreferences(name, 0))
+    }
+
+    private fun diskText(name: String) = File(prefsDir, "$name.xml").readText()
 
     private suspend fun setup() {
         usd = AccountEntity(name = "Card USD", currency = "USD"); dao.upsertAccount(usd)
@@ -227,7 +257,7 @@ class BaseCurrencyChangeTest {
         val stamp = 5_000L
         val o = op(100.0, "USD", 100.0, day1, usd)
         dao.upsertOperation(o.copy(amountBase = 50_000.0, rate = 500.0, updatedAt = stamp))   // транзакция записалась
-        prefs.baseChange = "USD>KZT>$stamp"
+        assertTrue(prefs.startBaseChange("USD>KZT>$stamp"))
         BaseCurrency.recover(dao, prefs)
         assertEquals("KZT", prefs.baseCurrency)
         assertEquals("", prefs.baseChange)
@@ -240,7 +270,7 @@ class BaseCurrencyChangeTest {
     @Test fun restartBeforeCommit_cancelsChange() = runBlocking {
         setup()
         val o = op(100.0, "USD", 100.0, day1, usd); dao.upsertOperation(o)
-        prefs.baseChange = "USD>KZT>5000"
+        assertTrue(prefs.startBaseChange("USD>KZT>5000"))
         BaseCurrency.recover(dao, prefs)
         assertEquals("USD", prefs.baseCurrency)
         assertEquals("", prefs.baseChange)
@@ -263,6 +293,90 @@ class BaseCurrencyChangeTest {
         release.complete(Unit); sync.await()
         assertTrue(change.await() is BaseCurrency.Outcome.Done)
         assertEquals("KZT", prefs.baseCurrency)
+        assertEquals(50_000.0, dao.operationById(o.id)!!.amountBase, 1e-6)
+    }
+
+    // ---------- отказ записи настроек (проверка STAB-CUR-001, 19.12.2026) ----------
+
+    /** Отметка не легла на диск → операции в Room не пишутся, валюта прежняя — и в памяти, и на диске */
+    @Test fun prefsWriteFails_beforeRoomCommit_nothingChanged() = runBlocking {
+        setup()
+        dao.upsertRates(listOf(RateEntity(Rates.day(day1), "KZT", 500.0)))
+        val o = op(100.0, "USD", 100.0, day1, usd); dao.upsertOperation(o)
+        assertTrue(prefs.finishBaseChange("USD"))          // на диске: USD, отметки нет
+        breakPrefsDisk()
+        val r = switchBase("USD", "KZT")
+        assertTrue(r is BaseCurrency.Outcome.Blocked)
+        assertTrue(BaseCurrency.message(r, "KZT").contains("не изменены"))
+        assertEquals("операция в Room не тронута", o, dao.operationById(o.id))
+        assertEquals("USD", prefs.baseCurrency); assertEquals("", prefs.baseChange)
+        assertEquals(null, BaseCurrency.unconfirmed)
+        assertEquals(null, BaseCurrency.syncBlockReason(prefs))
+        val snap = snapshotDisk()
+        prefsDir.setWritable(true)
+        val disk = prefsAfterRestart("restart1", snap)
+        assertEquals("на диске прежняя валюта", "USD", disk.baseCurrency)
+        assertEquals("на диске нет отметки", "", disk.baseChange)
+        BaseCurrency.recover(dao, disk)
+        assertEquals("USD", disk.baseCurrency); assertEquals(o, dao.operationById(o.id))
+    }
+
+    /**
+     * Room записал пересчёт, а новую валюту диск не подтвердил → не «готово» и не «не изменено»; синхронизация стоит;
+     * после перезапуска (настройки с диска) смена доводится без повторного пересчёта
+     */
+    @Test fun prefsWriteFails_afterRoomCommit_recoveredAfterRestart() = runBlocking {
+        setup()
+        dao.upsertRates(listOf(RateEntity(Rates.day(day1), "KZT", 500.0)))
+        val o = op(100.0, "USD", 100.0, day1, usd); dao.upsertOperation(o)
+        assertTrue(prefs.finishBaseChange("USD"))
+        // отказ диска — внутри транзакции, после того как отметка уже записана
+        val r = GoogleSync.exclusive { BaseCurrency.apply(dao, prefs, "USD", "KZT") { breakPrefsDisk() } }
+        val snap = snapshotDisk()                            // процесс «завершился» здесь
+        assertTrue("не Done", r is BaseCurrency.Outcome.Unconfirmed)
+        val msg = BaseCurrency.message(r, "KZT")
+        assertFalse("не «не изменены»", msg.contains("не изменены"))
+        assertEquals("пересчёт в Room записан", 50_000.0, dao.operationById(o.id)!!.amountBase, 1e-6)
+        assertEquals("KZT", BaseCurrency.unconfirmed)
+        assertTrue("синхронизация и копии стоят", BaseCurrency.syncBlockReason(prefs) != null)
+        // повтор смены не пересчитывает второй раз
+        assertTrue(switchBase("USD", "KZT") is BaseCurrency.Outcome.Blocked)
+        assertTrue(switchBase("KZT", "USD") is BaseCurrency.Outcome.Blocked)
+        assertEquals(50_000.0, dao.operationById(o.id)!!.amountBase, 1e-6)
+
+        // «перезапуск»: память процесса потеряна, настройки — как на диске
+        prefsDir.setWritable(true)
+        BaseCurrency.unconfirmed = null
+        val disk = prefsAfterRestart("restart2", snap)
+        assertEquals("на диске ещё старая валюта", "USD", disk.baseCurrency)
+        assertTrue("на диске отметка незавершённой смены", disk.baseChange.startsWith("USD>KZT>"))
+        assertTrue(BaseCurrency.syncBlockReason(disk) != null)
+        BaseCurrency.recover(dao, disk)
+        assertEquals("KZT", disk.baseCurrency)
+        assertEquals("", disk.baseChange)
+        assertEquals(null, BaseCurrency.syncBlockReason(disk))
+        assertTrue("новая валюта на диске", diskText("restart2").contains("<string name=\"base\">KZT</string>"))
+        assertFalse("отметка снята на диске", diskText("restart2").contains("baseChange\""))
+        assertEquals("без повторного пересчёта", 50_000.0, dao.operationById(o.id)!!.amountBase, 1e-6)
+        BaseCurrency.recover(dao, disk)
+        assertEquals(50_000.0, dao.operationById(o.id)!!.amountBase, 1e-6)
+    }
+
+    /** Тот же отказ, но приложение не перезапускалось: при следующей попытке (синхронизации) запись повторяется */
+    @Test fun prefsWriteFails_afterRoomCommit_repairedInSameRun() = runBlocking {
+        setup()
+        dao.upsertRates(listOf(RateEntity(Rates.day(day1), "KZT", 500.0)))
+        val o = op(100.0, "USD", 100.0, day1, usd); dao.upsertOperation(o)
+        assertTrue(prefs.finishBaseChange("USD"))
+        GoogleSync.exclusive { BaseCurrency.apply(dao, prefs, "USD", "KZT") { breakPrefsDisk() } }
+        BaseCurrency.recover(dao, prefs)                    // диск всё ещё не пишет
+        assertEquals("KZT", BaseCurrency.unconfirmed)
+        prefsDir.setWritable(true)
+        BaseCurrency.recover(dao, prefs)                    // как в начале синхронизации
+        assertEquals(null, BaseCurrency.unconfirmed)
+        assertEquals(null, BaseCurrency.syncBlockReason(prefs))
+        val disk = prefsAfterRestart("restart3")
+        assertEquals("KZT", disk.baseCurrency); assertEquals("", disk.baseChange)
         assertEquals(50_000.0, dao.operationById(o.id)!!.amountBase, 1e-6)
     }
 }

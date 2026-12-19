@@ -19,6 +19,11 @@ import com.kurmashev.moneta.google.GoogleSync
  *   отметка «старая>новая>метка», а пересчитанные операции получают updatedAt = метка. Новая валюта и снятие отметки —
  *   одна синхронная запись настроек. Если приложение закрылось между ними, [recover] при следующем запуске
  *   (и перед синхронизацией) по метке понимает, записались ли операции, и доводит смену или отменяет отметку.
+ * - Каждая запись настроек проверяется (commit() == true). Отметка не подтверждена диском — операции не пишутся
+ *   (транзакция откатывается). Операции записаны, а новая валюта не подтверждена диском — итог [Outcome.Unconfirmed]
+ *   (не «готово» и не «ничего не изменено»): в памяти валюта уже новая и совпадает с операциями, на диске — старая
+ *   с отметкой; синхронизация и копии стоят ([syncBlockReason]), запись повторяется при каждой синхронизации,
+ *   а после перезапуска [recover] доводит смену по отметке — без повторного пересчёта.
  * - Сохраняются ID, суммы и валюты операций, связи (чек, импорт, поездка), ручные курсы (старая сумма в основной ×
  *   курс старая→новая). Удалённые записи не трогаются. Нулевая операция — сумма в основной 0, курс 1.0, как раньше.
  */
@@ -29,7 +34,22 @@ object BaseCurrency {
         data class Done(val changed: Int, val earlierDays: List<String> = emptyList()) : Outcome()
         /** Отменено: операции и основная валюта не изменены */
         data class Blocked(val message: String, val missingDays: List<String> = emptyList()) : Outcome()
+        /**
+         * Операции пересчитаны и записаны, но новая валюта не подтверждена диском. Повторно пересчитывать нельзя:
+         * смена доводится сама (при синхронизации или после перезапуска), до этого синхронизация и копии стоят
+         */
+        data class Unconfirmed(val changed: Int, val earlierDays: List<String> = emptyList()) : Outcome()
     }
+
+    /** Транзакция пересчёта записалась, а новую валюту диск не подтвердил (в этом запуске приложения): какая валюта */
+    @Volatile internal var unconfirmed: String? = null
+
+    /** Отметка незавершённой смены не легла на диск — операции не пишем */
+    private class JournalNotSaved : Exception()
+
+    /** Почему синхронизация и копии сейчас не должны писать (null — можно) */
+    fun syncBlockReason(prefs: Prefs): String? =
+        if (unconfirmed != null || prefs.baseChange.isNotEmpty()) "Смена основной валюты не завершена — синхронизирую позже" else null
 
     /** Курс «старая → новая»: factor; rateDay — день курса (не позже дня операции) */
     internal data class DayRate(val factor: Double, val rateDay: String)
@@ -50,8 +70,12 @@ object BaseCurrency {
             GoogleSync.exclusive {
                 val prefs = MonetaApp.instance.prefs
                 recover(dao, prefs)
-                if (prefs.baseCurrency != old) Outcome.Blocked("Основная валюта уже ${prefs.baseCurrency} — пересчёт не выполнен.")
-                else apply(dao, prefs, old, new, progress)
+                when {
+                    syncBlockReason(prefs) != null -> Outcome.Blocked("Предыдущая смена основной валюты ещё не записана " +
+                        "в настройки телефона — попробуйте позже. Пересчёт не выполнен.")
+                    prefs.baseCurrency != old -> Outcome.Blocked("Основная валюта уже ${prefs.baseCurrency} — пересчёт не выполнен.")
+                    else -> apply(dao, prefs, old, new, progress)
+                }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -76,7 +100,8 @@ object BaseCurrency {
                 if (missing.isNotEmpty()) return@withTransaction Outcome.Blocked(missingMessage(old, new, missing), missing)
 
                 val stamp = maxOf(System.currentTimeMillis(), (ops.maxOfOrNull { it.updatedAt } ?: 0L) + 1)
-                if (ops.isNotEmpty()) prefs.baseChange = "$old>$new>$stamp"
+                // отметка должна быть на диске до записи операций; не подтвердилась — откат, операции не меняются
+                if (ops.isNotEmpty() && !prefs.startBaseChange("$old>$new>$stamp")) throw JournalNotSaved()
                 val earlier = sortedSetOf<String>()
                 val updated = ops.mapIndexed { i, o ->
                     if (i % 200 == 0) progress(i, ops.size)
@@ -92,10 +117,15 @@ object BaseCurrency {
         } catch (e: Exception) {
             // транзакция откатилась (или не началась): отметку снимает recover — по метке операций он видит, что записи не было
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { recover(dao, prefs) }
+            if (e is JournalNotSaved) return Outcome.Blocked("Смена отменена: телефон не сохранил настройки (возможно, мало " +
+                "свободной памяти). Операции и основная валюта не изменены.")
             throw e
         }
-        if (r is Outcome.Done) prefs.finishBaseChange(new)
-        return r
+        if (r !is Outcome.Done) return r
+        // операции уже записаны: валюту, которую диск не подтвердил, нельзя выдавать ни за «готово», ни за «не изменено»
+        if (prefs.finishBaseChange(new)) return r
+        unconfirmed = new
+        return Outcome.Unconfirmed(r.changed, r.earlierDays)
     }
 
     /** Новая запись операции: сумма в основной × курс старая→новая; курс = сумма в основной / сумма */
@@ -137,13 +167,19 @@ object BaseCurrency {
      * операции с меткой есть — транзакция записалась, ставим новую валюту; нет — операции не менялись, снимаем отметку.
      */
     suspend fun recover(dao: MonetaDao, prefs: Prefs) {
+        // в этом запуске операции записаны, а валюта на диске не подтверждена: в памяти процесса — верная
+        // (если её с тех пор сменило восстановление из копии — тоже её), поэтому повторяем запись того, что в памяти
+        if (unconfirmed != null) { if (prefs.finishBaseChange(prefs.baseCurrency)) unconfirmed = null; return }
         val j = prefs.baseChange
         if (j.isEmpty()) return
         val p = j.split('>')
         val stamp = p.getOrNull(2)?.toLongOrNull()
         if (p.size != 3 || stamp == null) { prefs.clearBaseChange(); return }
         val committed = dao.operationsOnce().any { it.updatedAt == stamp }
-        if (committed && prefs.baseCurrency == p[0]) prefs.finishBaseChange(p[1]) else prefs.clearBaseChange()
+        if (committed && prefs.baseCurrency == p[0]) { if (!prefs.finishBaseChange(p[1])) unconfirmed = p[1] }
+        // операции не записывались: снять отметку. Не подтвердилась — не страшно: на диске останется отметка без
+        // операций с меткой, и при следующем запуске она снова будет снята
+        else prefs.clearBaseChange()
     }
 
     private fun missingMessage(old: String, new: String, days: List<String>): String {
@@ -155,6 +191,9 @@ object BaseCurrency {
     /** Текст для владельца после смены */
     fun message(r: Outcome, new: String): String = when (r) {
         is Outcome.Blocked -> r.message
+        is Outcome.Unconfirmed -> "Операции пересчитаны в $new (${r.changed}), но телефон не подтвердил запись настроек. " +
+            "Синхронизация с таблицей приостановлена; смена завершится сама при следующей синхронизации или запуске " +
+            "приложения. Повторно менять валюту не нужно."
         is Outcome.Done -> "Основная валюта — $new. Пересчитано операций: ${r.changed}." +
             if (r.earlierDays.isEmpty()) "" else " Для ${r.earlierDays.size} дн. курса на сам день нет — взят курс ближайшего предыдущего дня."
     }

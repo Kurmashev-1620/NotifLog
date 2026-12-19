@@ -49,7 +49,7 @@ object GoogleSync {
         com.kurmashev.moneta.data.MigrationGuard.syncBlockReason(ctx)?.let { return@withLock Result(false, it) }
         // STAB-CUR-001: смена основной валюты прервалась — сначала довести или отменить, иначе в таблицу и копию не пишем
         try { com.kurmashev.moneta.data.BaseCurrency.recover(MonetaApp.dao, prefs) } catch (_: Exception) {}
-        if (prefs.baseChange.isNotEmpty()) return@withLock Result(false, "Смена основной валюты не завершена — синхронизирую позже")
+        com.kurmashev.moneta.data.BaseCurrency.syncBlockReason(prefs)?.let { return@withLock Result(false, it) }
         // Onboarding 2.0: первая настройка не закончена (валюта не выбрана) — ни таблицу, ни копии не создаём и не пишем,
         // чтобы пустая новая установка не легла поверх облачных данных до того, как владелец выбрал копию
         if (prefs.baseCurrency.isEmpty()) return@withLock Result(false, NO_BASE_MESSAGE)

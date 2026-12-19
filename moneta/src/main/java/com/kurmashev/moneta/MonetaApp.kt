@@ -55,8 +55,8 @@ class MonetaApp : Application() {
     }
 }
 
-class Prefs(ctx: Context) {
-    private val p = ctx.getSharedPreferences("moneta", Context.MODE_PRIVATE)
+class Prefs(private val p: android.content.SharedPreferences) {
+    constructor(ctx: Context) : this(ctx.getSharedPreferences("moneta", Context.MODE_PRIVATE))
 
     /** Основная валюта учёта; пусто — первый запуск ещё не пройден */
     var baseCurrency: String
@@ -65,14 +65,19 @@ class Prefs(ctx: Context) {
 
     /**
      * STAB-CUR-001: смена основной валюты начата, но не завершена — «старая>новая>метка» (см. BaseCurrency.recover).
-     * Запись синхронная: отметка должна лечь на диск до записи операций. В копию не попадает (нет в APP_KEYS)
+     * Записи синхронные (commit) и возвращают, подтвердил ли их диск: при false значение в памяти уже новое,
+     * а на диске — прежнее. В копию не попадает (нет в APP_KEYS)
      */
-    var baseChange: String
+    val baseChange: String
         get() = p.getString("baseChange", "") ?: ""
-        set(v) { p.edit().putString("baseChange", v).commit() }
-    fun clearBaseChange() { p.edit().remove("baseChange").commit() }
-    /** STAB-CUR-001: новая основная валюта и снятие отметки — одной синхронной записью */
-    fun finishBaseChange(base: String) { p.edit().putString("base", base).remove("baseChange").commit() }
+    fun startBaseChange(journal: String): Boolean = p.edit().putString("baseChange", journal).commit()
+    fun clearBaseChange(): Boolean = p.edit().remove("baseChange").commit()
+    /**
+     * STAB-CUR-001: новая основная валюта и снятие отметки — одной синхронной записью. Счётчик меняется при каждом
+     * вызове, поэтому повтор после неудачи всегда пишет весь файл настроек заново (не пропускается как «без изменений»)
+     */
+    fun finishBaseChange(base: String): Boolean =
+        p.edit().putString("base", base).remove("baseChange").putLong("baseChangeN", p.getLong("baseChangeN", 0) + 1).commit()
 
     /** Имя или псевдоним для приветствия (Onboarding 2.0). Хранится на телефоне и восстанавливается из копии */
     var userName: String
