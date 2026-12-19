@@ -13,7 +13,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.After
-import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,8 +62,9 @@ class BaseCurrencyChangeTest {
     private fun breakPrefsDisk() {
         assertTrue("файл настроек на диске", File(prefsDir, "moneta.xml").exists())
         assertTrue(prefsDir.setWritable(false))
-        // под root права не действуют — тогда отказ не сымитировать
-        assumeFalse("отказ записи не имитируется (root)", ctx.getSharedPreferences("probe", 0).edit().putString("x", "y").commit())
+        // проверка самой имитации: если запись всё же прошла (например, под root), тест падает, а не пропускается —
+        // зелёный прогон значит, что отказ записи действительно случился
+        assertFalse("отказ записи не сымитирован", ctx.getSharedPreferences("probe", 0).edit().putString("x", "y").commit())
     }
 
     /** Снимок файла настроек на диске в этот момент (как если бы процесс сейчас завершился) */
