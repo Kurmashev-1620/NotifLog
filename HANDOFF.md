@@ -25,6 +25,11 @@
 без повторного пересчёта. Тесты с настоящим отказом записи (папка `shared_prefs` только для чтения, снимок файла как
 «перезапуск»): `prefsWriteFails_beforeRoomCommit_nothingChanged`, `prefsWriteFails_afterRoomCommit_recoveredAfterRestart`,
 `prefsWriteFails_afterRoomCommit_repairedInSameRun`.
+**19.12.2026, вторая повторная проверка (df7dc63e):** пустая база + отказ финальной записи + первая операция.
+Отметка теперь пишется всегда, с числом операций («старая>новая>метка>число»); при числе 0 `recover` доводит смену
+(пересчитывать было нечего, новые операции уже в новой валюте). Восстановление при запуске — синхронно в начале
+`MonetaApp.onCreate` (`BaseCurrency.recoverAtStart`, только если есть отметка), до экранов и уведомлений.
+Тест `emptyBase_prefsWriteFails_thenFirstOperation_consistentAfterRestart` (шаги сохранения экрана «Добавить»).
 **Следующий шаг:** повторная проверка (ChatGPT) и «да» владельца → squash в main и выпуск по правилу 11.
 
 ---

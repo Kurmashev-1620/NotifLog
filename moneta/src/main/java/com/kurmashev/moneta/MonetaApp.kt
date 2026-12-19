@@ -15,6 +15,9 @@ class MonetaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // STAB-CUR-001: смена основной валюты прервалась (приложение закрылось) — довести или отменить сразу,
+        // до экранов и уведомлений: они берут основную валюту из настроек
+        try { com.kurmashev.moneta.data.BaseCurrency.recoverAtStart({ db.dao() }, prefs) } catch (_: Exception) {}
         com.kurmashev.moneta.ui.Appearance.load()
         com.kurmashev.moneta.data.Store.warmUp()
         // 1.6.8: выбранная иконка — единый источник состояния; ярлыки приводятся к настройке, если разошлись
@@ -30,8 +33,6 @@ class MonetaApp : Application() {
         com.kurmashev.moneta.receipt.ReceiptQueue.watchNetwork(this)
         // 1.7: показатели после миграции v10 (сравнение с «до») и встроенное товарное дерево
         com.kurmashev.moneta.receipt.ReceiptQueue.scope.launch {
-            // STAB-CUR-001: смена основной валюты прервалась (приложение закрылось) — довести или отменить
-            try { GoogleSync.exclusive { com.kurmashev.moneta.data.BaseCurrency.recover(dao, prefs) } } catch (_: Exception) {}
             try { com.kurmashev.moneta.data.MigrationGuard.afterOpen(this@MonetaApp, db) } catch (_: Exception) {}
             try { com.kurmashev.moneta.data.MigrationGuard.afterOpen(this@MonetaApp, db, gen = com.kurmashev.moneta.data.MigrationGuard.GEN11) } catch (_: Exception) {}
             try { com.kurmashev.moneta.knowledge.Knowledge.onStart(db) } catch (_: Exception) {}

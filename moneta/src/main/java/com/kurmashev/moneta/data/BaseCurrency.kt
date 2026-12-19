@@ -47,6 +47,15 @@ object BaseCurrency {
     /** Отметка незавершённой смены не легла на диск — операции не пишем */
     private class JournalNotSaved : Exception()
 
+    /**
+     * При запуске приложения, до всего остального (экран ввода, уведомления, синхронизация берут валюту из настроек):
+     * если есть отметка незавершённой смены — довести или отменить её. Без отметки ничего не делает и в базу не ходит
+     */
+    fun recoverAtStart(dao: () -> MonetaDao, prefs: Prefs) {
+        if (prefs.baseChange.isEmpty()) return
+        kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) { GoogleSync.exclusive { recover(dao(), prefs) } }
+    }
+
     /** Почему синхронизация и копии сейчас не должны писать (null — можно) */
     fun syncBlockReason(prefs: Prefs): String? =
         if (unconfirmed != null || prefs.baseChange.isNotEmpty()) "Смена основной валюты не завершена — синхронизирую позже" else null
@@ -100,8 +109,11 @@ object BaseCurrency {
                 if (missing.isNotEmpty()) return@withTransaction Outcome.Blocked(missingMessage(old, new, missing), missing)
 
                 val stamp = maxOf(System.currentTimeMillis(), (ops.maxOfOrNull { it.updatedAt } ?: 0L) + 1)
-                // отметка должна быть на диске до записи операций; не подтвердилась — откат, операции не меняются
-                if (ops.isNotEmpty() && !prefs.startBaseChange("$old>$new>$stamp")) throw JournalNotSaved()
+                // отметка должна быть на диске до записи операций; не подтвердилась — откат, операции не меняются.
+                // Пишется и при пустой базе (число операций 0): иначе после отказа финальной записи на диске осталась бы
+                // старая валюта без отметки, а первая операция, сохранённая уже в новой валюте, после перезапуска
+                // оказалась бы с несовместимой валютой
+                if (!prefs.startBaseChange("$old>$new>$stamp>${ops.size}")) throw JournalNotSaved()
                 val earlier = sortedSetOf<String>()
                 val updated = ops.mapIndexed { i, o ->
                     if (i % 200 == 0) progress(i, ops.size)
@@ -165,6 +177,8 @@ object BaseCurrency {
     /**
      * Незавершённая смена (приложение закрылось между записью операций и записью новой валюты):
      * операции с меткой есть — транзакция записалась, ставим новую валюту; нет — операции не менялись, снимаем отметку.
+     * Отметка «старая>новая>метка>число»: при числе операций 0 пересчитывать было нечего — смена доводится всегда
+     * (операции, записанные после неё, уже посчитаны в новой валюте).
      */
     suspend fun recover(dao: MonetaDao, prefs: Prefs) {
         // в этом запуске операции записаны, а валюта на диске не подтверждена: в памяти процесса — верная
@@ -174,8 +188,9 @@ object BaseCurrency {
         if (j.isEmpty()) return
         val p = j.split('>')
         val stamp = p.getOrNull(2)?.toLongOrNull()
-        if (p.size != 3 || stamp == null) { prefs.clearBaseChange(); return }
-        val committed = dao.operationsOnce().any { it.updatedAt == stamp }
+        val count = p.getOrNull(3)?.toIntOrNull()
+        if (p.size !in 3..4 || stamp == null || (p.size == 4 && count == null)) { prefs.clearBaseChange(); return }
+        val committed = count == 0 || dao.operationsOnce().any { it.updatedAt == stamp }
         if (committed && prefs.baseCurrency == p[0]) { if (!prefs.finishBaseChange(p[1])) unconfirmed = p[1] }
         // операции не записывались: снять отметку. Не подтвердилась — не страшно: на диске останется отметка без
         // операций с меткой, и при следующем запуске она снова будет снята

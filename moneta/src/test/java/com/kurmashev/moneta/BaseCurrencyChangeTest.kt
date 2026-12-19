@@ -257,7 +257,7 @@ class BaseCurrencyChangeTest {
         val stamp = 5_000L
         val o = op(100.0, "USD", 100.0, day1, usd)
         dao.upsertOperation(o.copy(amountBase = 50_000.0, rate = 500.0, updatedAt = stamp))   // транзакция записалась
-        assertTrue(prefs.startBaseChange("USD>KZT>$stamp"))
+        assertTrue(prefs.startBaseChange("USD>KZT>$stamp>1"))
         BaseCurrency.recover(dao, prefs)
         assertEquals("KZT", prefs.baseCurrency)
         assertEquals("", prefs.baseChange)
@@ -270,7 +270,7 @@ class BaseCurrencyChangeTest {
     @Test fun restartBeforeCommit_cancelsChange() = runBlocking {
         setup()
         val o = op(100.0, "USD", 100.0, day1, usd); dao.upsertOperation(o)
-        assertTrue(prefs.startBaseChange("USD>KZT>5000"))
+        assertTrue(prefs.startBaseChange("USD>KZT>5000>1"))
         BaseCurrency.recover(dao, prefs)
         assertEquals("USD", prefs.baseCurrency)
         assertEquals("", prefs.baseChange)
@@ -378,5 +378,49 @@ class BaseCurrencyChangeTest {
         val disk = prefsAfterRestart("restart3")
         assertEquals("KZT", disk.baseCurrency); assertEquals("", disk.baseChange)
         assertEquals(50_000.0, dao.operationById(o.id)!!.amountBase, 1e-6)
+    }
+
+    /**
+     * Повторная проверка 19.12.2026 (df7dc63e): пустая база → USD меняется на KZT → финальная запись настроек не
+     * подтверждена → владелец сохраняет первую операцию обычным путём экрана ввода → процесс завершается до повторной
+     * записи. После перезапуска (настройки — с диска) операция и основная валюта должны быть согласованы.
+     */
+    @Test fun emptyBase_prefsWriteFails_thenFirstOperation_consistentAfterRestart() = runBlocking {
+        setup()                                              // счета есть, операций нет
+        val day = System.currentTimeMillis()
+        dao.upsertRates(listOf(RateEntity(Rates.day(day), "KZT", 500.0)))
+        assertTrue(dao.operationsOnce().isEmpty())
+        assertTrue(prefs.finishBaseChange("USD"))
+        val r = GoogleSync.exclusive { BaseCurrency.apply(dao, prefs, "USD", "KZT") { breakPrefsDisk() } }
+        assertTrue("не Done", r is BaseCurrency.Outcome.Unconfirmed)
+        assertEquals("в памяти — новая валюта", "KZT", prefs.baseCurrency)
+
+        // Первая операция — шаги экрана «Добавить» (AddScreen.save): валюта из памяти, курс счёта к ней,
+        // сумма в основной = round(amount × rate × 100) / 100, затем TagsToSubs.place и upsertOperation
+        val base = prefs.baseCurrency
+        val accCur = usd.currency
+        val rate = if (accCur != base) Rates.rate(dao, day, accCur, base, network = false)!! else 1.0
+        val amount = 20.0
+        val draft = OperationEntity(type = OpType.EXPENSE, amount = amount, currency = accCur,
+            amountBase = Math.round(amount * rate * 100) / 100.0, rate = rate, accountId = usd.id, categoryId = food.id,
+            date = day, rateManual = false, updatedAt = System.currentTimeMillis())
+        val saved = TagsToSubs.place(dao, draft).also { dao.upsertOperation(it) }
+        assertEquals("сумма в основной посчитана в KZT", 10_000.0, saved.amountBase, 1e-6)
+        val snap = snapshotDisk()                            // процесс завершился до повторной записи настроек
+
+        // перезапуск: память процесса потеряна, настройки — с диска
+        prefsDir.setWritable(true)
+        BaseCurrency.unconfirmed = null
+        val disk = prefsAfterRestart("restart4", snap)
+        assertTrue("на диске — отметка смены и при пустой базе", disk.baseChange.startsWith("USD>KZT>"))
+        BaseCurrency.recoverAtStart({ dao }, disk)
+        assertEquals("основная валюта после перезапуска", "KZT", disk.baseCurrency)
+        assertEquals("", disk.baseChange)
+        assertTrue(diskText("restart4").contains("<string name=\"base\">KZT</string>"))
+        val o = dao.operationById(saved.id)!!
+        assertEquals("операция не пересчитывалась", saved, o)
+        // согласованность: сумма в основной = сумма × курс валюты операции к основной валюте на диске
+        assertEquals(o.amount * Rates.rate(dao, o.date, o.currency, disk.baseCurrency, network = false)!!, o.amountBase, 1e-6)
+        assertConsistent(o)
     }
 }
