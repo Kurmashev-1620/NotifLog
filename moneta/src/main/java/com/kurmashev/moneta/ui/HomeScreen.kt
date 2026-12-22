@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -700,10 +701,16 @@ private fun CategoryRow(
 
 /** Строка операции: сумма в валюте покупки + «≈» в основной, если валюта другая */
 @Composable
-fun OpRow(o: OperationEntity, c: CategoryEntity?, subtitle: String, onClick: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun OpRow(o: OperationEntity, c: CategoryEntity?, subtitle: String, onRepeat: ((String) -> Unit)? = null, onClick: () -> Unit) {
+    // долгое нажатие — «Повторить»: открывает заполненную новую операцию, сама ничего не записывает
+    val repeat = onRepeat?.takeIf { QuickInput.canRepeat(o) }
+    val hView = androidx.compose.ui.platform.LocalView.current
     val base = MonetaApp.instance.prefs.baseCurrency
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .combinedClickable(onLongClickLabel = if (repeat != null) "Повторить операцию" else null,
+                onLongClick = repeat?.let { r -> { Haptic.tick(hView); r(o.id) } }, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

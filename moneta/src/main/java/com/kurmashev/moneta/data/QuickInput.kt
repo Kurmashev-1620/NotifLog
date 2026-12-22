@@ -39,6 +39,28 @@ object QuickInput {
             .sortedWith(compareByDescending<Template> { key(it.comment).startsWith(q) }.thenByDescending { it.times }.thenByDescending { it.last })
             .take(limit)
     }
+
+    /** «Повторить»: чем заполнить форму новой операции. null в полях — владелец выбирает сам */
+    data class Repeat(val type: String, val amount: Double?, val accountId: String?, val categoryId: String?, val comment: String,
+                      val manualRate: Double?, val sameDay: Boolean, val tripId: String?)
+
+    /** Повторить можно обычный расход или доход; возврат (отрицательная сумма) — это часть другой покупки */
+    fun canRepeat(o: OperationEntity): Boolean = !o.deleted && o.amount > 0 && (o.type == OpType.EXPENSE || o.type == OpType.INCOME)
+
+    /**
+     * Копия для формы: сумма, счёт, категория и заметка — как в исходной; дата — сейчас.
+     * Чек, уведомление банка, строка импорта и технические метки не переносятся: они принадлежат исходной операции.
+     * Ручной курс и поездка — только в тот же день: на другой день у них своё значение (курс дня, даты поездки).
+     * Счёт удалён или сменил валюту — сумму не подставляем, чтобы 64 ฿ не стали 64 ₸.
+     */
+    fun repeat(o: OperationEntity, accounts: List<AccountEntity>, cats: List<CategoryEntity>, now: Long = System.currentTimeMillis()): Repeat? {
+        if (!canRepeat(o)) return null
+        val acc = accounts.firstOrNull { it.id == o.accountId && !it.deleted && it.currency == o.currency }
+        val same = startOfDay(o.date) == startOfDay(now)
+        return Repeat(o.type, o.amount.takeIf { acc != null }, acc?.id,
+            o.categoryId.takeIf { id -> cats.any { it.id == id && !it.deleted && it.type == o.type } }, o.comment,
+            o.rate.takeIf { same && o.rateManual && acc != null }, same, o.tripId.takeIf { same })
+    }
 }
 
 /**
