@@ -10,6 +10,8 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import com.kurmashev.moneta.data.*
 import com.kurmashev.moneta.ui.AddScreen
 import com.kurmashev.moneta.ui.OpRow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Before
@@ -21,7 +23,9 @@ import org.robolectric.annotation.Config
 
 /** «Повторить операцию» (1.7.29): копия для формы и запись второй такой же операции. Данные вымышленные. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+// Как в CollectionScreenTest: с фоновой работой MonetaApp Compose в тесте не «успокаивается», поэтому приложение простое,
+// а MonetaApp создаётся без onCreate — только база и настройки
+@Config(sdk = [34], application = android.app.Application::class)
 class RepeatOperationTest {
     @get:Rule val compose = createComposeRule()
 
@@ -35,7 +39,17 @@ class RepeatOperationTest {
 
     @Before fun setUp() {
         WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext())
-        MonetaApp.instance.prefs.baseCurrency = "THB"
+        val app = MonetaApp()
+        android.content.ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", android.content.Context::class.java)
+            .apply { isAccessible = true }.invoke(app, ApplicationProvider.getApplicationContext<android.content.Context>())
+        MonetaApp::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, app)
+        app.prefs.baseCurrency = "THB"
+    }
+
+    /** Store — один на все тесты и может помнить базу предыдущего теста: кладём данные прямо в его поток */
+    private fun <T> put(flow: StateFlow<T>, v: T) {
+        val f = flow.javaClass.declaredFields.first { StateFlow::class.java.isAssignableFrom(it.type) }.apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST") (f.get(flow) as MutableStateFlow<T>).value = v
     }
 
     @Test fun sameDay_everythingCopied() {
@@ -75,6 +89,7 @@ class RepeatOperationTest {
         val src = op.copy(amountBase = 64.0, rate = 1.0, rateManual = false, tripId = null, receiptId = "r1", importKey = "k1",
             tags = "#тест", source = Source.PUSH, date = System.currentTimeMillis() - 1000)
         runBlocking { dao.upsertAccount(cash); cats.forEach { dao.upsertCategory(it) }; dao.upsertOperation(src) }
+        put(Store.accounts, listOf(cash)); put(Store.categories, cats); put(Store.trips, emptyList()); put(Store.ops, listOf(src))
         var done = false
         compose.setContent { AddScreen(initialType = OpType.EXPENSE, editId = null, copyId = "o1", onDone = { done = true }) }
         compose.waitUntil(10_000) { try { compose.onNodeWithText("Линия").assertExists(); true } catch (_: AssertionError) { false } }
