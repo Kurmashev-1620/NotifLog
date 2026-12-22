@@ -61,6 +61,9 @@ fun AddScreen(
     onReceipt: (String) -> Unit = {},
     onPushLog: (String) -> Unit = {},
     onCollectionBuy: (() -> Unit)? = null,
+    /** «Повторить»: новая операция, заполненная как эта */
+    copyId: String? = null,
+    onRepeat: ((String) -> Unit)? = null,
     onDone: () -> Unit
 ) {
     val dao = MonetaApp.dao
@@ -114,6 +117,18 @@ fun AddScreen(
                 if (o.currency != base) { rateText = Rates.format(o.rate); exactRate = o.rate }
                 rateEdited = o.rateManual
                 tripId = o.tripId; tripTouched = true
+            }
+        } else if (copyId != null) {
+            // форма заполнена — клавиатуру не открываем, остаётся нажать «Добавить»
+            val o = dao.operationsOnce().firstOrNull { it.id == copyId }
+            val r = o?.let { QuickInput.repeat(it, dao.accountsOnce(), dao.categoriesOnce()) }
+            if (r == null) Toast.makeText(ctx, "Эту операцию нельзя повторить", Toast.LENGTH_SHORT).show()
+            else {
+                type = r.type; categoryId = r.categoryId; comment = r.comment
+                r.accountId?.let { accountId = it }
+                r.amount?.let { expr = money(it).replace(" ", "") }
+                r.manualRate?.let { rateText = Rates.format(it); exactRate = it; rateEdited = true }
+                if (r.sameDay) { tripId = r.tripId; tripTouched = true }
             }
         } else try { amountFocus.requestFocus() } catch (_: Exception) {}
     }
@@ -261,8 +276,15 @@ fun AddScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onDone) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-                    Text(if (editing != null) "Изменение операции" else "Новая операция", color = C.Text,
+                    Text(if (editing != null) "Изменение операции" else if (copyId != null) "Повтор операции" else "Новая операция", color = C.Text,
                         fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    editing?.let { e -> if (onRepeat != null && QuickInput.canRepeat(e)) IconButton({
+                        // повторяется сохранённая операция — несохранённые правки молча не теряем
+                        val dirty = type != e.type || categoryId != e.categoryId || accountId != e.accountId || date != e.date ||
+                            comment != e.comment || tripId != e.tripId || amount == null || kotlin.math.abs(amount - e.amount) >= 0.005 ||
+                            rateEdited != e.rateManual || (rateEdited && rateText != Rates.format(e.rate))
+                        if (dirty) Toast.makeText(ctx, "Сначала сохраните изменения", Toast.LENGTH_SHORT).show() else onRepeat(e.id)
+                    }) { Icon(Icons.Filled.ContentCopy, "Повторить операцию", tint = C.Gold) } }
                     // FIN-001: корзина только открывает подтверждение, удаление — после «Удалить»
                     if (editing != null) IconButton({ askDelete = true }) { Icon(Icons.Filled.DeleteOutline, "Удалить", tint = C.Expense) }
                 }
@@ -334,7 +356,7 @@ fun AddScreen(
                 }
 
                 // ---- UX-003: быстрый ввод — частые покупки. Нажатие только заполняет форму, записывает «Сохранить» ----
-                if (editId == null) {
+                if (editId == null && copyId == null) {
                     val tpl = remember(allOps, type, cats) {
                         QuickInput.templates(allOps, type).filter { t -> cats.any { it.id == t.categoryId && !it.deleted } }
                     }

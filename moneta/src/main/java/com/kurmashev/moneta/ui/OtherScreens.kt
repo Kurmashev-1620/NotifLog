@@ -45,7 +45,7 @@ fun ScreenTitle(text: String) {
 // ======================= Операции (лента по дням) =======================
 
 @Composable
-fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}) {
+fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}, onRepeat: ((String) -> Unit)? = null) {
     val dao = MonetaApp.dao
     val ops by Store.ops.collectAsState()
     val cats by Store.categories.collectAsState()
@@ -184,7 +184,7 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
                             if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = ZC.Divider, thickness = 1.dp)
                             if (x is OperationEntity) {
                                 val sub = listOfNotNull(accMap[x.accountId]?.name, x.comment.ifBlank { null }).joinToString(" · ")
-                                OpRow(x, catMap[x.categoryId], sub) { onEdit(x.id) }
+                                OpRow(x, catMap[x.categoryId], sub, onRepeat) { onEdit(x.id) }
                             } else if (x is TransferEntity) TransferRow(x, accMap) { onTransfer(x.id) }
                         }
                     }

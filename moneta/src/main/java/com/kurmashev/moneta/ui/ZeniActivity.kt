@@ -166,7 +166,7 @@ private val TABS = listOf(
 )
 
 /** Добавление операции; cat/acc — подставить категорию и счёт, from/to — какой период сейчас открыт */
-const val ADD_ROUTE = "add/{type}?cat={cat}&acc={acc}&from={from}&to={to}"
+const val ADD_ROUTE = "add/{type}?cat={cat}&acc={acc}&from={from}&to={to}&copy={copy}"
 
 @Composable
 fun AppRoot() {
@@ -238,7 +238,7 @@ fun AppRoot() {
             composable("candles") { CandlesScreen { nav.popBackStack() }
             }
             composable("trip") {
-                TripScreen(onBack = { nav.popBackStack() }, onEdit = { id -> nav.navigate("edit/$id") })
+                TripScreen(onBack = { nav.popBackStack() }, onEdit = { id -> nav.navigate("edit/$id") }, onRepeat = { id -> nav.navigate("add/EXPENSE?copy=$id") })
             }
             composable(
                 "cat/{id}/{p}/{off}/{cur}?direct={direct}",
@@ -257,7 +257,8 @@ fun AppRoot() {
                     onBack = { nav.popBackStack() },
                     onEdit = { id -> nav.navigate("edit/$id") },
                     onAdd = { type, cat, from, to -> nav.navigate("add/$type?cat=$cat&from=$from&to=$to") },
-                    direct = a.getBoolean("direct")
+                    direct = a.getBoolean("direct"),
+                    onRepeat = { id -> nav.navigate("add/EXPENSE?copy=$id") }
                 )
             }
             composable("import") { ImportScreen(onBack = { nav.popBackStack() }) }
@@ -269,7 +270,8 @@ fun AppRoot() {
                     onOp = { id -> nav.navigate("edit/$id") }, onTransfer = { id -> nav.navigate("transfer/$id") })
             }
             composable("ops") {
-                OperationsScreen(onEdit = { id -> nav.navigate("edit/$id") }, onTransfer = { id -> nav.navigate("transfer/$id") })
+                OperationsScreen(onEdit = { id -> nav.navigate("edit/$id") }, onTransfer = { id -> nav.navigate("transfer/$id") },
+                    onRepeat = { id -> nav.navigate("add/EXPENSE?copy=$id") })
             }
             composable("scan") { ScanScreen(onOpen = { id -> nav.navigate("receipt/$id") }, onDups = { nav.navigate("receipt-dups") }) }
             composable("receipt-dups") { ReceiptDupScreen(onBack = { nav.popBackStack() }, onOpen = { id -> nav.navigate("receipt/$id") }) }
@@ -282,6 +284,7 @@ fun AppRoot() {
                 AccountScreen(it.arguments?.getString("id") ?: "", onBack = { nav.popBackStack() },
                     onEdit = { id -> nav.navigate("edit/$id") }, onTransfer = { id -> nav.navigate("transfer/$id") },
                     onAdd = { acc -> nav.navigate("add/EXPENSE?acc=$acc") },
+                    onRepeat = { id -> nav.navigate("add/EXPENSE?copy=$id") },
                     onNewTransfer = { nav.navigate("transfer/new:${it.arguments?.getString("id") ?: ""}") })
             }
             composable("more") {
@@ -346,12 +349,13 @@ fun AppRoot() {
                 navArgument("cat") { type = NavType.StringType; defaultValue = "" },
                 navArgument("acc") { type = NavType.StringType; defaultValue = "" },
                 navArgument("from") { type = NavType.LongType; defaultValue = 0L },
-                navArgument("to") { type = NavType.LongType; defaultValue = 0L }
+                navArgument("to") { type = NavType.LongType; defaultValue = 0L },
+                navArgument("copy") { type = NavType.StringType; defaultValue = "" }
             )) {
                 val a = it.arguments
                 val t = a?.getString("type") ?: "EXPENSE"
                 if (t == "TRANSFER") TransferScreen(null, onType = { ty -> nav.navigate("add/$ty") { popUpTo(ADD_ROUTE) { inclusive = true } } }) { nav.popBackStack() }
-                else AddScreen(initialType = t, editId = null,
+                else AddScreen(initialType = t, editId = null, copyId = a?.getString("copy")?.ifEmpty { null },
                     presetCategory = a?.getString("cat")?.ifEmpty { null }, presetAccount = a?.getString("acc")?.ifEmpty { null },
                     viewFrom = a?.getLong("from") ?: 0L, viewTo = a?.getLong("to") ?: 0L,
                     onCategories = { nav.navigate("categories/$t") },
@@ -370,7 +374,10 @@ fun AppRoot() {
             composable("edit/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
                 AddScreen(initialType = "EXPENSE", editId = it.arguments?.getString("id"),
                     onCategories = { nav.navigate("categories/EXPENSE") }, onReceipt = { r -> nav.navigate("receipt/$r") },
-                    onPushLog = { l -> nav.navigate("push-log/$l") }, onDone = { nav.popBackStack() })
+                    onPushLog = { l -> nav.navigate("push-log/$l") },
+                    // после «Добавить» — сразу к списку, а не к исходной операции
+                    onRepeat = { id -> nav.navigate("add/EXPENSE?copy=$id") { popUpTo("edit/{id}") { inclusive = true } } },
+                    onDone = { nav.popBackStack() })
             }
         }
     }

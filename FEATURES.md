@@ -35,6 +35,7 @@
 | Защиты: кешбэк, одноразовые пароли, двойное подтверждение, дубли, однозначная склейка переводов | `push/*`, `data/AppDb.kt` | тесты (`BankSafetyTest`) |
 | Подкатегории с главной по ID, «Без подкатегории» (UI-010) | `ui/HomeScreen.kt`, `ui/CategoryScreen.kt` | телефон |
 | Icon Studio: библиотека иконок, формы, цвета, свои фото | `ui/IconStudio.kt`, `ui/IconLibrary.kt`, `data/IconLook.kt` | тесты, телефон частично |
+| Повтор операции: кнопка в операции и долгое нажатие в списке → заполненная форма на сегодня | `data/QuickInput.kt` (`repeat`), `ui/AddScreen.kt`, `ui/HomeScreen.kt` (`OpRow`) | тесты (`RepeatOperationTest`) |
 | Быстрый ввод и анимация сохранения | `data/QuickInput.kt`, `ui/SaveFeedback.kt` | тесты |
 | Уровни, XP, достижения, серии, задания | `data/Progress.kt`, `ui/ZeniScreens.kt` | тесты |
 | Дневник, метки назначения, календарь расходов | `data/Daily.kt`, `data/Purpose.kt`, `ui/ZeniScreens.kt` | тесты |

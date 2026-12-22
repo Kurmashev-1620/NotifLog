@@ -66,7 +66,7 @@ internal fun tzLabel(id: String?): String {
  * расходы до, во время и после поездки. Привязка новых операций — по режиму поездки (TripRules).
  */
 @Composable
-fun TripScreen(onBack: () -> Unit, onEdit: (String) -> Unit) {
+fun TripScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onRepeat: ((String) -> Unit)? = null) {
     val prefs = MonetaApp.instance.prefs
     val trips by Store.trips.collectAsState()
     val ops by Store.ops.collectAsState()
@@ -78,7 +78,7 @@ fun TripScreen(onBack: () -> Unit, onEdit: (String) -> Unit) {
     val root = remember(cats) { rootMap(cats) }
 
     live.firstOrNull { it.id == openId }?.let { t ->
-        TripDetail(t, onBack = { openId = null }, onEdit = onEdit)
+        TripDetail(t, onBack = { openId = null }, onEdit = onEdit, onRepeat = onRepeat)
         return
     }
 
@@ -133,7 +133,7 @@ fun TripScreen(onBack: () -> Unit, onEdit: (String) -> Unit) {
 }
 
 @Composable
-private fun TripDetail(t: TripEntity, onBack: () -> Unit, onEdit: (String) -> Unit) {
+private fun TripDetail(t: TripEntity, onBack: () -> Unit, onEdit: (String) -> Unit, onRepeat: ((String) -> Unit)? = null) {
     val dao = MonetaApp.dao
     val prefs = MonetaApp.instance.prefs
     val base = prefs.baseCurrency
@@ -265,7 +265,7 @@ private fun TripDetail(t: TripEntity, onBack: () -> Unit, onEdit: (String) -> Un
                         colors = CheckboxDefaults.colors(checkedColor = C.Gold, checkmarkColor = C.OnAccent, uncheckedColor = C.Dim))
                     Box(Modifier.weight(1f)) {
                         OpRow(o, catMap[o.categoryId], listOfNotNull(dayTitle(o.date).substringBefore(","), accMap[o.accountId]?.name,
-                            o.comment.ifBlank { null }).joinToString(" · ")) { if (selecting) { if (checked) sel.remove(o.id) else sel.add(o.id) } else onEdit(o.id) }
+                            o.comment.ifBlank { null }).joinToString(" · "), if (selecting) null else onRepeat) { if (selecting) { if (checked) sel.remove(o.id) else sel.add(o.id) } else onEdit(o.id) }
                     }
                 }
             }

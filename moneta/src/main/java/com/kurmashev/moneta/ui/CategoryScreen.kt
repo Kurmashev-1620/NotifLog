@@ -29,7 +29,8 @@ fun CategoryScreen(
     onBack: () -> Unit, onEdit: (String) -> Unit,
     onAdd: (type: String, categoryId: String, from: Long, to: Long) -> Unit = { _, _, _, _ -> },
     /** UI-010: только операции, записанные прямо в категорию («Без подкатегории») */
-    direct: Boolean = false
+    direct: Boolean = false,
+    onRepeat: ((String) -> Unit)? = null
 ) {
     val dao = MonetaApp.dao
     val base = MonetaApp.instance.prefs.baseCurrency
@@ -145,7 +146,7 @@ fun CategoryScreen(
             if (byAmount) {
                 // по сумме: от крупной к мелкой (без фильтра валюты — в основной валюте), с датой в подписи
                 items(list.sortedByDescending { kotlin.math.abs(if (filter == null) it.amountBase else it.amount) }, key = { "a${it.id}" }) { o ->   // свои ключи: режимы не «узнают» друг в друге первую строку
-                    OpRow(o, catMap[o.categoryId] ?: cat, dayTitle(startOfDay(o.date)) + " · " + subtitle(o)) { onEdit(o.id) }
+                    OpRow(o, catMap[o.categoryId] ?: cat, dayTitle(startOfDay(o.date)) + " · " + subtitle(o), onRepeat) { onEdit(o.id) }
                 }
             } else days.forEach { (day, l) ->
                 item(key = "d$day") {
@@ -153,7 +154,7 @@ fun CategoryScreen(
                         modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 4.dp))
                 }
                 items(l, key = { it.id }) { o ->
-                    OpRow(o, catMap[o.categoryId] ?: cat, subtitle(o)) { onEdit(o.id) }
+                    OpRow(o, catMap[o.categoryId] ?: cat, subtitle(o), onRepeat) { onEdit(o.id) }
                 }
             }
         }

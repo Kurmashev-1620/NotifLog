@@ -38,7 +38,8 @@ import com.kurmashev.moneta.data.*
 @Composable
 fun AccountScreen(
     accountId: String, onBack: () -> Unit, onEdit: (String) -> Unit, onTransfer: (String) -> Unit,
-    onAdd: (accountId: String) -> Unit, onNewTransfer: () -> Unit = {}
+    onAdd: (accountId: String) -> Unit, onNewTransfer: () -> Unit = {},
+    onRepeat: ((String) -> Unit)? = null
 ) {
     val base = MonetaApp.instance.prefs.baseCurrency
     val accounts by Store.accounts.collectAsState()
@@ -144,7 +145,7 @@ fun AccountScreen(
                         when (x) {
                             is OperationEntity -> {
                                 val c = catMap[x.categoryId]
-                                OpRow(x, c, listOfNotNull(c?.let { fullName(it, cats) }, x.comment.ifBlank { null }).joinToString(" · ")) { onEdit(x.id) }
+                                OpRow(x, c, listOfNotNull(c?.let { fullName(it, cats) }, x.comment.ifBlank { null }).joinToString(" · "), onRepeat) { onEdit(x.id) }
                             }
                             is TransferEntity -> TransferRow(x, accMap) { onTransfer(x.id) }
                         }
