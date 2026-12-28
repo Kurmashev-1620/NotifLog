@@ -30,8 +30,11 @@ import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -414,9 +417,11 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
     val log = remember(tick) { Progress.load(ctx) }
     val budgets by Store.budgets.collectAsState()
     val rates by Store.rates.collectAsState()
-    val st = remember(ops, cats, accounts, trips, receipts, rules, products, log, snapshot, budgets, rates) {
+    val inbox by remember { MonetaApp.dao.pushInbox() }.collectAsState(emptyList())
+    val st = remember(ops, cats, accounts, trips, receipts, rules, products, log, snapshot, budgets, rates, inbox) {
         Progress.compute(Progress.Input(ops, receipts, rules, products, accounts, trips, cats, log, now,
-            Progress.budgetMonths(budgets, ops, cats, rates, MonetaApp.instance.prefs.baseCurrency, now)), snapshot)
+            Progress.budgetMonths(budgets, ops, cats, rates, MonetaApp.instance.prefs.baseCurrency, now),
+            inbox = inbox.size, dupReviewed = com.kurmashev.moneta.data.DupDecisions.all().size), snapshot)
     }
     val view = androidx.compose.ui.platform.LocalView.current
     val set = log.settings
@@ -426,6 +431,7 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
         // Game 2.0: новые достижения показывает общая плашка поверх экрана (GameWatcher/GameOverlay)
     }
     var reconcile by remember { mutableStateOf(false) }
+    var showcase by remember { mutableStateOf(Progress.showcase(ctx)) }
 
     Column(Modifier.fillMaxSize().background(C.Bg)) {
         ZeniTop("Мой прогресс", null, onBack)
@@ -515,14 +521,9 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
             MonthReview(ops, cats, base, done = Progress.monthKey(now) in log.monthReviews) {
                 if (Progress.markMonthReview(ctx)) { toast = "Обзор месяца проведён: +${Progress.XP_MONTH} XP"; tick++ }
             }
-            // достижения
-            Text("Достижения", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            st.achievements.chunked(2).forEach { row ->
-                Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { a -> AchievementCard(a, Modifier.weight(1f).fillMaxHeight()) }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
-                }
-            }
+            // достижения (Game 2.0: витрина, ближайшее, фильтры, лестницы, секретные)
+            AchievementsBlock(st.achievements, showcase, set.showXp,
+                onPin = { id -> showcase = Progress.toggleShowcase(ctx, id) })
             GameSettingsCard(set) { Progress.setSettings(ctx, it); toast = null; tick++ }
             // как начисляется опыт
             if (set.showXp) Text("Как начисляется опыт", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -604,24 +605,135 @@ internal fun achievementIcon(id: String): androidx.compose.ui.graphics.vector.Im
     "insights" -> Icons.Filled.Insights
     "archive" -> Icons.Filled.Archive
     "savings" -> Icons.Filled.Savings
+    "list" -> Icons.Filled.FormatListNumbered
+    "event" -> Icons.Filled.Event
+    "currency" -> Icons.Filled.CurrencyExchange
+    "public" -> Icons.Filled.Public
+    "inbox" -> Icons.Filled.Inbox
+    "rule" -> Icons.Filled.Rule
+    "pizza" -> Icons.Filled.LocalPizza
+    "celebration" -> Icons.Filled.Celebration
+    "schedule" -> Icons.Filled.Schedule
+    "night" -> Icons.Filled.Nightlight
+    "sun" -> Icons.Filled.WbSunny
+    "coin" -> Icons.Filled.Toll
+    "coffee" -> Icons.Filled.LocalCafe
+    "cake" -> Icons.Filled.Cake
+    "search" -> Icons.Filled.ManageSearch
     else -> Icons.Filled.Star
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun AchievementCard(a: Progress.Achievement, modifier: Modifier) {
+private fun AchievementCard(a: Progress.Achievement, modifier: Modifier, pinned: Boolean = false, showXp: Boolean = true,
+                            onPin: ((String) -> Unit)? = null) {
     val col = rarityColor(a.rarity)
     val tint = if (a.done) col else C.Dim.copy(alpha = 0.6f)
+    val hidden = a.secret && !a.done
     Column(modifier.clip(RoundedCornerShape(Z.rCard)).background(C.Card)
-        .then(if (a.done) Modifier.border(1.dp, col.copy(alpha = 0.6f), RoundedCornerShape(Z.rCard)) else Modifier).padding(14.dp)) {
+        .then(if (a.done) Modifier.border(if (pinned) 2.dp else 1.dp, col.copy(alpha = if (pinned) 1f else 0.6f), RoundedCornerShape(Z.rCard)) else Modifier)
+        .then(if (a.done && onPin != null) Modifier.combinedClickable(onClick = {}, onLongClick = { onPin(a.id) }) else Modifier)
+        .padding(14.dp)) {
         Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = if (a.done) 0.18f else 0.10f)),
             contentAlignment = Alignment.Center) {
-            Icon(achievementIcon(a.icon), null, tint = tint, modifier = Modifier.size(24.dp))
+            Icon(if (hidden) Icons.Filled.Lock else achievementIcon(a.icon), null, tint = tint, modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.height(8.dp))
-        Text(a.title, color = if (a.done) C.Text else C.Dim, fontWeight = FontWeight.SemiBold)
-        Text(a.rarity.title, color = tint, fontSize = 11.sp)
-        Text(a.hint, color = C.Dim, fontSize = 12.sp)
-        if (!a.done && a.progress != null) Text(a.progress, color = C.Dim, fontSize = 11.sp)
+        Text(if (hidden) "???" else a.title, color = if (a.done) C.Text else C.Dim, fontWeight = FontWeight.SemiBold)
+        Text(a.rarity.title + (if (a.secret) " · секретное" else "") + (if (showXp) " · +${a.rarity.xp} XP" else ""), color = tint, fontSize = 11.sp)
+        Text(if (hidden) "Намёк: ${a.clue}" else a.hint, color = C.Dim, fontSize = 12.sp)
+        if (!a.done && !hidden && a.progress != null) Text(a.progress, color = C.Dim, fontSize = 11.sp)
+        if (pinned) Text("★ в витрине", color = col, fontSize = 11.sp)
+    }
+}
+
+/** Game 2.0: витрина, ближайшее достижение, фильтры, лестницы и остальные достижения */
+@Composable
+private fun AchievementsBlock(list: List<Progress.Achievement>, showcase: List<String>, showXp: Boolean, onPin: (String) -> Unit) {
+    var filter by rememberSaveable { mutableStateOf("all") }
+    Text("Достижения", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    // витрина
+    val pinned = showcase.mapNotNull { id -> list.firstOrNull { it.id == id && it.done } }
+    if (pinned.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        pinned.forEach { a ->
+            val col = rarityColor(a.rarity)
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(Z.rCard)).background(C.Card).border(2.dp, col, RoundedCornerShape(Z.rCard)).padding(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(achievementIcon(a.icon), null, tint = col, modifier = Modifier.size(30.dp))
+                Text(a.title, color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2)
+            }
+        }
+        repeat(Progress.SHOWCASE_MAX - pinned.size) { Spacer(Modifier.weight(1f)) }
+    }
+    Text(if (pinned.isEmpty()) "Удерживайте полученное достижение — оно попадёт в витрину (до трёх)"
+        else "Витрина: удерживайте достижение, чтобы добавить или убрать", color = C.Dim, fontSize = 11.sp)
+    // ближайшее
+    Progress.nearest(list)?.let { a ->
+        ZCard {
+            Text("Ближайшее достижение", color = C.Dim, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(achievementIcon(a.icon), null, tint = rarityColor(a.rarity), modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(a.title, color = C.Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("осталось ${a.need - a.have}", color = C.Gold, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(6.dp)); Bar(a.ratio)
+            Text(a.hint, color = C.Dim, fontSize = 12.sp)
+        }
+    }
+    // фильтры
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("all" to "Все", "done" to "Полученные", "ladders" to "Лестницы", "secret" to "Секретные").forEach { (k, t) ->
+            val on = filter == k
+            Text(t, color = if (on) C.OnAccent else C.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) C.Gold else C.Card).clickable { filter = k }
+                    .padding(horizontal = 14.dp, vertical = 7.dp))
+        }
+    }
+    val ladders = list.filter { it.group.startsWith("ladder:") }.groupBy { it.group.removePrefix("ladder:") }
+    if (filter == "all" || filter == "ladders") Progress.LADDERS.forEach { d -> ladders[d.key]?.let { LadderCard(d, it) } }
+    val rest = when (filter) {
+        "done" -> list.filter { it.done }
+        "secret" -> list.filter { it.secret }
+        "ladders" -> emptyList()
+        else -> list.filter { !it.group.startsWith("ladder:") }
+    }
+    rest.chunked(2).forEach { row ->
+        Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            row.forEach { a -> AchievementCard(a, Modifier.weight(1f).fillMaxHeight(), a.id in showcase, showXp, onPin) }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+/** Лестница: нынешняя ступень, пять отметок цветом редкости и путь до следующей */
+@Composable
+private fun LadderCard(d: Progress.LadderDef, tiers: List<Progress.Achievement>) {
+    val done = tiers.count { it.done }
+    val cur = tiers.lastOrNull { it.done }
+    val next = tiers.firstOrNull { !it.done }
+    ZCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val col = cur?.let { rarityColor(it.rarity) } ?: C.Dim
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(col.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                Icon(achievementIcon(d.icon), null, tint = col, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(d.name, color = C.Dim, fontSize = 12.sp)
+                Text(cur?.title ?: "Ещё не начато", color = if (cur != null) C.Text else C.Dim, fontWeight = FontWeight.SemiBold)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                tiers.forEach { t ->
+                    Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(if (t.done) rarityColor(t.rarity) else C.CardHi))
+                }
+            }
+        }
+        if (next != null) {
+            Spacer(Modifier.height(8.dp)); Bar(next.ratio)
+            Text("Следующая ступень ${done + 1} из 5: «${next.title}» · ${next.progress} · ${next.rarity.title.lowercase()}",
+                color = C.Dim, fontSize = 12.sp)
+        } else Text("Все пять ступеней пройдены", color = C.Income, fontSize = 12.sp)
     }
 }
 

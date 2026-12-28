@@ -77,7 +77,10 @@ object Progress {
         val log: Log,
         val now: Long = System.currentTimeMillis(),
         /** Прошедших месяцев, когда все бюджеты месяца были соблюдены (budgetMonths) */
-        val budgetMonths: Int = 0
+        val budgetMonths: Int = 0,
+        /** Game 2.0: уведомлений во «Входящих» (-1 — неизвестно) и разобранных подозрений на дубликат чека */
+        val inbox: Int = -1,
+        val dupReviewed: Int = 0
     )
 
     /**
@@ -103,7 +106,53 @@ object Progress {
     }
 
     data class Achievement(val id: String, val title: String, val hint: String, val done: Boolean, val progress: String? = null,
-                           val rarity: Rarity = Rarity.COMMON, val icon: String = "star")
+                           val rarity: Rarity = Rarity.COMMON, val icon: String = "star",
+                           /** Game 2.0: секретное — до получения скрыто, вместо описания намёк */
+                           val secret: Boolean = false, val clue: String = "",
+                           /** лестница ("ladder:<имя>") или раздел ("secret", "travel", "order", "base") */
+                           val group: String = "base", val have: Int = 0, val need: Int = 0) {
+        val ratio: Float get() = if (need <= 0) 0f else (have.toFloat() / need).coerceIn(0f, 1f)
+    }
+
+    /** Лестница: 5 ступеней, редкость растёт от обычной до мифической */
+    data class Tier(val id: String, val title: String, val need: Int)
+    val TIER_RARITY = listOf(Rarity.COMMON, Rarity.RARE, Rarity.EPIC, Rarity.LEGENDARY, Rarity.MYTHIC)
+
+    data class LadderDef(val key: String, val name: String, val icon: String, val unit: String, val tiers: List<Tier>)
+
+    /** 8 лестниц Game 2.0 (docs/ZENI-GAME-2.md §5.1); id прежних достижений сохранены */
+    val LADDERS = listOf(
+        LadderDef("streak", "Серия учёта", "fire", "дней подряд", listOf(Tier("streak3", "Разминка", 3), Tier("streak7", "Неделя учёта", 7),
+            Tier("streak30", "Точный учёт", 30), Tier("streak100", "Сотня Баффета", 100), Tier("streak365", "Оракул из Омахи", 365))),
+        LadderDef("ops", "Операции", "list", "операций", listOf(Tier("ops100", "Первая сотня", 100), Tier("ops1000", "Тысячник", 1000),
+            Tier("ops5000", "Биржевой маклер", 5000), Tier("ops10000", "Матрица", 10_000), Tier("ops25000", "Уолл-стрит никогда не спит", 25_000))),
+        LadderDef("receipts", "Чеки", "receipt", "чеков", listOf(Tier("rec1", "Первый чек", 1), Tier("rec10", "Чековая книжка", 10),
+            Tier("receipts", "Охотник за чеками", 100), Tier("rec500", "Налоговый инспектор", 500), Tier("rec1000", "Король чеков", 1000))),
+        LadderDef("products", "Коллекция", "box", "товаров", listOf(Tier("prod10", "Витрина", 10), Tier("products", "Коллекционер", 50),
+            Tier("prod200", "Индекс Доу-Джонса", 200), Tier("prod500", "S&P 500", 500), Tier("prod1000", "Весь рынок", 1000))),
+        LadderDef("rules", "Правила продавцов", "store", "правил", listOf(Tier("rules3", "Постоянный клиент", 3), Tier("shops", "Знаток магазинов", 20),
+            Tier("rules50", "Мерчендайзер", 50), Tier("rules100", "Ритейл-аналитик", 100), Tier("rules200", "Монополия", 200))),
+        LadderDef("wreview", "Обзоры недели", "explore", "обзоров", listOf(Tier("wrev1", "Первый взгляд", 1), Tier("explorer", "Финансовый исследователь", 10),
+            Tier("wrev26", "Полгода в фокусе", 26), Tier("wrev52", "Годовой отчёт", 52), Tier("wrev104", "Moneyball", 104))),
+        LadderDef("mreview", "Обзоры месяца", "insights", "обзоров", listOf(Tier("mrev1", "Итоги месяца", 1), Tier("mrev6", "Полугодие", 6),
+            Tier("analyst", "Аналитик", 12), Tier("mrev24", "Два годовых отчёта", 24), Tier("mrev60", "Пятилетка", 60))),
+        LadderDef("days", "Дни с записями", "event", "дней", listOf(Tier("days30", "Месяц учёта", 30), Tier("days100", "Сто дней", 100),
+            Tier("archive", "Архивариус", 365), Tier("days1000", "Тысяча и одна ночь", 1000), Tier("days3650", "Десятилетие", 3650)))
+    )
+
+    fun ladder(d: LadderDef, value: Int): List<Achievement> = d.tiers.mapIndexed { i, t ->
+        Achievement(t.id, t.title, "${d.name}: ${t.need} ${d.unit}", value >= t.need, "${minOf(value, t.need)} из ${t.need}",
+            TIER_RARITY[i], d.icon, group = "ladder:${d.key}", have = minOf(value, t.need), need = t.need)
+    }
+
+    private val KOPECK = 100.0
+    private fun hourOf(ms: Long): Int? {
+        val c = Calendar.getInstance().apply { timeInMillis = ms }
+        // дата без времени (полночь ровно) — время записи неизвестно
+        if (c.get(Calendar.HOUR_OF_DAY) == 0 && c.get(Calendar.MINUTE) == 0 && c.get(Calendar.SECOND) == 0) return null
+        return c.get(Calendar.HOUR_OF_DAY)
+    }
+    private fun has(text: String, vararg words: String) = words.any { text.contains(it, ignoreCase = true) }
     /** Задание: period — «2026-12-12» (день), «2026-W50» (неделя) или «2026-12» (месяц); засчитывается один раз за период */
     data class Task(val id: String, val title: String, val hint: String, val xp: Int, val have: Int, val need: Int,
                     val period: String = "", val scope: String = WEEK) {
@@ -261,26 +310,77 @@ object Progress {
         val fullRecDay = log.reconciles.filter { it.endsWith("|ok") }.groupBy { it.substringBefore("|") }
             .any { e -> e.value.map { it.split("|")[1] }.toSet().size >= visibleAcc && visibleAcc > 0 }
         val streak = streak(recorded, i.now)
+        val catById = i.categories.associateBy { it.id }
+        val recById = i.receipts.associateBy { it.id }
+        fun text(o: OperationEntity) = o.comment + " " + (catById[o.categoryId]?.name ?: "") + " " + (o.receiptId?.let { recById[it]?.store } ?: "")
+        val expenses = all.filter { it.type == OpType.EXPENSE && it.amount > 0 }
+        val cal = Calendar.getInstance()
+        fun md(ms: Long): Pair<Int, Int> { cal.timeInMillis = ms; return cal.get(Calendar.MONTH) to cal.get(Calendar.DAY_OF_MONTH) }
+        val hours = all.mapNotNull { hourOf(it.date) }
+        val firstMd = first?.let { md(it) }
+        val coffee = expenses.count { has(text(it), "кофе", "coffee", "латте", "капучино", "starbucks") }
+        val countries = i.trips.filter { !it.deleted }.map { it.country.trim().lowercase() }.filter { it.isNotEmpty() }.toSet().size
+        val currencies = expenses.map { it.currency }.toSet().size
+        // «Ноль неразобранных»: завершённый месяц с 10+ расходами, где у всех есть категория
+        val curMonth = monthKey(i.now)
+        val cleanMonth = expenses.groupBy { monthKey(it.date) }.any { (m, l) ->
+            m != curMonth && l.size >= 10 && uncategorized(l, i.categories).isEmpty()
+        }
         val ach = listOf(
             Achievement("first", "Первый шаг", "Первая операция", all.isNotEmpty(), icon = "flag"),
-            Achievement("streak7", "Неделя учёта", "7 дней учёта подряд", streak.best >= 7, "${minOf(streak.best, 7)} из 7", icon = "fire"),
-            Achievement("trip", "Путешественник", "Учёт первой поездки", i.trips.any { !it.deleted } && tripOps, icon = "flight"),
-            Achievement("receipts", "Охотник за чеками", "100 чеков", rec.size >= 100, "${minOf(rec.size, 100)} из 100", Rarity.RARE, "receipt"),
-            Achievement("products", "Коллекционер", "50 известных товаров", i.products >= 50, "${minOf(i.products, 50)} из 50", Rarity.RARE, "box"),
+            Achievement("trip", "Путешественник", "Учёт первой поездки", i.trips.any { !it.deleted } && tripOps, icon = "flight", group = "travel"),
             Achievement("month", "Под контролем", "Записи в 20 днях одного месяца", (byMonth.values.maxOrNull() ?: 0) >= 20,
-                "${minOf(byMonth.values.maxOrNull() ?: 0, 20)} из 20", Rarity.RARE, "calendar"),
-            Achievement("shops", "Знаток магазинов", "20 правил для продавцов", i.rules >= 20, "${minOf(i.rules, 20)} из 20", Rarity.RARE, "store"),
-            Achievement("exact", "Без ошибок", "Все счета совпали с банком в один день", fullRecDay, rarity = Rarity.RARE, icon = "verified"),
-            Achievement("explorer", "Финансовый исследователь", "10 обзоров недели", log.weekReviews.size >= 10,
-                "${minOf(log.weekReviews.size, 10)} из 10", Rarity.EPIC, "explore"),
-            Achievement("budget", "Мастер бюджета", "Месяц в рамках всех бюджетов", i.budgetMonths >= 1,
+                "${minOf(byMonth.values.maxOrNull() ?: 0, 20)} из 20", Rarity.RARE, "calendar", have = minOf(byMonth.values.maxOrNull() ?: 0, 20), need = 20),
+            Achievement("exact", "Без ошибок", "Все счета совпали с банком в один день", fullRecDay, rarity = Rarity.RARE, icon = "verified", group = "order"),
+            Achievement("budget", "Правило №1: не теряй деньги", "Месяц в рамках всех бюджетов", i.budgetMonths >= 1,
                 rarity = Rarity.RARE, icon = "savings"),
-            Achievement("streak30", "Точный учёт", "30 дней учёта подряд", streak.best >= 30, "${minOf(streak.best, 30)} из 30", Rarity.EPIC, "bolt"),
-            Achievement("analyst", "Аналитик", "12 месячных обзоров", log.monthReviews.size >= 12, "${minOf(log.monthReviews.size, 12)} из 12",
-                Rarity.EPIC, "insights"),
-            Achievement("archive", "Архивариус", "Год финансовой истории", first != null && i.now - first >= 365 * Daily.DAY,
-                rarity = Rarity.LEGENDARY, icon = "archive")
-        )
+            // путешествия и порядок
+            Achievement("currencies5", "Полиглот валют", "Траты в 5 валютах", currencies >= 5, "${minOf(currencies, 5)} из 5", Rarity.RARE,
+                "currency", group = "travel", have = minOf(currencies, 5), need = 5),
+            Achievement("countries5", "Кочевник", "Поездки в 5 стран", countries >= 5, "${minOf(countries, 5)} из 5", Rarity.EPIC,
+                "public", group = "travel", have = minOf(countries, 5), need = 5),
+            Achievement("inbox0", "Чистый лист", "Во «Входящих» ничего не ждёт — все уведомления разобраны", i.inbox == 0 && all.size >= 10,
+                icon = "inbox", group = "order"),
+            Achievement("nouncat", "Ноль неразобранных", "Целый месяц без операций без категории", cleanMonth, rarity = Rarity.RARE,
+                icon = "rule", group = "order"),
+            // секретные и календарные
+            Achievement("pizza", "Bitcoin Pizza Day", "Пицца 22 мая — в этот день 2010 года за две пиццы отдали 10 000 биткоинов",
+                expenses.any { md(it.date) == (4 to 22) && has(text(it), "пицц", "pizza") }, rarity = Rarity.RARE, icon = "pizza",
+                secret = true, clue = "Есть день, когда пицца стоила миллионы", group = "secret"),
+            Achievement("fri13", "Пятница, 13-е", "Запись в пятницу 13-го", all.any { cal.timeInMillis = it.date
+                cal.get(Calendar.DAY_OF_MONTH) == 13 && cal.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY }, icon = "event",
+                secret = true, clue = "Не все боятся этого дня", group = "secret"),
+            Achievement("newyear", "Новогодний учёт", "Запись 31 декабря или 1 января", all.any { md(it.date).let { d -> d == (11 to 31) || d == (0 to 1) } },
+                icon = "celebration", secret = true, clue = "На стыке годов", group = "secret"),
+            Achievement("feb29", "29 февраля", "Запись в високосный день", all.any { md(it.date) == (1 to 29) }, rarity = Rarity.RARE,
+                icon = "event", secret = true, clue = "Раз в четыре года", group = "secret"),
+            Achievement("hours24", "Деньги никогда не спят", "Записи в каждый из 24 часов суток", hours.toSet().size >= 24, rarity = Rarity.EPIC,
+                icon = "schedule", secret = true, clue = "Уолл-стрит не знает выходных", group = "secret"),
+            Achievement("night", "Ночная смена", "10 записей между полуночью и 5 утра", hours.count { it < 5 } >= 10, icon = "night",
+                secret = true, clue = "Когда все спят", group = "secret"),
+            Achievement("early", "Ранняя пташка", "10 записей с 5 до 7 утра", hours.count { it in 5..6 } >= 10, icon = "sun",
+                secret = true, clue = "Кто рано встаёт…", group = "secret"),
+            Achievement("kopeck", "Копейка рубль бережёт", "Записана трата меньше 100", expenses.any { it.amountBase > 0 && it.amountBase < KOPECK },
+                icon = "coin", secret = true, clue = "Мелочь, а приятно", group = "secret"),
+            Achievement("latte", "Эффект латте", "30 записанных покупок кофе", coffee >= 30, rarity = Rarity.RARE, icon = "coffee",
+                secret = true, clue = "Маленькие ежедневные траты", group = "secret", have = minOf(coffee, 30), need = 30),
+            Achievement("zenibday", "С днём рождения, ZENI", "Запись в годовщину первой операции",
+                first != null && firstMd != null && all.any { it.date - first >= 360 * Daily.DAY && md(it.date) == firstMd }, rarity = Rarity.RARE,
+                icon = "cake", secret = true, clue = "Годовщина", group = "secret"),
+            Achievement("sherlock", "Шерлок", "Разобрано подозрение на дубликат чека", i.dupReviewed > 0, icon = "search",
+                secret = true, clue = "Элементарно", group = "secret")
+        ) + LADDERS.flatMap { d ->
+            ladder(d, when (d.key) {
+                "streak" -> streak.best
+                "ops" -> all.count { it.amount != 0.0 }
+                "receipts" -> rec.size
+                "products" -> i.products
+                "rules" -> i.rules
+                "wreview" -> log.weekReviews.size
+                "mreview" -> log.monthReviews.size
+                else -> recordedDays(i.ops, log.noSpend).count { it <= startOfDay(i.now) }
+            })
+        }
         // Game 2.0: полученное достижение не пропадает, даже если данные потом изменились (seen — уже полученные);
         // каждое даёт опыт по редкости
         val achAll = ach.map { if (!it.done && it.id in log.seen) it.copy(done = true) else it }
@@ -334,6 +434,21 @@ object Progress {
         return done.filter { it.id !in seen }
     }
     fun markSeen(ctx: Context, id: String) = add(ctx, "seen", id)
+
+    /** Game 2.0: витрина — до 3 выбранных полученных достижений, по порядку добавления */
+    const val SHOWCASE_MAX = 3
+    fun showcase(ctx: Context): List<String> = (prefs(ctx).getString("showcase", "") ?: "").split(',').filter { it.isNotBlank() }
+    /** Добавить или убрать из витрины; при полной витрине самое старое уступает место */
+    fun toggleShowcase(ctx: Context, id: String): List<String> {
+        val cur = showcase(ctx).toMutableList()
+        if (!cur.remove(id)) { cur.add(id); while (cur.size > SHOWCASE_MAX) cur.removeAt(0) }
+        prefs(ctx).edit().putString("showcase", cur.joinToString(",")).apply()
+        return cur
+    }
+
+    /** Ближайшее достижение: не полученное, не секретное, с наибольшей долей пройденного */
+    fun nearest(list: List<Achievement>): Achievement? =
+        list.filter { !it.done && !it.secret && it.need > 0 && it.have > 0 }.maxByOrNull { it.ratio }
 
     /** Последний показанный уровень (для плашки «новый уровень»); 0 — ещё не показывали (переход на Game 2.0) */
     fun lastLevel(ctx: Context): Int = prefs(ctx).getInt("lastLevel", 0)

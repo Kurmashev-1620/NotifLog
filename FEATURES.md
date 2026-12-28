@@ -37,7 +37,7 @@
 | Icon Studio: библиотека иконок, формы, цвета, свои фото | `ui/IconStudio.kt`, `ui/IconLibrary.kt`, `data/IconLook.kt` | тесты, телефон частично |
 | Повтор операции: кнопка в операции и долгое нажатие в списке → заполненная форма на сегодня | `data/QuickInput.kt` (`repeat`), `ui/AddScreen.kt`, `ui/HomeScreen.kt` (`OpRow`) | тесты (`RepeatOperationTest`) |
 | Быстрый ввод и анимация сохранения | `data/QuickInput.kt`, `ui/SaveFeedback.kt` | тесты |
-| Уровни (1000, кривая А), ранги каждые 50 уровней, XP, достижения с опытом по редкости, серии, задания; плашки поверх экрана и праздник ранга — `docs/ZENI-GAME-2.md` | `data/Progress.kt`, `data/GameFx.kt`, `ui/GameOverlay.kt`, `ui/ZeniScreens.kt` | тесты (`GameLevelsTest`); вид плашек — телефон |
+| Уровни (1000, кривая А), ранги каждые 50 уровней, XP, достижения с опытом по редкости (8 лестниц по 5 ступеней, секретные, витрина), серии, задания; плашки поверх экрана и праздник ранга — `docs/ZENI-GAME-2.md` | `data/Progress.kt`, `data/GameFx.kt`, `ui/GameOverlay.kt`, `ui/ZeniScreens.kt` | тесты (`GameLevelsTest`, `GameLaddersTest`); вид плашек — телефон |
 | Дневник, метки назначения, календарь расходов | `data/Daily.kt`, `data/Purpose.kt`, `ui/ZeniScreens.kt` | тесты |
 | Итоги периода (Wrapped) с экспортом картинки | `data/Wrapped.kt`, `ui/WrappedScreen.kt` | тесты |
 | Коллекция товаров и магазинов, история цен | `knowledge/ZeniCollection.kt`, `ui/CollectionScreen.kt` | тесты |

@@ -22,7 +22,7 @@ class GameLevelsTest {
     @Before fun setUp() { ctx = ApplicationProvider.getApplicationContext(); Progress.clear(ctx) }
 
     private fun at(y: Int, m0: Int, d: Int) = Calendar.getInstance().apply { clear(); set(y, m0, d, 12, 0) }.timeInMillis
-    private fun op(date: Long) = OperationEntity(type = OpType.EXPENSE, amount = 10.0, currency = "KZT", amountBase = 10.0,
+    private fun op(date: Long) = OperationEntity(type = OpType.EXPENSE, amount = 500.0, currency = "KZT", amountBase = 500.0,
         accountId = "a", categoryId = "food", date = date)
     private fun input(ops: List<OperationEntity>, now: Long) =
         Progress.Input(ops, emptyList(), 0, 0, listOf(acc), emptyList(), listOf(food), Progress.load(ctx), now)
