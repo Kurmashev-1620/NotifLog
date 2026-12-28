@@ -419,7 +419,6 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
     val rates by Store.rates.collectAsState()
     val inbox by remember { MonetaApp.dao.pushInbox() }.collectAsState(emptyList())
     val transfers by Store.transfers.collectAsState()
-    val balances by Store.balances.collectAsState()
     val st = remember(ops, cats, accounts, trips, receipts, rules, products, log, snapshot, budgets, rates, inbox, transfers, balances) {
         val bstats = Progress.budgetStats(budgets, ops, cats, rates, MonetaApp.instance.prefs.baseCurrency, now)
         Progress.compute(Progress.Input(ops, receipts, rules, products, accounts, trips, cats, log, now,
