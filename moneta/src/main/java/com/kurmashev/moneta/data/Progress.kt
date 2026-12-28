@@ -17,14 +17,33 @@ object Progress {
     const val XP_WEEK = 30       // финансовый обзор недели (раз в неделю)
     const val XP_MONTH = 50      // финансовый обзор месяца (раз в месяц)
 
-    val LEVELS = listOf(0 to "Новичок", 100 to "Наблюдатель", 300 to "Исследователь", 700 to "Аналитик",
-        1500 to "Финансовый стратег", 3000 to "Мастер финансов", 6000 to "Архитектор капитала")
+    /**
+     * Game 2.0 (ТЗ 28.12.2026, docs/ZENI-GAME-2.md, кривая А): 1000 уровней. Переход с уровня n на n+1 стоит
+     * round(10 + 0.053·n^1.3) XP: первые уровни — каждый день, тысячный — годы учёта (~193 тыс. XP всего).
+     */
+    const val MAX_LEVEL = 1000
+    fun levelCost(n: Int): Int = Math.round(10 + 0.053 * Math.pow(n.toDouble(), 1.3)).toInt()
+    /** FROM[n] — сколько опыта нужно, чтобы быть на уровне n (FROM[1] = 0) */
+    private val FROM: IntArray = IntArray(MAX_LEVEL + 1).also { a -> for (n in 2..MAX_LEVEL) a[n] = a[n - 1] + levelCost(n - 1) }
+    fun xpFor(level: Int): Int = FROM[level.coerceIn(1, MAX_LEVEL)]
+
+    /** Ранги — каждые 50 уровней; название уровня = ранг */
+    val RANKS = listOf(1 to "Стажёр", 50 to "Копилка", 100 to "Кассир", 150 to "Бухгалтер", 200 to "Аудитор", 250 to "Брокер",
+        300 to "Трейдер", 350 to "Аналитик Уолл-стрит", 400 to "Портфельный управляющий", 450 to "Инвестор квадранта I",
+        500 to "Бык Уолл-стрит", 550 to "Голубая фишка", 600 to "Хедж-фонд", 650 to "Магнат", 700 to "Кит",
+        750 to "Золотой запас", 800 to "Центробанк", 850 to "Скрудж", 900 to "Оракул из Омахи",
+        950 to "Хозяин денежного потока", 1000 to "Легенда ZENI")
+    fun rankIndex(level: Int): Int = RANKS.indexOfLast { level >= it.first }.coerceAtLeast(0)
+    fun rankName(level: Int): String = RANKS[rankIndex(level)].second
+    /** Следующий ранг: (уровень, название) или null на 1000-м */
+    fun nextRank(level: Int): Pair<Int, String>? = RANKS.getOrNull(rankIndex(level) + 1)
 
     data class Level(val number: Int, val name: String, val from: Int, val to: Int?)
 
     fun level(xp: Int): Level {
-        val i = LEVELS.indexOfLast { xp >= it.first }.coerceAtLeast(0)
-        return Level(i + 1, LEVELS[i].second, LEVELS[i].first, LEVELS.getOrNull(i + 1)?.first)
+        var lo = 1; var hi = MAX_LEVEL
+        while (lo < hi) { val mid = (lo + hi + 1) / 2; if (FROM[mid] <= xp) lo = mid else hi = mid - 1 }
+        return Level(lo, rankName(lo), FROM[lo], if (lo < MAX_LEVEL) FROM[lo + 1] else null)
     }
 
     /** То, что хранится вне данных; ключи периодов — «2026-W50», «2026-12», дни — начало дня */
@@ -43,7 +62,9 @@ object Progress {
     data class Settings(val showXp: Boolean = true, val tasks: Boolean = true, val anim: Boolean = true)
 
     /** GAME-003: редкость достижения */
-    enum class Rarity(val title: String) { COMMON("Обычное"), RARE("Редкое"), EPIC("Эпическое"), LEGENDARY("Легендарное") }
+    enum class Rarity(val title: String, val xp: Int) {
+        COMMON("Обычное", 25), RARE("Редкое", 75), EPIC("Эпическое", 200), LEGENDARY("Легендарное", 500), MYTHIC("Мифическое", 1000)
+    }
 
     data class Input(
         val ops: List<OperationEntity>,
@@ -99,8 +120,12 @@ object Progress {
         val achievements: List<Achievement>, val tasks: List<Task>, val lines: List<XpLine>, val week: String,
         val historyDays: Int = 0,                      // дней с записями из импорта
         val historyOps: Int = 0,                       // операций из импорта (опыт по тем же правилам, что и новые)
-        val streak: Streak = Streak(0, 0, 0, false)
-    )
+        val streak: Streak = Streak(0, 0, 0, false),
+        val achXp: Int = 0                             // Game 2.0: опыт за полученные достижения (входит в xp)
+    ) {
+        /** Опыт за сами записи, сверки, обзоры и задания — без достижений */
+        val dataXp get() = xp - achXp
+    }
 
     /** Итог анализа истории — показывается до начисления */
     data class HistoryReport(val ops: Int, val days: Int, val from: Long?, val to: Long?, val xp: Int,
@@ -118,6 +143,7 @@ object Progress {
     }
 
     const val HISTORY = "История из прежнего приложения"
+    const val ACH_LINE = "Достижения"
 
     fun realOps(ops: List<OperationEntity>) = ops.filter { !it.deleted && it.source != Source.IMPORT && it.amount != 0.0 }
     fun confirmed(r: List<ReceiptEntity>) = r.filter { !it.deleted && it.status == ReceiptStatus.CONFIRMED }
@@ -255,7 +281,13 @@ object Progress {
             Achievement("archive", "Архивариус", "Год финансовой истории", first != null && i.now - first >= 365 * Daily.DAY,
                 rarity = Rarity.LEGENDARY, icon = "archive")
         )
-        return State(xp, level(xp), streak.days, rec.size, ach, tasks, lines, wk, historyDays, hist.size, streak)
+        // Game 2.0: полученное достижение не пропадает, даже если данные потом изменились (seen — уже полученные);
+        // каждое даёт опыт по редкости
+        val achAll = ach.map { if (!it.done && it.id in log.seen) it.copy(done = true) else it }
+        val achXp = achAll.filter { it.done }.sumOf { it.rarity.xp }
+        val allLines = lines + XpLine(ACH_LINE, achXp, 1)
+        val total = xp + achXp
+        return State(total, level(total), streak.days, rec.size, achAll, tasks, allLines, wk, historyDays, hist.size, streak, achXp)
     }
 
     // ----- хранение (настройки «game») -----
@@ -302,6 +334,10 @@ object Progress {
         return done.filter { it.id !in seen }
     }
     fun markSeen(ctx: Context, id: String) = add(ctx, "seen", id)
+
+    /** Последний показанный уровень (для плашки «новый уровень»); 0 — ещё не показывали (переход на Game 2.0) */
+    fun lastLevel(ctx: Context): Int = prefs(ctx).getInt("lastLevel", 0)
+    fun setLastLevel(ctx: Context, level: Int) = prefs(ctx).edit().putInt("lastLevel", level).apply()
 
     private fun add(ctx: Context, key: String, value: String): Boolean {
         val p = prefs(ctx); val set = p.getStringSet(key, emptySet())!!.toMutableSet()
