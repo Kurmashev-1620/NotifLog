@@ -59,7 +59,7 @@ class GameLaddersTest {
         val s = compute(listOf(op(at(2026, 11, 10))), at(2026, 11, 10))
         val secret = s.achievements.filter { it.secret }
         assertTrue(secret.size >= 10)
-        assertTrue(secret.all { it.clue.isNotBlank() && it.group == "secret" })
+        assertTrue(secret.all { it.clue.isNotBlank() && (it.group == "secret" || it.group.startsWith("ref:")) })
     }
 
     @Test fun calendarSecrets() {

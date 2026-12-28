@@ -122,7 +122,8 @@ class GameBlockTest {
         val s2 = Progress.compute(input(week, now))
         val fresh = Progress.newlyUnlocked(ctx, s2)
         // Game 2.0: серия — лестница, 7 дней открывают и «Разминку» (3), и «Неделю учёта» (7)
-        assertEquals(setOf("streak3", "streak7"), fresh.map { it.id }.toSet())
+        // одинаковая трата 7 дней подряд открывает ещё и секретный «День сурка» (этап 3)
+        assertEquals(setOf("streak3", "streak7", "groundhog"), fresh.map { it.id }.toSet())
         fresh.forEach { Progress.markSeen(ctx, it.id) }
         assertTrue(Progress.newlyUnlocked(ctx, s2).isEmpty())
     }
