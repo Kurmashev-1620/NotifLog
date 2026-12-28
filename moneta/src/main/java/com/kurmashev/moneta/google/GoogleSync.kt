@@ -261,17 +261,24 @@ object GoogleSync {
             dao.upsertAccount(a); allAcc[a.id] = a; if (!closed) accs.add(a); changes++
         }
         val catRows = read(token, id, "'${SheetRows.CATEGORIES}'!A2:K")
+        // дубль — тот же ID или тот же тип + название + родитель: одинаковые подкатегории у разных родителей
+        // (Здоровье › 7-Eleven и Продукты › 7-Eleven) импортируются обе. Родитель проставляется вторым проходом,
+        // поэтому для только что добавленных берём его название из листа
+        val sheetParent = HashMap<String, String>()
+        fun parentNameOf(c: CategoryEntity): String =
+            sheetParent[c.id] ?: c.parentId?.let { pid -> cats.firstOrNull { it.id == pid }?.name } ?: ""
         for (r in catRows) {
             val cid = SheetRows.str(r.getOrNull(0)); val name = SheetRows.str(r.getOrNull(1))
             val type = SheetRows.typeFrom(SheetRows.str(r.getOrNull(2)))
-            if (name.isEmpty() || cid in goneCat || cats.any { it.id == cid || (it.type == type && it.name.equals(name, true)) }) continue
+            val pName = SheetRows.str(r.getOrNull(5))
+            if (name.isEmpty() || cid in goneCat || CatMatch.sheetDuplicate(cats, ::parentNameOf, cid, type, name, pName)) continue
             val color = SheetRows.str(r.getOrNull(4)).removePrefix("#").toLongOrNull(16)?.let { it or 0xFF000000 } ?: 0xFF9AA5A0
             val c = CategoryEntity(
                 id = cid.ifEmpty { newId() }, name = name, type = type,
                 icon = SheetRows.str(r.getOrNull(3)).ifEmpty { Importer.guessIcon(name) }, color = color,
                 sort = SheetRows.num(r.getOrNull(10))?.toInt() ?: 0
             )
-            dao.upsertCategory(c); cats.add(c); changes++
+            dao.upsertCategory(c); cats.add(c); sheetParent[c.id] = pName; changes++
         }
         // Родитель (подкатегории) — по названию из колонки «Родитель», только если у категории его ещё нет
         for (r in catRows) {
@@ -293,12 +300,13 @@ object GoogleSync {
             return a
         }
 
-        suspend fun category(name: String, type: String): CategoryEntity {
-            cats.firstOrNull { it.type == type && it.name.equals(name.trim(), true) }?.let { return it }
-            val c = CategoryEntity(name = name.trim().ifEmpty { "Другое" }, type = type, icon = Importer.guessIcon(name),
-                color = PALETTE_FALLBACK[cats.size % PALETTE_FALLBACK.size])
-            dao.upsertCategory(c); cats.add(c)
-            return c
+        /** Категория строки: H — название, Q — основная категория (CatMatch); недостающее создаётся, ничего не объединяется */
+        suspend fun category(name: String, root: String, type: String, current: CategoryEntity?): CategoryEntity {
+            val pick = CatMatch.resolve(cats, type, name, root, current) { n ->
+                CategoryEntity(name = n, type = type, icon = Importer.guessIcon(n), color = PALETTE_FALLBACK[cats.size % PALETTE_FALLBACK.size])
+            }
+            pick.created.forEach { dao.upsertCategory(it); cats.add(it) }
+            return pick.cat
         }
 
         // Поездки: добавляем отсутствующие из списка вверху листа «Путешествия»
@@ -344,7 +352,9 @@ object GoogleSync {
                 else -> account(accName, curCell)
             }
             val cur = curCell.ifEmpty { acc.currency }
-            val cat = category(SheetRows.str(r.getOrNull(7)), type)
+            // столбец Q (светлое оформление) — основная категория; Q в хеш строки не входит (OPS_W = 12)
+            val cat = category(SheetRows.str(r.getOrNull(7)), SheetRows.str(r.getOrNull(16)), type,
+                existing?.categoryId?.let { cid -> cats.firstOrNull { it.id == cid } })
             val (amountBase, rate) = baseAmount(amount, cur, base, SheetRows.num(r.getOrNull(6)), SheetRows.num(r.getOrNull(5)), existing)
             val op = (existing ?: OperationEntity(
                 id = oid.ifEmpty { newId() }, type = type, amount = amount, currency = cur, amountBase = amountBase,
