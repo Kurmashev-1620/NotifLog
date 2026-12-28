@@ -420,14 +420,10 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
     }
     val view = androidx.compose.ui.platform.LocalView.current
     val set = log.settings
-    var unlocked by remember { mutableStateOf<Progress.Achievement?>(null) }
     LaunchedEffect(st) {
         val got = Progress.claimTasks(ctx, st)
         if (got > 0) { toast = if (set.showXp) "Задание выполнено: +$got XP" else "Задание выполнено"; tick++ }
-        if (Appearance.game && unlocked == null) Progress.newlyUnlocked(ctx, st).firstOrNull()?.let { a ->
-            if (set.anim) { unlocked = a; Haptic.success(view) }
-            else { Progress.markSeen(ctx, a.id); toast = "Новое достижение: «${a.title}»" }
-        }
+        // Game 2.0: новые достижения показывает общая плашка поверх экрана (GameWatcher/GameOverlay)
     }
     var reconcile by remember { mutableStateOf(false) }
 
@@ -456,6 +452,9 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
                         Text("УРОВЕНЬ ${st.level.number}", color = C.Dim, fontSize = 11.sp, letterSpacing = 0.6.sp)
                         Text(st.level.name, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Text(st.level.to?.let { "${st.xp} / $it XP" } ?: "${st.xp} XP", color = C.Gold, fontSize = 13.sp)
+                        Progress.nextRank(st.level.number)?.let { (lv, name) ->
+                            Text("Следующий ранг — «$name» на $lv-м уровне", color = C.Dim, fontSize = 12.sp)
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -463,7 +462,7 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
                 val frac = if (to == null) 1f else ((st.xp - st.level.from).toFloat() / (to - st.level.from)).coerceIn(0f, 1f)
                 Bar(frac)
                 Spacer(Modifier.height(6.dp))
-                Text(if (to == null) "Высший уровень" else "До следующего уровня — ${to - st.xp} XP", color = C.Dim, fontSize = 12.sp)
+                Text(if (to == null) "Высший уровень — Легенда ZENI" else "До ${st.level.number + 1}-го уровня — ${to - st.xp} XP · всего уровней ${Progress.MAX_LEVEL}", color = C.Dim, fontSize = 12.sp)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf("${st.days}" to "Дней учёта", "${st.receipts}" to "Чеков",
@@ -545,7 +544,6 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
             Spacer(Modifier.navigationBarsPadding().height(16.dp))
         }
     }
-    unlocked?.let { a -> UnlockDialog(a) { Progress.markSeen(ctx, a.id); unlocked = null; tick++ } }
     if (reconcile) ReconcileDialog(accounts.filter { !it.hidden }, balances, onDone = { msg -> toast = msg; tick++ }) { reconcile = false }
 }
 
@@ -584,14 +582,15 @@ private fun dayWord(n: Int): String {
     return when { m10 == 1 && m100 != 11 -> "день"; m10 in 2..4 && m100 !in 12..14 -> "дня"; else -> "дней" }
 }
 
-private fun rarityColor(r: Progress.Rarity): Color = when (r) {
+internal fun rarityColor(r: Progress.Rarity): Color = when (r) {
     Progress.Rarity.COMMON -> Color(0xFF3FB68B)
     Progress.Rarity.RARE -> Color(0xFF4A90E2)
     Progress.Rarity.EPIC -> Color(0xFF9B6BDF)
     Progress.Rarity.LEGENDARY -> Color(0xFFE0A93B)
+    Progress.Rarity.MYTHIC -> Color(0xFFFF5C8A)
 }
 
-private fun achievementIcon(id: String): androidx.compose.ui.graphics.vector.ImageVector = when (id) {
+internal fun achievementIcon(id: String): androidx.compose.ui.graphics.vector.ImageVector = when (id) {
     "flag" -> Icons.Filled.Flag
     "fire" -> Icons.Filled.LocalFireDepartment
     "flight" -> Icons.Filled.Flight
@@ -624,34 +623,6 @@ private fun AchievementCard(a: Progress.Achievement, modifier: Modifier) {
         Text(a.hint, color = C.Dim, fontSize = 12.sp)
         if (!a.done && a.progress != null) Text(a.progress, color = C.Dim, fontSize = 11.sp)
     }
-}
-
-/** Короткая анимация получения достижения (GAME-003); выключается в настройках прогресса */
-@Composable
-private fun UnlockDialog(a: Progress.Achievement, onDone: () -> Unit) {
-    val scale = remember { androidx.compose.animation.core.Animatable(0.6f) }
-    LaunchedEffect(a.id) {
-        scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 300f))
-    }
-    val col = rarityColor(a.rarity)
-    AlertDialog(onDismissRequest = onDone, containerColor = C.Sheet,
-        confirmButton = { TextButton(onDone) { Text("Отлично", color = C.Gold) } },
-        title = null,
-        text = {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(84.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-                    .clip(RoundedCornerShape(24.dp)).background(col.copy(alpha = 0.2f)).border(2.dp, col, RoundedCornerShape(24.dp)),
-                    contentAlignment = Alignment.Center) {
-                    Icon(achievementIcon(a.icon), null, tint = col, modifier = Modifier.size(44.dp))
-                }
-                Spacer(Modifier.height(12.dp))
-                Text("Новое достижение", color = C.Dim, fontSize = 12.sp)
-                Text(a.title, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Text(a.rarity.title, color = col, fontSize = 13.sp)
-                Spacer(Modifier.height(4.dp))
-                Text(a.hint, color = C.Dim, fontSize = 13.sp, textAlign = TextAlign.Center)
-            }
-        })
 }
 
 @Composable

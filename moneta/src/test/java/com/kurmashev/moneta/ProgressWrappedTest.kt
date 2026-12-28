@@ -36,10 +36,11 @@ class ProgressWrappedTest {
         Progress.Input(ops, receipts, rules, 0, listOf(acc), emptyList(), cats, Progress.load(ctx), now)
 
     @Test fun levels() {
-        assertEquals("Новичок", Progress.level(0).name)
-        assertEquals(2, Progress.level(100).number)
-        assertEquals("Финансовый стратег", Progress.level(2450).name)
-        assertNull(Progress.level(9000).to)
+        // Game 2.0: 1000 уровней, кривая А
+        assertEquals("Стажёр", Progress.level(0).name)
+        assertEquals(2, Progress.level(10).number)
+        assertEquals("Аналитик Уолл-стрит", Progress.level(21885).name)
+        assertNull(Progress.level(1_000_000).to)
     }
 
     @Test fun xp_isDerivedFromData_noGainFromDeleteOrImport() {
@@ -48,7 +49,7 @@ class ProgressWrappedTest {
         val base = listOf(a, b, op(50.0, "food", d, source = Source.IMPORT), op(70.0, "food", d, deleted = true))
         val r = ReceiptEntity(date = d, store = "Magnum", total = 300.0, currency = "KZT", accountId = "a", imagePath = "", itemsJson = "[]")
         val s1 = Progress.compute(input(base, listOf(r), rules = 1))
-        assertEquals(2 * 5 + 15 + 15, s1.xp)
+        assertEquals(2 * 5 + 15 + 15, s1.dataXp)
         // удалить и записать ту же операцию заново — опыт тот же
         val again = base.map { if (it.id == "x1") it.copy(deleted = true) else it } + a.copy(id = "x2")
         assertEquals(s1.xp, Progress.compute(input(again, listOf(r), rules = 1)).xp)
@@ -60,14 +61,14 @@ class ProgressWrappedTest {
             op(30.0, "food", d2, source = Source.IMPORT), op(1.0, "food", d2, source = Source.IMPORT, deleted = true),
             op(40.0, "food", at(2026, 11, 8)))
         val off = Progress.compute(input(ops))
-        assertEquals(5, off.xp); assertEquals(3, off.historyOps)
+        assertEquals(5, off.dataXp); assertEquals(3, off.historyOps)
         val r = Progress.analyzeHistory(ops, off)
-        assertEquals(3, r.ops); assertEquals(2, r.days); assertEquals(15, r.xp); assertEquals(20, r.xpAfter)
+        assertEquals(3, r.ops); assertEquals(2, r.days); assertEquals(15, r.xp); assertEquals(20 + off.achXp, r.xpAfter)
         assertEquals(d1, r.from)
         Progress.setHistory(ctx, true)
-        assertEquals(5 + 3 * Progress.XP_OP, Progress.compute(input(ops)).xp)   // по тем же правилам, что и новые
+        assertEquals(5 + 3 * Progress.XP_OP, Progress.compute(input(ops)).dataXp)   // по тем же правилам, что и новые
         Progress.setHistory(ctx, false)
-        assertEquals(5, Progress.compute(input(ops)).xp)
+        assertEquals(5, Progress.compute(input(ops)).dataXp)
     }
 
     @Test fun reviewsAndReconcile_countOncePerPeriod() {
@@ -75,7 +76,7 @@ class ProgressWrappedTest {
         assertTrue(Progress.markWeekReview(ctx, now)); assertFalse(Progress.markWeekReview(ctx, now + 3600_000))
         assertTrue(Progress.markReconcile(ctx, "a", true, now)); assertFalse(Progress.markReconcile(ctx, "a", true, now + 60_000))
         val s = Progress.compute(input(listOf(op(10.0, "food", now)), now = now))
-        assertEquals(5 + Progress.XP_WEEK + Progress.XP_RECONCILE, s.xp)
+        assertEquals(5 + Progress.XP_WEEK + Progress.XP_RECONCILE, s.dataXp)
         assertTrue(s.achievements.first { it.id == "exact" }.done)
         assertTrue(s.tasks.first { it.id == "review" }.done)
         // задание засчитывается один раз

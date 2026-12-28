@@ -61,7 +61,7 @@ class GameBlockTest {
         assertEquals(3, st.streak.current)
         assertEquals(3, st.days)                                                 // «дней учёта» = дни с записями + отметки, как в серии
         assertEquals(st.streak.days, st.days)
-        assertEquals(5 + 5, st.xp)                                               // отметка опыта не даёт
+        assertEquals(5 + 5, st.dataXp)                                               // отметка опыта не даёт
         Progress.unmarkNoSpend(ctx, at(2026, 11, 10))
         assertEquals(2, Progress.compute(input(ops, now)).streak.current)
     }
@@ -113,7 +113,7 @@ class GameBlockTest {
         val now = at(2026, 11, 12)
         val ops = listOf(op(10.0, now))
         val s = Progress.compute(input(ops, now))
-        assertTrue(Progress.Rarity.values().all { r -> s.achievements.any { it.rarity == r } })
+        assertTrue(Progress.Rarity.values().filter { it != Progress.Rarity.MYTHIC }.all { r -> s.achievements.any { it.rarity == r } })
         assertEquals(s.achievements.size, s.achievements.map { it.id }.toSet().size)
         // первый запуск: старые достижения без анимации
         assertTrue(Progress.newlyUnlocked(ctx, s).isEmpty())

@@ -382,6 +382,9 @@ fun AppRoot() {
         }
     }
     SaveBanner(Modifier.align(Alignment.Center))
+    // Game 2.0: достижения, уровни и ранги всплывают поверх любого экрана
+    GameWatcher()
+    GameOverlay { nav.navigate("progress") { launchSingleTop = true } }
     }
 }
 
