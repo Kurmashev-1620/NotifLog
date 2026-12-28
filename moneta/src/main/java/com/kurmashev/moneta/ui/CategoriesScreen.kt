@@ -177,6 +177,19 @@ fun CategoryDialog(
                         }
                     }
                 }
+                // Game 2.0: пассивный доход — для достижений Кийосаки («Богатый папа», «Квадрант I», «Выход из крысиных бегов»)
+                if (cat != null && type == com.kurmashev.moneta.data.OpType.INCOME) {
+                    var passive by remember { mutableStateOf(cat.id in com.kurmashev.moneta.data.Progress.passiveCats(ctx, cats)) }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Пассивный доход", color = C.Text, fontSize = 14.sp)
+                            Text("Проценты, кэшбэк, дивиденды, аренда — для достижений", color = C.Dim, fontSize = 11.sp)
+                        }
+                        Switch(passive, { v -> passive = v; com.kurmashev.moneta.data.Progress.setPassive(ctx, cat.id, v) },
+                            colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold))
+                    }
+                }
                 // Подкатегории (только у категории верхнего уровня)
                 if (parentId == null) {
                     Spacer(Modifier.height(10.dp))
