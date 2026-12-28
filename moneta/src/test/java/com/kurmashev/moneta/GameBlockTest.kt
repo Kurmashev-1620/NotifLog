@@ -113,7 +113,7 @@ class GameBlockTest {
         val now = at(2026, 11, 12)
         val ops = listOf(op(10.0, now))
         val s = Progress.compute(input(ops, now))
-        assertTrue(Progress.Rarity.values().filter { it != Progress.Rarity.MYTHIC }.all { r -> s.achievements.any { it.rarity == r } })
+        assertTrue(Progress.Rarity.values().all { r -> s.achievements.any { it.rarity == r } })
         assertEquals(s.achievements.size, s.achievements.map { it.id }.toSet().size)
         // первый запуск: старые достижения без анимации
         assertTrue(Progress.newlyUnlocked(ctx, s).isEmpty())
@@ -121,8 +121,9 @@ class GameBlockTest {
         val week = (6..12).map { op(10.0, at(2026, 11, it)) }
         val s2 = Progress.compute(input(week, now))
         val fresh = Progress.newlyUnlocked(ctx, s2)
-        assertEquals(listOf("streak7"), fresh.map { it.id })
-        Progress.markSeen(ctx, "streak7")
+        // Game 2.0: серия — лестница, 7 дней открывают и «Разминку» (3), и «Неделю учёта» (7)
+        assertEquals(setOf("streak3", "streak7"), fresh.map { it.id }.toSet())
+        fresh.forEach { Progress.markSeen(ctx, it.id) }
         assertTrue(Progress.newlyUnlocked(ctx, s2).isEmpty())
     }
 

@@ -65,7 +65,8 @@ fun GameWatcher() {
     val trips by Store.trips.collectAsState()
     val budgets by Store.budgets.collectAsState()
     val rates by Store.rates.collectAsState()
-    LaunchedEffect(ops, cats, accounts, trips, budgets, rates) {
+    val inbox by remember { MonetaApp.dao.pushInbox() }.collectAsState(emptyList())
+    LaunchedEffect(ops, cats, accounts, trips, budgets, rates, inbox.size) {
         if (!Appearance.game || ops.isEmpty()) return@LaunchedEffect
         delay(1500)
         val st = withContext(Dispatchers.Default) {
@@ -74,7 +75,8 @@ fun GameWatcher() {
             val products = try { MonetaApp.instance.db.kn().productCount() } catch (_: Exception) { 0 }
             val now = System.currentTimeMillis()
             Progress.compute(Progress.Input(ops, receipts, rules, products, accounts, trips, cats, Progress.load(ctx), now,
-                Progress.budgetMonths(budgets, ops, cats, rates, MonetaApp.instance.prefs.baseCurrency, now)))
+                Progress.budgetMonths(budgets, ops, cats, rates, MonetaApp.instance.prefs.baseCurrency, now),
+                inbox = inbox.size, dupReviewed = com.kurmashev.moneta.data.DupDecisions.all().size))
         }
         val newly = Progress.newlyUnlocked(ctx, st)
         newly.forEach { Progress.markSeen(ctx, it.id) }
