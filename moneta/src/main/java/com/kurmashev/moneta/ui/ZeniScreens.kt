@@ -418,10 +418,16 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
     val budgets by Store.budgets.collectAsState()
     val rates by Store.rates.collectAsState()
     val inbox by remember { MonetaApp.dao.pushInbox() }.collectAsState(emptyList())
-    val st = remember(ops, cats, accounts, trips, receipts, rules, products, log, snapshot, budgets, rates, inbox) {
+    val transfers by Store.transfers.collectAsState()
+    val balances by Store.balances.collectAsState()
+    val st = remember(ops, cats, accounts, trips, receipts, rules, products, log, snapshot, budgets, rates, inbox, transfers, balances) {
+        val bstats = Progress.budgetStats(budgets, ops, cats, rates, MonetaApp.instance.prefs.baseCurrency, now)
         Progress.compute(Progress.Input(ops, receipts, rules, products, accounts, trips, cats, log, now,
             Progress.budgetMonths(budgets, ops, cats, rates, MonetaApp.instance.prefs.baseCurrency, now),
-            inbox = inbox.size, dupReviewed = com.kurmashev.moneta.data.DupDecisions.all().size), snapshot)
+            inbox = inbox.size, dupReviewed = com.kurmashev.moneta.data.DupDecisions.all().size,
+            transfers = transfers, balancesBase = balancesInBase(accounts, balances, rates, MonetaApp.instance.prefs.baseCurrency),
+            base = MonetaApp.instance.prefs.baseCurrency, passive = Progress.passiveCats(ctx, cats),
+            budgetEdge = bstats.first, budgetStop = bstats.second), snapshot)
     }
     val view = androidx.compose.ui.platform.LocalView.current
     val set = log.settings
@@ -620,6 +626,26 @@ internal fun achievementIcon(id: String): androidx.compose.ui.graphics.vector.Im
     "coffee" -> Icons.Filled.LocalCafe
     "cake" -> Icons.Filled.Cake
     "search" -> Icons.Filled.ManageSearch
+    "trending" -> Icons.Filled.TrendingUp
+    "trendingdown" -> Icons.Filled.TrendingDown
+    "rocket" -> Icons.Filled.RocketLaunch
+    "work" -> Icons.Filled.Work
+    "handyman" -> Icons.Filled.Handyman
+    "domain" -> Icons.Filled.Domain
+    "waves" -> Icons.Filled.Waves
+    "gold" -> Icons.Filled.Diamond
+    "crypto" -> Icons.Filled.CurrencyBitcoin
+    "wolf" -> Icons.Filled.Pets
+    "pen" -> Icons.Filled.Edit
+    "speed" -> Icons.Filled.Speed
+    "block" -> Icons.Filled.Block
+    "crown" -> Icons.Filled.WorkspacePremium
+    "sell" -> Icons.Filled.Sell
+    "history" -> Icons.Filled.History
+    "replay" -> Icons.Filled.Replay
+    "diamond" -> Icons.Filled.Diamond
+    "pie" -> Icons.Filled.PieChart
+    "sync" -> Icons.Filled.Sync
     else -> Icons.Filled.Star
 }
 
@@ -683,7 +709,8 @@ private fun AchievementsBlock(list: List<Progress.Achievement>, showcase: List<S
     }
     // фильтры
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("all" to "Все", "done" to "Полученные", "ladders" to "Лестницы", "secret" to "Секретные").forEach { (k, t) ->
+        listOf("all" to "Все", "done" to "Полученные", "ladders" to "Лестницы", "kiyosaki" to "Кийосаки", "film" to "Фильмы",
+            "wallstreet" to "Уолл-стрит", "secret" to "Секретные").forEach { (k, t) ->
             val on = filter == k
             Text(t, color = if (on) C.OnAccent else C.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) C.Gold else C.Card).clickable { filter = k }
@@ -695,6 +722,7 @@ private fun AchievementsBlock(list: List<Progress.Achievement>, showcase: List<S
     val rest = when (filter) {
         "done" -> list.filter { it.done }
         "secret" -> list.filter { it.secret }
+        "kiyosaki", "film", "wallstreet" -> list.filter { it.group == "ref:$filter" }
         "ladders" -> emptyList()
         else -> list.filter { !it.group.startsWith("ladder:") }
     }

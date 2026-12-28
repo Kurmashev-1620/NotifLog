@@ -80,7 +80,15 @@ object Progress {
         val budgetMonths: Int = 0,
         /** Game 2.0: уведомлений во «Входящих» (-1 — неизвестно) и разобранных подозрений на дубликат чека */
         val inbox: Int = -1,
-        val dupReviewed: Int = 0
+        val dupReviewed: Int = 0,
+        /** Game 2.0 этап 3: переводы, остатки счетов в основной валюте, основная валюта, пассивные категории дохода,
+         *  бюджеты на грани (95–100%) и «стоп-лосс» (80%+ без превышения) в прошлых месяцах */
+        val transfers: List<TransferEntity> = emptyList(),
+        val balancesBase: Map<String, Double> = emptyMap(),
+        val base: String = "",
+        val passive: Set<String> = emptySet(),
+        val budgetEdge: Boolean = false,
+        val budgetStop: Boolean = false
     )
 
     /**
@@ -103,6 +111,43 @@ object Progress {
             active.isNotEmpty() && live.count { it.type == OpType.EXPENSE && it.date >= from && it.date < to } >= 5 &&
                 active.all { b -> Budgets.spent(b, live, cats, rates, base, (c.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 14) }) <= b.amount }
         }
+    }
+
+    /**
+     * Game 2.0: бюджеты прошлых 12 месяцев. first — был ли бюджет использован на 95–100% без превышения («Предел риска»),
+     * second — месяц, где все бюджеты соблюдены и хотя бы один дошёл до 80% («Стоп-лосс»)
+     */
+    fun budgetStats(budgets: List<BudgetEntity>, ops: List<OperationEntity>, cats: List<CategoryEntity>, rates: List<RateEntity>,
+                    base: String, now: Long = System.currentTimeMillis()): Pair<Boolean, Boolean> {
+        val monthly = budgets.filter { !it.deleted && it.tripId == null && it.amount > 0 }
+        if (monthly.isEmpty()) return false to false
+        val live = ops.filter { !it.deleted }
+        var edge = false; var stop = false
+        for (back in 1..12) {
+            val c = Calendar.getInstance().apply { timeInMillis = monthStart(now); add(Calendar.MONTH, -back) }
+            val active = monthly.filter { it.updatedAt < c.timeInMillis }
+            if (active.isEmpty()) continue
+            val mid = (c.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 14) }
+            val ratios = active.map { b -> Budgets.spent(b, live, cats, rates, base, mid) / b.amount }
+            if (ratios.any { it in 0.95..1.0 }) edge = true
+            if (ratios.all { it <= 1.0 } && ratios.any { it >= 0.8 }) stop = true
+        }
+        return edge to stop
+    }
+
+    /** Пассивные категории дохода: отмечены владельцем или (если он их не трогал) похожи по названию */
+    private val PASSIVE_WORDS = listOf("процент", "кэшбэк", "кешбэк", "кэшбек", "cashback", "дивиден", "купон", "аренд", "вклад", "депозит", "interest")
+    fun passiveByName(name: String) = PASSIVE_WORDS.any { name.contains(it, ignoreCase = true) }
+    fun passiveCats(ctx: Context, cats: List<CategoryEntity>): Set<String> {
+        val on = prefs(ctx).getStringSet("passiveOn", emptySet())!!
+        val off = prefs(ctx).getStringSet("passiveOff", emptySet())!!
+        return cats.filter { it.type == OpType.INCOME && !it.deleted && (it.id in on || (it.id !in off && passiveByName(it.name))) }.map { it.id }.toSet()
+    }
+    fun setPassive(ctx: Context, catId: String, on: Boolean) {
+        val p = prefs(ctx)
+        val a = p.getStringSet("passiveOn", emptySet())!!.toMutableSet(); val b = p.getStringSet("passiveOff", emptySet())!!.toMutableSet()
+        if (on) { a += catId; b -= catId } else { a -= catId; b += catId }
+        p.edit().putStringSet("passiveOn", a).putStringSet("passiveOff", b).apply()
     }
 
     data class Achievement(val id: String, val title: String, val hint: String, val done: Boolean, val progress: String? = null,
@@ -369,7 +414,7 @@ object Progress {
                 icon = "cake", secret = true, clue = "Годовщина", group = "secret"),
             Achievement("sherlock", "Шерлок", "Разобрано подозрение на дубликат чека", i.dupReviewed > 0, icon = "search",
                 secret = true, clue = "Элементарно", group = "secret")
-        ) + LADDERS.flatMap { d ->
+        ) + references(i, all, expenses, catById, curMonth) + LADDERS.flatMap { d ->
             ladder(d, when (d.key) {
                 "streak" -> streak.best
                 "ops" -> all.count { it.amount != 0.0 }
@@ -444,6 +489,166 @@ object Progress {
         if (!cur.remove(id)) { cur.add(id); while (cur.size > SHOWCASE_MAX) cur.removeAt(0) }
         prefs(ctx).edit().putString("showcase", cur.joinToString(",")).apply()
         return cur
+    }
+
+    // ======================= Game 2.0 этап 3: отсылки (docs/ZENI-GAME-2.md §5.2–5.4) =======================
+
+    private fun acc(i: Input, pred: (AccountEntity) -> Boolean) = i.accounts.filter { !it.deleted && pred(it) }.map { it.id }.toSet()
+    private fun nameHas(a: AccountEntity, vararg w: String) = w.any { a.name.contains(it, ignoreCase = true) }
+
+    /** Есть ли серия из n подряд идущих месяцев, где выполняется условие */
+    private fun inRow(months: List<String>, n: Int, ok: (String) -> Boolean): Boolean {
+        var r = 0
+        for (m in months) { r = if (ok(m)) r + 1 else 0; if (r >= n) return true }
+        return false
+    }
+
+    private fun references(i: Input, all: List<OperationEntity>, expenses: List<OperationEntity>,
+                           catById: Map<String, CategoryEntity>, curMonth: String): List<Achievement> {
+        val first = all.minOfOrNull { it.date }
+        // завершённые месяцы от первой записи до прошлого — по порядку, без пропусков
+        val months = ArrayList<String>()
+        if (first != null) {
+            val c = Calendar.getInstance().apply { timeInMillis = monthStart(first) }
+            while (monthKey(c.timeInMillis) != curMonth && c.timeInMillis < i.now) { months += monthKey(c.timeInMillis); c.add(Calendar.MONTH, 1) }
+        }
+        val incomes = all.filter { it.type == OpType.INCOME && it.amount > 0 }
+        val inc = incomes.groupBy { monthKey(it.date) }.mapValues { e -> e.value.sumOf { it.amountBase } }
+        val exp = expenses.groupBy { monthKey(it.date) }.mapValues { e -> e.value.sumOf { it.amountBase } }
+        val pas = incomes.filter { it.categoryId in i.passive }.groupBy { monthKey(it.date) }.mapValues { e -> e.value.sumOf { it.amountBase } }
+        fun I(m: String) = inc[m] ?: 0.0
+        fun E(m: String) = exp[m] ?: 0.0
+        fun P(m: String) = pas[m] ?: 0.0
+        val savings = acc(i) { it.icon == "savings" || it.icon == "invest" }
+        val crypto = acc(i) { it.icon == "crypto" || it.currency.equals("USDT", true) }
+        val credit = acc(i) { it.icon == "credit" }
+        val cards = acc(i) { it.icon == "card" || it.icon == "bank" }
+        val cash = acc(i) { it.icon == "wallet" || it.kind == "cash" }
+        val gold = i.accounts.any { !it.deleted && nameHas(it, "золот", "gold") }
+        val silver = i.accounts.any { !it.deleted && nameHas(it, "серебр", "silver") }
+        val tr = i.transfers.filter { !it.deleted }
+        val catName = { o: OperationEntity -> catById[o.categoryId]?.name ?: "" }
+        val kzt = i.base.equals("KZT", true)
+        // капитал на конец месяца: нынешний капитал минус всё, что пришло и ушло позже (без пересчёта курсов)
+        val capNow = i.accounts.filter { !it.deleted }.sumOf { i.balancesBase[it.id] ?: 0.0 }
+        val netAfter = HashMap<String, Double>()
+        run {
+            var acc0 = 0.0
+            (months + curMonth).reversed().forEach { m -> netAfter[m] = acc0; acc0 += I(m) - E(m) }
+        }
+        fun cap(m: String) = capNow - (netAfter[m] ?: 0.0)
+        val moon = months.zipWithNext().any { (a, b) -> cap(a) > 0 && cap(b) >= cap(a) * 1.1 }
+        // нет расходов и переводов со счёта за последние 90 дней, а сам счёт живёт дольше
+        fun held(ids: Set<String>) = ids.any { id ->
+            val since = i.now - 90 * Daily.DAY
+            val firstSeen = (all.filter { it.accountId == id }.map { it.date } + tr.filter { it.toAccountId == id || it.fromAccountId == id }.map { it.date }).minOrNull()
+            firstSeen != null && firstSeen <= since && (i.balancesBase[id] ?: 0.0) > 0 &&
+                all.none { it.accountId == id && it.type == OpType.EXPENSE && it.date >= since } && tr.none { it.fromAccountId == id && it.date >= since }
+        }
+        // «Платите сначала себе»: в месяце после дохода в течение 3 дней — перевод на накопления
+        fun paidSelf(m: String) = incomes.filter { monthKey(it.date) == m && it.categoryId !in i.passive }.any { o ->
+            tr.any { it.toAccountId in savings && it.date >= o.date - Daily.DAY && it.date <= o.date + 3 * Daily.DAY }
+        }
+        val visible = i.accounts.filter { !it.deleted && !it.hidden }.map { it.id }.toSet()
+        val recByMonth = i.log.reconciles.groupBy { it.substringBefore("|").take(7) }.mapValues { e -> e.value.map { it.split("|").getOrElse(1) { "" } }.toSet() }
+        fun reconciledAll(m: String) = visible.isNotEmpty() && (recByMonth[m] ?: emptySet()).containsAll(visible)
+        val cardsMoney = i.log.reconciles.filter { it.endsWith("|ok") }.groupBy { it.substringBefore("|") }.any { e ->
+            val ids = e.value.map { it.split("|")[1] }.toSet()
+            ids.any { it in cards } && ids.any { it in cash } && ids.any { it in savings }
+        }
+        // продажи и скидки в чеках
+        val confirmed = i.receipts.filter { !it.deleted && it.status == ReceiptStatus.CONFIRMED }
+        val items = confirmed.flatMap { r -> com.kurmashev.moneta.knowledge.PriceIntel.withDiscounts(r).first }
+        val pen = items.any { Regex("(^|\\s)(ручк|pen\\b|pens\\b)", RegexOption.IGNORE_CASE).containsMatchIn(it.name) }
+        val half = items.any { x -> com.kurmashev.moneta.knowledge.PriceIntel.price(x)?.let { p -> p.regular != null && p.regular > 0 && p.paid <= p.regular * 0.5 } == true }
+        val fake = try {
+            com.kurmashev.moneta.knowledge.PriceIntel.observations(i.receipts).values.any { h ->
+                com.kurmashev.moneta.knowledge.PriceIntel.timeline(h).any { (_, d) -> d != null && d.dir == com.kurmashev.moneta.knowledge.PriceIntel.Dir.UP && (d.pct ?: 0.0) >= 20.0 }
+            }
+        } catch (_: Exception) { false }
+        val tripDays = i.trips.filter { !it.deleted }.sumOf { t -> (((t.end ?: i.now).coerceAtMost(i.now) - t.start) / Daily.DAY + 1).coerceAtLeast(0) }.toInt()
+        val merchants = all.filter { it.type == OpType.EXPENSE }.mapNotNull { o -> o.receiptId?.let { id -> confirmed.firstOrNull { it.id == id }?.store } }
+            .map { com.kurmashev.moneta.receipt.Merchants.norm(it) }.filter { it.isNotBlank() }
+        val byMerchant = merchants.groupingBy { it }.eachCount()
+        val clothes = { o: OperationEntity -> has(catName(o), "одежд", "обув", "шопинг", "clothes", "shopping") }
+        val groundhog = expenses.groupBy { "${it.categoryId}|${Math.round(it.amount * 100)}" }.values.any { l ->
+            val days = l.map { startOfDay(it.date) }.toSet().sorted()
+            var r = 1; var best = 1
+            for (k in 1 until days.size) { r = if (gap(days[k - 1], days[k]) == 1) r + 1 else 1; best = maxOf(best, r) }
+            days.size >= 7 && best >= 7
+        }
+        val lastThree = months.takeLast(3)
+        val avgExp = if (lastThree.isEmpty()) 0.0 else lastThree.sumOf { E(it) } / lastThree.size
+        val savingsNow = savings.sumOf { i.balancesBase[it] ?: 0.0 }
+        fun A(id: String, title: String, hint: String, done: Boolean, r: Rarity, icon: String, group: String, secret: Boolean = false, clue: String = "") =
+            Achievement(id, title, hint, done, rarity = r, icon = icon, group = group, secret = secret, clue = clue)
+        val K = "ref:kiyosaki"; val F = "ref:film"; val W = "ref:wallstreet"
+        return listOf(
+            // ---- Кийосаки: «Богатый папа, бедный папа» ----
+            A("richdad", "Богатый папа", "Первый пассивный доход: проценты, кэшбэк, дивиденды, аренда", incomes.any { it.categoryId in i.passive }, Rarity.RARE, "savings", K),
+            A("poordad", "Бедный папа", "Честно записан месяц, где расходы больше доходов. Первый шаг — увидеть", months.any { E(it) > I(it) && I(it) > 0 },
+                Rarity.COMMON, "receipt", K, secret = true, clue = "Один из двух пап"),
+            A("payself", "Платите сначала себе", "3 месяца подряд: после дохода в течение 3 дней — перевод на накопления", inRow(months, 3) { paidSelf(it) }, Rarity.EPIC, "savings", K),
+            A("asset", "Актив, а не пассив", "Есть накопительный или инвестиционный счёт, и он пополнялся",
+                savings.any { id -> tr.any { it.toAccountId == id } || all.any { it.accountId == id && it.type == OpType.INCOME } }, Rarity.RARE, "trending", K),
+            A("finiq", "Финансовый IQ", "Месяц: у всех операций есть категория, все счета сверены, проведён обзор месяца", months.any { m ->
+                val l = expenses.filter { monthKey(it.date) == m }
+                l.size >= 10 && uncategorized(l, i.categories).isEmpty() && reconciledAll(m) && m in i.log.monthReviews
+            }, Rarity.EPIC, "insights", K),
+            A("ratrace", "Крысиные бега", "3 месяца подряд доход и расход почти равны — пора что-то менять",
+                inRow(months, 3) { I(it) > 0 && Math.abs(I(it) - E(it)) <= I(it) * 0.05 }, Rarity.COMMON, "sync", K, secret = true, clue = "Бег по кругу"),
+            A("ratexit", "Выход из крысиных бегов", "Пассивный доход за месяц покрыл все расходы месяца", months.any { E(it) > 0 && P(it) >= E(it) }, Rarity.MYTHIC, "rocket", K),
+            // ---- «Квадрант денежного потока» ----
+            A("quadE", "Квадрант E", "Первый доход «Зарплата»", incomes.any { has(catName(it), "зарплат", "оклад", "salary", "аванс") }, Rarity.COMMON, "work", K),
+            A("quadS", "Квадрант S", "Доход от подработки, фриланса или своего дела",
+                incomes.any { has(catName(it), "подработ", "фриланс", "freelance", "бизнес", "заказ", "услуг") }, Rarity.RARE, "handyman", K),
+            A("quadB", "Квадрант B", "Доходы из 3 разных категорий в одном месяце",
+                months.any { m -> incomes.filter { monthKey(it.date) == m }.map { it.categoryId }.toSet().size >= 3 }, Rarity.EPIC, "domain", K),
+            A("quadI", "Квадрант I", "Пассивный доход 3 месяца подряд", inRow(months, 3) { P(it) > 0 }, Rarity.LEGENDARY, "trending", K),
+            A("cashflow", "Денежный поток", "6 месяцев подряд доход больше расхода", inRow(months, 6) { I(it) > E(it) && I(it) > 0 }, Rarity.EPIC, "waves", K),
+            // ---- «Манифест капиталиста»: золото, серебро, биткоин ----
+            A("manifesto", "Манифест капиталиста", "Есть счета в золоте, серебре и крипте", gold && silver && crypto.isNotEmpty(), Rarity.LEGENDARY, "gold", K),
+            A("goldacc", "Золотой запас", "Заведён счёт «золото»", gold, Rarity.RARE, "gold", K),
+            A("silveracc", "Серебряный век", "Заведён счёт «серебро»", silver, Rarity.RARE, "gold", K),
+            A("digitalgold", "Цифровое золото", "Первый счёт в USDT или с крипто-значком", crypto.isNotEmpty(), Rarity.RARE, "crypto", K),
+            A("fake", "Фальшивые деньги", "Коллекция заметила, что товар подорожал на 20% и больше", fake, Rarity.RARE, "trending", K,
+                secret = true, clue = "Деньги дешевеют — цены растут"),
+            // ---- Фильмы ----
+            A("wolf", "Волк с Уолл-стрит", "Доход за месяц — от 1 000 000 ₸", kzt && months.any { I(it) >= 1_000_000 }, Rarity.LEGENDARY, "wolf", F),
+            A("pen", "Продай мне эту ручку", "В чеке есть ручка", pen, Rarity.COMMON, "pen", F, secret = true, clue = "Знаменитая сцена с ручкой"),
+            A("bigshort", "Игра на понижение", "Расходы месяца на 20% ниже прошлого", months.zipWithNext().any { (a, b) -> E(a) > 0 && E(b) > 0 && E(b) <= E(a) * 0.8 }, Rarity.RARE, "trendingdown", F),
+            A("margincall", "Предел риска", "Бюджет использован на 95–100%, но не превышен", i.budgetEdge, Rarity.RARE, "speed", F),
+            A("greed", "Жадность — это хорошо?", "Отложено 30% дохода за месяц", months.any { I(it) > 0 && I(it) - E(it) >= I(it) * 0.3 }, Rarity.EPIC, "savings", F),
+            A("happiness", "В погоне за счастьем", "Доходы растут 3 месяца подряд", months.windowed(3).any { w -> I(w[0]) > 0 && I(w[1]) > I(w[0]) && I(w[2]) > I(w[1]) }, Rarity.EPIC, "trending", F),
+            A("fightclub", "Бойцовский клуб", "Месяц без покупок одежды и шопинга (а раньше они были)", months.withIndex().any { (k, m) ->
+                k >= 3 && expenses.none { monthKey(it.date) == m && clothes(it) } &&
+                    expenses.any { clothes(it) && monthKey(it.date) in months.subList(k - 3, k) } }, Rarity.RARE, "block", F),
+            A("cardsmoney", "Карты, деньги…", "В один день сверены карта, наличные и накопления", cardsMoney, Rarity.RARE, "verified", F),
+            A("slumdog", "Миллионер из трущоб", "Капитал (сумма счетов) — от 1 000 000 ₸", kzt && capNow >= 1_000_000, Rarity.LEGENDARY, "crown", F),
+            A("godfather", "Предложение, от которого нельзя отказаться", "В чеке скидка 50% и больше", half, Rarity.RARE, "sell", F),
+            A("backfuture", "Назад в будущее", "Дописана операция старше 30 дней", all.any { it.importKey == null && it.updatedAt - it.date >= 30 * Daily.DAY }, Rarity.COMMON, "history", F),
+            A("lannister", "Ланнистеры всегда платят долги", "Перевод на кредитный счёт (значок «кредит»)", tr.any { it.toAccountId in credit }, Rarity.EPIC, "crown", F),
+            A("around80", "Вокруг света за 80 дней", "80 дней в поездках", tripDays >= 80, Rarity.EPIC, "flight", F),
+            A("terminal", "Терминал", "Операция в аэропорту", all.any { has(it.comment + " " + catName(it), "аэропорт", "airport", "duty free", "дьюти") } ||
+                confirmed.any { has(it.store, "аэропорт", "airport", "duty free") }, Rarity.COMMON, "flight", F, secret = true, clue = "Застрял между рейсами"),
+            A("groundhog", "День сурка", "Одна и та же трата 7 дней подряд", groundhog, Rarity.RARE, "replay", F, secret = true, clue = "Каждый день одно и то же"),
+            A("dumbmoney", "Дамбо Мани", "Накопительный счёт 90 дней без снятий — держим!", held(savings), Rarity.EPIC, "diamond", F),
+            // ---- Уолл-стрит и крипта ----
+            A("bull", "Бычий рынок", "Капитал растёт 3 месяца подряд", inRow(months, 3) { I(it) > E(it) && I(it) > 0 }, Rarity.EPIC, "trending", W),
+            A("bear", "Медвежья хватка", "Расходы снижаются 3 месяца подряд", months.windowed(3).any { w -> E(w[2]) > 0 && E(w[0]) > E(w[1]) && E(w[1]) > E(w[2]) }, Rarity.EPIC, "trendingdown", W),
+            A("moon", "To the Moon 🚀", "Капитал вырос на 10% за месяц", moon, Rarity.RARE, "rocket", W),
+            A("hodl", "HODL", "Крипто-счёт 90 дней без снятий", held(crypto), Rarity.RARE, "diamond", W),
+            A("bluechips", "Голубые фишки", "5 магазинов, в каждом по 20+ покупок по чекам", byMerchant.count { it.value >= 20 } >= 5, Rarity.RARE, "store", W),
+            A("dow30", "Dow Jones 30", "Покупки по чекам в 30 разных магазинах", byMerchant.size >= 30, Rarity.RARE, "store", W),
+            A("diversify", "Диверсификация", "Расходы в 10 разных категориях за месяц",
+                months.any { m -> expenses.filter { monthKey(it.date) == m }.map { it.categoryId }.toSet().size >= 10 }, Rarity.COMMON, "pie", W),
+            A("rebalance", "Ребалансировка", "Все счета сверены 3 месяца подряд", inRow(months, 3) { reconciledAll(it) }, Rarity.EPIC, "verified", W),
+            A("compound", "Сложный процент", "Капитал растёт 12 месяцев подряд", inRow(months, 12) { I(it) > E(it) && I(it) > 0 }, Rarity.LEGENDARY, "trending", W),
+            A("stoploss", "Стоп-лосс", "Бюджет дошёл до 80%, но месяц закрыт без превышения", i.budgetStop, Rarity.RARE, "speed", W),
+            A("scrooge", "Скрудж Макдак", "Накопления — не меньше трёх средних месячных расходов", avgExp > 0 && savingsNow >= avgExp * 3, Rarity.LEGENDARY, "savings", W),
+            A("satoshi", "Сатоши", "Первая операция в USDT", all.any { it.currency.equals("USDT", true) }, Rarity.COMMON, "crypto", W,
+                secret = true, clue = "Создатель первой криптовалюты")
+        )
     }
 
     /** Ближайшее достижение: не полученное, не секретное, с наибольшей долей пройденного */

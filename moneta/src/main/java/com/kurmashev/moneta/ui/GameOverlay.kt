@@ -66,7 +66,9 @@ fun GameWatcher() {
     val budgets by Store.budgets.collectAsState()
     val rates by Store.rates.collectAsState()
     val inbox by remember { MonetaApp.dao.pushInbox() }.collectAsState(emptyList())
-    LaunchedEffect(ops, cats, accounts, trips, budgets, rates, inbox.size) {
+    val transfers by Store.transfers.collectAsState()
+    val balances by Store.balances.collectAsState()
+    LaunchedEffect(ops, cats, accounts, trips, budgets, rates, inbox.size, transfers, balances) {
         if (!Appearance.game || ops.isEmpty()) return@LaunchedEffect
         delay(1500)
         val st = withContext(Dispatchers.Default) {
@@ -74,9 +76,14 @@ fun GameWatcher() {
             val rules = MonetaApp.dao.merchantRulesOnce().size
             val products = try { MonetaApp.instance.db.kn().productCount() } catch (_: Exception) { 0 }
             val now = System.currentTimeMillis()
+            val base = MonetaApp.instance.prefs.baseCurrency
+            val stats = Progress.budgetStats(budgets, ops, cats, rates, base, now)
             Progress.compute(Progress.Input(ops, receipts, rules, products, accounts, trips, cats, Progress.load(ctx), now,
                 Progress.budgetMonths(budgets, ops, cats, rates, MonetaApp.instance.prefs.baseCurrency, now),
-                inbox = inbox.size, dupReviewed = com.kurmashev.moneta.data.DupDecisions.all().size))
+                inbox = inbox.size, dupReviewed = com.kurmashev.moneta.data.DupDecisions.all().size,
+                transfers = transfers, balancesBase = balancesInBase(accounts, balances, rates, base), base = base,
+                passive = Progress.passiveCats(ctx, cats),
+                budgetEdge = stats.first, budgetStop = stats.second))
         }
         val newly = Progress.newlyUnlocked(ctx, st)
         newly.forEach { Progress.markSeen(ctx, it.id) }
@@ -187,3 +194,11 @@ private fun Confetti() {
         }
     }
 }
+
+/** Game 2.0 этап 3: остатки счетов в основной валюте (без курса — счёт не учитывается) */
+fun balancesInBase(accounts: List<com.kurmashev.moneta.data.AccountEntity>, balances: Map<String, Double>,
+                   rates: List<com.kurmashev.moneta.data.RateEntity>, base: String): Map<String, Double> =
+    accounts.filter { !it.deleted }.mapNotNull { a ->
+        val v = balances[a.id] ?: return@mapNotNull null
+        com.kurmashev.moneta.data.Rates.convertLatest(rates, v, a.currency, base)?.let { a.id to it }
+    }.toMap()
