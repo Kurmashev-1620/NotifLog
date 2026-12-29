@@ -139,9 +139,9 @@ fun AddScreen(
 
     val account = accounts.firstOrNull { it.id == accountId } ?: accounts.firstOrNull()
     // предложение поездки для новой операции: пересчитывается при смене даты, счёта и категории, пока владелец не выбрал сам
-    LaunchedEffect(date, account?.id, categoryId, trips, comment) {
+    LaunchedEffect(date, account?.id, categoryId, trips, comment, type) {
         if (editId == null && !tripTouched) {
-            val s = TripRules.suggest(date, account, categoryId, false, trips, Store.ops.value, comment, cats)
+            val s = TripRules.suggest(date, account, categoryId, false, trips, Store.ops.value, comment, cats, type)
             tripId = s?.takeIf { it.confident }?.trip?.id; tripOffer = s?.trip?.id
         }
     }
@@ -197,7 +197,7 @@ fun AddScreen(
             type = type, amount = amount!!, currency = accCur, amountBase = Math.round(amount * rate * 100) / 100.0, rate = rate,
             accountId = account!!.id, categoryId = categoryId!!, date = date, comment = comment.trim(),
             rateManual = needRate && rateEdited, updatedAt = System.currentTimeMillis(),
-            tripId = tripId
+            tripId = if (type == OpType.INCOME) null else tripId   // TRIP-INC-001: доход в поездку не входит
         )
         val ed = editing
         if (ed?.receiptId != null && !receiptOk && kotlin.math.abs(op.amount - ed.amount) >= 0.005) { receiptAsk = true; return }
@@ -481,7 +481,8 @@ fun AddScreen(
                 }
 
                 // ---- Путешествие: компактная карточка с переключателем; нажатие на название — все поездки ----
-                if (trips.any { !it.deleted }) {
+                // доход (зарплата и т. п.) к поездке не относится и её стоимость не уменьшает — карточку не показываем
+                if (trips.any { !it.deleted } && type != OpType.INCOME) {
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card)
                         .border(1.dp, if (tripOn) C.Gold.copy(alpha = 0.6f) else Color.Transparent, RoundedCornerShape(16.dp))

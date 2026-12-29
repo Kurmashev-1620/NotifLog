@@ -358,7 +358,7 @@ object PushProcessor {
             OperationEntity(
                 type = type, amount = p.amount, currency = cur, amountBase = r2(p.amount * rate), rate = rate,
                 accountId = account.id, categoryId = cat.id, date = time, comment = p.merchant, tags = fx,
-                source = Source.PUSH, tripId = tripFor(account, cat.id)
+                source = Source.PUSH, tripId = if (type == OpType.INCOME) null else tripFor(account, cat.id)   // доход — не в поездку
             )
         )
         dao.upsertOperation(main)
@@ -467,7 +467,7 @@ object PushProcessor {
         val fx = reparse(item)?.resolve(account.currency)
             ?.takeIf { it.currency == cur && kotlin.math.abs(it.amount - amount) < 0.011 }?.let { Fx.tag(it) } ?: ""
         if (!amount.isFinite() || amount <= 0) return
-        val tripId = tripOf(dao, trip, item, account, category.id)
+        val tripId = if (type == OpType.INCOME) null else tripOf(dao, trip, item, account, category.id)   // доход — не в поездку (TRIP-INC-001)
         // Атомарно: запись занимается первой; повторное подтверждение (двойное нажатие, второй экран) ничего не пишет
         MonetaApp.instance.db.withTransaction {
             if (dao.claimPush(item.id, 1) == 0) return@withTransaction
