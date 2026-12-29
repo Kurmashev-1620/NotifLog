@@ -162,11 +162,13 @@ class TravelReceiptTest {
         val s0 = TripStatus.dayStart(System.currentTimeMillis()) - 20 * day
         val t = TripEntity(id = "t", name = "T", country = "", currency = "THB", start = s0, end = TripStatus.dayEnd(s0 + 9 * day))    // 10 дней
         fun e(v: Double, d: Long, type: String = OpType.EXPENSE) = OperationEntity(type = type, amount = v, currency = "KZT", amountBase = v, accountId = "a", categoryId = "c", date = d, tripId = "t")
-        val ops = listOf(e(200000.0, s0 - 30 * day), e(100000.0, s0 + day), e(50000.0, s0 + 5 * day), e(5000.0, s0 + 12 * day), e(15000.0, s0 + 13 * day, OpType.INCOME),
+        // возврат покупки — отрицательный расход; зарплата (доход) в датах поездки стоимость не уменьшает (TRIP-INC-001)
+        val ops = listOf(e(200000.0, s0 - 30 * day), e(100000.0, s0 + day), e(50000.0, s0 + 5 * day), e(5000.0, s0 + 12 * day), e(-15000.0, s0 + 13 * day),
+            e(300000.0, s0 + 2 * day, OpType.INCOME),
             OperationEntity(type = OpType.EXPENSE, amount = 999.0, currency = "KZT", amountBase = 999.0, accountId = "a", categoryId = "c", date = s0 + day))  // не в поездке
         val st = TripStats.of(t, ops, { it })
-        assertEquals(355000.0, st.total, 0.0); assertEquals(200000.0, st.before, 0.0); assertEquals(150000.0, st.during, 0.0); assertEquals(5000.0, st.after, 0.0)
-        assertEquals(15000.0, st.refunds, 0.0); assertEquals(340000.0, st.net, 0.0)
+        assertEquals(355000.0, st.total, 0.0); assertEquals(200000.0, st.before, 0.0); assertEquals(150000.0, st.during, 0.0); assertEquals(-10000.0, st.after, 0.0)
+        assertEquals(15000.0, st.refunds, 0.0); assertEquals(340000.0, st.net, 0.0); assertEquals(1, st.incomes)
         assertEquals(15000.0, st.perDay!!, 1e-9)                                                          // 150 000 / 10 дней, без билетов заранее
         assertEquals(10, st.days)
     }

@@ -187,6 +187,7 @@ private fun TripDetail(t: TripEntity, onBack: () -> Unit, onEdit: (String) -> Un
                     Text(money(s.net, base), color = C.Text, fontSize = 30.sp, fontWeight = FontWeight.Bold, style = Tnum)
                     if (s.refunds > 0) Text("расходы ${money(s.total, base)} − возвраты ${money(s.refunds, base)}", color = C.Dim, fontSize = 12.sp, style = Tnum)
                     if (s.fees > 0) Text("в том числе комиссии ${money(s.fees, base)}", color = C.Dim, fontSize = 12.sp, style = Tnum)
+                    if (s.incomes > 0) Text("Доходы, привязанные к поездке (${s.incomes}), в стоимость не входят", color = C.Dim, fontSize = 12.sp)
                     if (stage == TripStatus.State.FINISHED) Text("Путешествие завершено", color = C.Income, fontSize = 13.sp)
                     HorizontalDivider(Modifier.padding(vertical = 10.dp), color = C.CardHi)
                     Row(Modifier.fillMaxWidth().clickable { budgetEdit = true }, verticalAlignment = Alignment.CenterVertically) {

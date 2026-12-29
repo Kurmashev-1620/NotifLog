@@ -35,7 +35,7 @@ class Block5Test {
         val s = TripStats.of(t, ops, { it }, at(2027, 0, 5), TripStats.feeOf(listOf(food, fees)))
         assertEquals(10800.0, s.total, 0.001)
         assertEquals(800.0, s.fees, 0.001)
-        assertEquals(8800.0, s.net, 0.001)
+        assertEquals(10800.0, s.net, 0.001)     // доход 2000 в поездке стоимость не уменьшает (TRIP-INC-001)
         assertEquals(300.0, TripStats.of(t, ops, { it }, at(2027, 0, 5)).fees, 0.001)     // без категорий — только комиссия перевода
     }
 

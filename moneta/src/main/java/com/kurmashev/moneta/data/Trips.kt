@@ -153,8 +153,9 @@ object TripRules {
     fun suggest(
         date: Long, account: AccountEntity?, categoryId: String?, recurring: Boolean,
         trips: List<TripEntity>, history: List<OperationEntity>,
-        merchant: String = "", cats: List<CategoryEntity> = emptyList()
+        merchant: String = "", cats: List<CategoryEntity> = emptyList(), type: String = OpType.EXPENSE
     ): Suggestion? {
+        if (type == OpType.INCOME) return null                              // доход (зарплата и т. п.) — не трата поездки
         val trip = TripStatus.singleAt(trips, date) ?: return null         // нет поездки или их несколько — не выбираем произвольно
         if (recurring) return null
         if (excluded(categoryId, merchant, cats)) return null               // исключения владельца — никогда сами
@@ -177,7 +178,9 @@ object TripRules {
 
 /**
  * Итог путешествия — только из связанных операций (копий сумм нет). Расходы — по курсу операции в основной валюте.
- * Возвраты (доходы, привязанные к поездке) уменьшают чистую стоимость. Переводы между своими счетами — не расходы
+ * Возврат покупки в ZENI — отрицательный расход (OpConvert.toRefund, «Возврат покупки» во «Входящих»): он и уменьшает
+ * стоимость. Доходы (зарплата и т. п.), даже привязанные к поездке, стоимость НЕ уменьшают (TRIP-INC-001, 30.12.2026):
+ * раньше любой доход в датах поездки вычитался как «возврат» и занижал траты. Переводы между своими счетами — не расходы
  * (они не операции), комиссии — отдельные операции-расходы. Средний расход в день — только траты в даты поездки.
  */
 object TripStats {
@@ -186,7 +189,9 @@ object TripStats {
         val perDay: Double?, val days: Int, val ops: Int, val receipts: Int,
         val byCategory: List<Pair<String, Double>>, val byCurrency: List<Pair<String, Double>>,
         /** Комиссии (банка, снятия, перевода) — уже входят в total, показываются отдельной строкой */
-        val fees: Double = 0.0
+        val fees: Double = 0.0,
+        /** Доходов, привязанных к поездке раньше, — в стоимость не входят (показываем пометку) */
+        val incomes: Int = 0
     )
 
     /** Комиссия: отдельная операция комиссии перевода или расход в категории «Комиссии» */
@@ -203,19 +208,19 @@ object TripStats {
     ): Summary {
         val mine = ops.filter { it.tripId == t.id && !it.deleted }
         val exp = mine.filter { it.type == OpType.EXPENSE }
-        val ref = mine.filter { it.type == OpType.INCOME }
+        val incomes = mine.filter { it.type == OpType.INCOME }
         val s = TripStatus.startOf(t); val e = TripStatus.endOf(t) ?: Long.MAX_VALUE
         val before = exp.filter { it.date < s }.sumOf { it.amountBase }
         val during = exp.filter { it.date in s..e }.sumOf { it.amountBase }
         val after = exp.filter { it.date > e }.sumOf { it.amountBase }
-        val total = exp.sumOf { it.amountBase }
-        val refunds = ref.sumOf { it.amountBase }
+        val total = exp.filter { it.amountBase > 0 }.sumOf { it.amountBase }
+        val refunds = -exp.filter { it.amountBase < 0 }.sumOf { it.amountBase }   // возвраты покупок — отрицательные расходы
         val elapsed = if (TripStatus.of(t, now) == TripStatus.State.PLANNED) 0 else
             (((TripStatus.dayStart(minOf(t.end ?: now, now)) - TripStatus.dayStart(t.start)) / 86_400_000L).toInt() + 1).coerceAtLeast(1)
         return Summary(total, refunds, total - refunds, before, during, after,
             if (elapsed > 0 && during > 0) during / elapsed else null, TripStatus.days(t, now), mine.size, mine.mapNotNull { it.receiptId }.distinct().size,
             exp.groupBy { rootOf(it.categoryId) }.mapValues { v -> v.value.sumOf { it.amountBase } }.toList().sortedByDescending { it.second },
             exp.groupBy { it.currency }.mapValues { v -> v.value.sumOf { it.amount } }.toList().sortedByDescending { it.second },
-            exp.filter(isFee).sumOf { it.amountBase })
+            exp.filter(isFee).sumOf { it.amountBase }, incomes.size)
     }
 }
