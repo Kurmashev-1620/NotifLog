@@ -51,6 +51,8 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Шапка вспомогательных экранов ZENI: «назад», заголовок и необязательная кнопка справа */
 @Composable
@@ -390,6 +392,9 @@ private fun heat(level: Int, mode: Daily.Mode): Color {
 
 // ======================= Мой прогресс (геймификация) =======================
 
+/** Результат фонового расчёта экрана «Мой прогресс» */
+private data class ProgressCalc(val st: Progress.State, val canMark: Boolean)
+
 @Composable
 fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -399,38 +404,40 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
     val trips by Store.trips.collectAsState()
     val balances by Store.balances.collectAsState()
     val base = MonetaApp.instance.prefs.baseCurrency
-    var receipts by remember { mutableStateOf<List<ReceiptEntity>>(emptyList()) }
-    var rules by remember { mutableStateOf(0) }
-    var products by remember { mutableStateOf(0) }
     var tick by remember { mutableStateOf(0) }          // перечитать журнал после действия
     var toast by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        receipts = MonetaApp.dao.receiptsOnce()
-        rules = MonetaApp.dao.merchantRulesOnce().size
-        products = try { MonetaApp.instance.db.kn().productCount() } catch (_: Exception) { 0 }
-    }
     val now = System.currentTimeMillis()
     val week = Progress.weekKey(now)
-    val snapshot = remember(week, cats.isNotEmpty(), ops.isNotEmpty()) {
-        if (ops.isEmpty()) emptySet() else Progress.sortSnapshot(ctx, week, Progress.uncategorized(ops, cats))
-    }
     val log = remember(tick) { Progress.load(ctx) }
     val budgets by Store.budgets.collectAsState()
     val rates by Store.rates.collectAsState()
     val inbox by remember { MonetaApp.dao.pushInbox() }.collectAsState(emptyList())
     val transfers by Store.transfers.collectAsState()
-    val st = remember(ops, cats, accounts, trips, receipts, rules, products, log, snapshot, budgets, rates, inbox, transfers, balances) {
-        val bstats = Progress.budgetStats(budgets, ops, cats, rates, MonetaApp.instance.prefs.baseCurrency, now)
-        Progress.compute(Progress.Input(ops, receipts, rules, products, accounts, trips, cats, log, now,
-            Progress.budgetMonths(budgets, ops, cats, rates, MonetaApp.instance.prefs.baseCurrency, now),
-            inbox = inbox.size, dupReviewed = com.kurmashev.moneta.data.DupDecisions.all().size,
-            transfers = transfers, balancesBase = balancesInBase(accounts, balances, rates, MonetaApp.instance.prefs.baseCurrency),
-            base = MonetaApp.instance.prefs.baseCurrency, passive = Progress.passiveCats(ctx, cats),
-            budgetEdge = bstats.first, budgetStop = bstats.second), snapshot)
+    // PERF-001: прогресс (100+ достижений по тысячам операций) считается в фоне, а не во время открытия экрана.
+    // Пока считается — показываем последний результат (его держит GameWatcher), экран открывается сразу
+    var calc by remember { mutableStateOf(GameQueue.lastState?.let { ProgressCalc(it, false) }) }
+    LaunchedEffect(ops, cats, accounts, trips, budgets, rates, inbox.size, transfers, balances, tick) {
+        val r = withContext(Dispatchers.Default) {
+            val receipts = MonetaApp.dao.receiptsOnce()
+            val rules = MonetaApp.dao.merchantRulesOnce().size
+            val products = try { MonetaApp.instance.db.kn().productCount() } catch (_: Exception) { 0 }
+            val snapshot = if (ops.isEmpty()) emptySet() else Progress.sortSnapshot(ctx, week, Progress.uncategorized(ops, cats))
+            val bstats = Progress.budgetStats(budgets, ops, cats, rates, base, now)
+            val st = Progress.compute(Progress.Input(ops, receipts, rules, products, accounts, trips, cats, Progress.load(ctx), now,
+                Progress.budgetMonths(budgets, ops, cats, rates, base, now),
+                inbox = inbox.size, dupReviewed = com.kurmashev.moneta.data.DupDecisions.all().size,
+                transfers = transfers, balancesBase = balancesInBase(accounts, balances, rates, base),
+                base = base, passive = Progress.passiveCats(ctx, cats),
+                budgetEdge = bstats.first, budgetStop = bstats.second), snapshot)
+            ProgressCalc(st, Progress.canMarkNoSpend(ops, now, now))
+        }
+        calc = r
+        GameQueue.lastState = r.st
     }
     val view = androidx.compose.ui.platform.LocalView.current
     val set = log.settings
-    LaunchedEffect(st) {
+    LaunchedEffect(calc?.st) {
+        val st = calc?.st ?: return@LaunchedEffect
         val got = Progress.claimTasks(ctx, st)
         if (got > 0) { toast = if (set.showXp) "Задание выполнено: +$got XP" else "Задание выполнено"; tick++ }
         // Game 2.0: новые достижения показывает общая плашка поверх экрана (GameWatcher/GameOverlay)
@@ -450,6 +457,19 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
                 }
                 return@Column
             }
+            val c0 = calc
+            if (c0 == null) {
+                ZCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(color = C.Gold, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text("Считаю прогресс…", color = C.Dim)
+                    }
+                }
+                return@Column
+            }
+            val st = c0.st
+            val canMark = c0.canMark
             toast?.let { t -> ZCard { Text(t, color = C.Income, fontWeight = FontWeight.SemiBold) } }
             // уровень
             if (set.showXp) ZCard {
@@ -484,7 +504,7 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
                     }
                 }
             }
-            StreakCard(st.streak, Progress.canMarkNoSpend(ops, now, now), startOfDay(now) in log.noSpend,
+            StreakCard(st.streak, canMark, startOfDay(now) in log.noSpend,
                 onMark = { if (Progress.markNoSpend(ctx, ops, now, now)) { toast = "Отмечено: сегодня расходов не было"; tick++ } },
                 onUnmark = { Progress.unmarkNoSpend(ctx, now); toast = null; tick++ })
             if (set.showXp && st.historyOps > 0 && !log.history) HistoryCard(ops, st) { r ->
@@ -515,7 +535,7 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
                         }) { Text("Обзор посмотрел", color = C.Gold) }
                     }
                     if (t.id == "review" && !t.done) WeekReview(ops, cats, base)
-                    if (t.id == "day_log" && !t.done && Progress.canMarkNoSpend(ops, now, now)) TextButton({
+                    if (t.id == "day_log" && !t.done && canMark) TextButton({
                         if (Progress.markNoSpend(ctx, ops, now, now)) { toast = "Отмечено: сегодня расходов не было"; tick++ }
                     }) { Text("Сегодня расходов не было", color = C.Gold) }
                     if (t.id == "m_balance" && !t.done) TextButton({ reconcile = true }) { Text("Сверить остатки", color = C.Gold) }
@@ -725,7 +745,11 @@ private fun AchievementsBlock(list: List<Progress.Achievement>, showcase: List<S
         "ladders" -> emptyList()
         else -> list.filter { !it.group.startsWith("ladder:") }
     }
-    rest.chunked(2).forEach { row ->
+    // PERF-001: сотня карточек рисуется порциями по кадрам, а не вся сразу
+    val rows = rest.chunked(2)
+    var shown by remember(filter) { mutableIntStateOf(6) }
+    LaunchedEffect(filter, rows.size) { while (shown < rows.size) { kotlinx.coroutines.delay(16); shown += 4 } }
+    rows.take(shown).forEach { row ->
         Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             row.forEach { a -> AchievementCard(a, Modifier.weight(1f).fillMaxHeight(), a.id in showcase, showXp, onPin) }
             if (row.size == 1) Spacer(Modifier.weight(1f))

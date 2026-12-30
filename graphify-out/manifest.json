@@ -36,9 +36,9 @@
     "semantic_hash": "794669d78aef1dd5c7d889ef618b311a"
   },
   "moneta/build.gradle.kts": {
-    "mtime": 1798586915.823833,
-    "seen": 1798586948.1458204,
-    "ast_hash": "8595fc4740115cb31f1e5deba5386353",
+    "mtime": 1798643907.8133323,
+    "seen": 1798643940.663394,
+    "ast_hash": "7a727fb086d6d2bf12a19dc712b3777a",
     "semantic_hash": ""
   },
   "moneta/schemas/com.kurmashev.moneta.data.AppDb/10.json": {
@@ -168,9 +168,9 @@
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/data/Progress.kt": {
-    "mtime": 1798461027.473363,
-    "seen": 1798470889.245347,
-    "ast_hash": "40f5afd952a67ed62568cf1ce9c2bc21",
+    "mtime": 1798643859.5251722,
+    "seen": 1798643940.6634219,
+    "ast_hash": "7f5c76340ca37f00963afd9796acea4a",
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/data/Purpose.kt": {
@@ -246,8 +246,8 @@
     "semantic_hash": "9626366f5427e0cf9299c3d87f27f970"
   },
   "moneta/src/main/java/com/kurmashev/moneta/data/Trips.kt": {
-    "mtime": 1798586890.7822313,
-    "seen": 1798586948.1458657,
+    "mtime": 1798587203.7511792,
+    "seen": 1798643940.663438,
     "ast_hash": "931a9a15273b6c336b802ab0066380b8",
     "semantic_hash": ""
   },
@@ -462,8 +462,8 @@
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/push/PushProcessor.kt": {
-    "mtime": 1798586890.7825186,
-    "seen": 1798586948.1459017,
+    "mtime": 1798587203.7511792,
+    "seen": 1798643940.663473,
     "ast_hash": "222eda43ca4eb7fffcb1c443ac0bf3e9",
     "semantic_hash": ""
   },
@@ -546,8 +546,8 @@
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/AddScreen.kt": {
-    "mtime": 1798586890.7829475,
-    "seen": 1798586948.1459148,
+    "mtime": 1798587203.7511792,
+    "seen": 1798643940.6634858,
     "ast_hash": "987c8a50df6295795467403437dc4229",
     "semantic_hash": ""
   },
@@ -762,8 +762,8 @@
     "semantic_hash": "37a0d18c46d00e9e764d1a60418521c9"
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/TripScreen.kt": {
-    "mtime": 1798586890.7833314,
-    "seen": 1798586948.1459513,
+    "mtime": 1798587203.7511792,
+    "seen": 1798643940.663522,
     "ast_hash": "165449e2aee89d9344a521c25c46cf15",
     "semantic_hash": ""
   },
@@ -786,9 +786,9 @@
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/ZeniScreens.kt": {
-    "mtime": 1798461027.473363,
-    "seen": 1798470889.2454495,
-    "ast_hash": "dfd9d183933496098958f566b3223f5c",
+    "mtime": 1798643889.685816,
+    "seen": 1798643940.6635258,
+    "ast_hash": "99d0025f7bb42dc13ccb5897f2a9bcc8",
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/update/Updater.kt": {
@@ -852,8 +852,8 @@
     "semantic_hash": "09445b29921494ad7931544034d1fa7a"
   },
   "moneta/src/test/java/com/kurmashev/moneta/Block5Test.kt": {
-    "mtime": 1798586915.8187172,
-    "seen": 1798586948.145965,
+    "mtime": 1798587203.7511792,
+    "seen": 1798643940.6635377,
     "ast_hash": "12dde32b1946a68ac98f33e13a30cb98",
     "semantic_hash": ""
   },
@@ -1062,8 +1062,8 @@
     "semantic_hash": "7cf5c35d111ffca6aeee596bb61b5974"
   },
   "moneta/src/test/java/com/kurmashev/moneta/TravelReceiptTest.kt": {
-    "mtime": 1798586915.818504,
-    "seen": 1798586948.1460114,
+    "mtime": 1798587203.7511792,
+    "seen": 1798643940.6635852,
     "ast_hash": "d95b1d1296586eb3b4bc94ebf9a04060",
     "semantic_hash": ""
   },
@@ -2868,9 +2868,9 @@
     "semantic_hash": ""
   },
   "moneta/src/main/java/com/kurmashev/moneta/ui/GameOverlay.kt": {
-    "mtime": 1798461027.473363,
-    "seen": 1798470889.245425,
-    "ast_hash": "f85ce3a670fc85b7e16a13648d11061c",
+    "mtime": 1798643889.6862311,
+    "seen": 1798643940.6635008,
+    "ast_hash": "01ced5fea5772b298a9c31cad5ad9a64",
     "semantic_hash": ""
   },
   "moneta/src/test/java/com/kurmashev/moneta/GameLevelsTest.kt": {
@@ -2904,9 +2904,15 @@
     "semantic_hash": ""
   },
   "moneta/src/test/java/com/kurmashev/moneta/TripIncomeTest.kt": {
-    "mtime": 1798586915.8221307,
-    "seen": 1798586948.1460135,
+    "mtime": 1798587203.7511792,
+    "seen": 1798643940.6635873,
     "ast_hash": "f0b1f4841c4b69fea20c88cd2e22f4c4",
+    "semantic_hash": ""
+  },
+  "moneta/src/test/java/com/kurmashev/moneta/ProgressPerfTest.kt": {
+    "mtime": 1798643907.81099,
+    "seen": 1798643940.6635659,
+    "ast_hash": "a8872c8ae32573cbe9bb85888930c3e2",
     "semantic_hash": ""
   }
 }

@@ -192,7 +192,7 @@ object Progress {
 
     private val KOPECK = 100.0
     private fun hourOf(ms: Long): Int? {
-        val c = Calendar.getInstance().apply { timeInMillis = ms }
+        val c = cal(ms)
         // дата без времени (полночь ровно) — время записи неизвестно
         if (c.get(Calendar.HOUR_OF_DAY) == 0 && c.get(Calendar.MINUTE) == 0 && c.get(Calendar.SECOND) == 0) return null
         return c.get(Calendar.HOUR_OF_DAY)
@@ -247,8 +247,8 @@ object Progress {
         return "%d-W%02d".format(c.getWeekYear(), c.get(Calendar.WEEK_OF_YEAR))
     }
     fun dayKey(ms: Long): String {
-        val c = Calendar.getInstance().apply { timeInMillis = ms }
-        return "%d-%02d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+        val c = cal(ms)
+        return "${c.get(Calendar.YEAR)}-${two(c.get(Calendar.MONTH) + 1)}-${two(c.get(Calendar.DAY_OF_MONTH))}"
     }
     fun monthStart(ms: Long): Long = Calendar.getInstance().apply { timeInMillis = startOfDay(ms); set(Calendar.DAY_OF_MONTH, 1) }.timeInMillis
 
@@ -280,9 +280,14 @@ object Progress {
         return ops.none { !it.deleted && it.type == OpType.EXPENSE && it.amount > 0 && startOfDay(it.date) == d }
     }
 
+    /** Календарь на поток: создавать новый на каждую из тысяч операций дорого (PERF-001). Пояс — текущий на каждый вызов */
+    private val CAL = ThreadLocal.withInitial { Calendar.getInstance() }
+    private fun cal(ms: Long): Calendar = CAL.get()!!.apply { timeZone = java.util.TimeZone.getDefault(); timeInMillis = ms }
+    private fun two(n: Int) = if (n < 10) "0$n" else n.toString()
+
     fun monthKey(ms: Long): String {
-        val c = Calendar.getInstance().apply { timeInMillis = ms }
-        return "%d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
+        val c = cal(ms)
+        return "${c.get(Calendar.YEAR)}-${two(c.get(Calendar.MONTH) + 1)}"
     }
     fun weekStart(ms: Long): Long {
         val c = Calendar.getInstance().apply { firstDayOfWeek = Calendar.MONDAY; timeInMillis = startOfDay(ms) }
@@ -423,7 +428,7 @@ object Progress {
                 "rules" -> i.rules
                 "wreview" -> log.weekReviews.size
                 "mreview" -> log.monthReviews.size
-                else -> recordedDays(i.ops, log.noSpend).count { it <= startOfDay(i.now) }
+                else -> recorded.count { it <= startOfDay(i.now) }
             })
         }
         // Game 2.0: полученное достижение не пропадает, даже если данные потом изменились (seen — уже полученные);
@@ -513,9 +518,14 @@ object Progress {
             while (monthKey(c.timeInMillis) != curMonth && c.timeInMillis < i.now) { months += monthKey(c.timeInMillis); c.add(Calendar.MONTH, 1) }
         }
         val incomes = all.filter { it.type == OpType.INCOME && it.amount > 0 }
-        val inc = incomes.groupBy { monthKey(it.date) }.mapValues { e -> e.value.sumOf { it.amountBase } }
-        val exp = expenses.groupBy { monthKey(it.date) }.mapValues { e -> e.value.sumOf { it.amountBase } }
-        val pas = incomes.filter { it.categoryId in i.passive }.groupBy { monthKey(it.date) }.mapValues { e -> e.value.sumOf { it.amountBase } }
+        // месяц каждой операции — один раз (раньше считался заново в каждом переборе по месяцам — PERF-001)
+        val mk = HashMap<String, String>(all.size * 2)
+        fun mOf(o: OperationEntity) = mk.getOrPut(o.id) { monthKey(o.date) }
+        val expBy = expenses.groupBy(::mOf)
+        val incBy = incomes.groupBy(::mOf)
+        val inc = incBy.mapValues { e -> e.value.sumOf { it.amountBase } }
+        val exp = expBy.mapValues { e -> e.value.sumOf { it.amountBase } }
+        val pas = incomes.filter { it.categoryId in i.passive }.groupBy(::mOf).mapValues { e -> e.value.sumOf { it.amountBase } }
         fun I(m: String) = inc[m] ?: 0.0
         fun E(m: String) = exp[m] ?: 0.0
         fun P(m: String) = pas[m] ?: 0.0
@@ -546,7 +556,7 @@ object Progress {
                 all.none { it.accountId == id && it.type == OpType.EXPENSE && it.date >= since } && tr.none { it.fromAccountId == id && it.date >= since }
         }
         // «Платите сначала себе»: в месяце после дохода в течение 3 дней — перевод на накопления
-        fun paidSelf(m: String) = incomes.filter { monthKey(it.date) == m && it.categoryId !in i.passive }.any { o ->
+        fun paidSelf(m: String) = incBy[m].orEmpty().filter { it.categoryId !in i.passive }.any { o ->
             tr.any { it.toAccountId in savings && it.date >= o.date - Daily.DAY && it.date <= o.date + 3 * Daily.DAY }
         }
         val visible = i.accounts.filter { !it.deleted && !it.hidden }.map { it.id }.toSet()
@@ -567,10 +577,12 @@ object Progress {
             }
         } catch (_: Exception) { false }
         val tripDays = i.trips.filter { !it.deleted }.sumOf { t -> (((t.end ?: i.now).coerceAtMost(i.now) - t.start) / Daily.DAY + 1).coerceAtLeast(0) }.toInt()
-        val merchants = all.filter { it.type == OpType.EXPENSE }.mapNotNull { o -> o.receiptId?.let { id -> confirmed.firstOrNull { it.id == id }?.store } }
+        val recById = confirmed.associateBy { it.id }
+        val merchants = all.filter { it.type == OpType.EXPENSE }.mapNotNull { o -> o.receiptId?.let { id -> recById[id]?.store } }
             .map { com.kurmashev.moneta.receipt.Merchants.norm(it) }.filter { it.isNotBlank() }
         val byMerchant = merchants.groupingBy { it }.eachCount()
         val clothes = { o: OperationEntity -> has(catName(o), "одежд", "обув", "шопинг", "clothes", "shopping") }
+        val clothesMonths = expenses.filter(clothes).map(::mOf).toSet()
         val groundhog = expenses.groupBy { "${it.categoryId}|${Math.round(it.amount * 100)}" }.values.any { l ->
             val days = l.map { startOfDay(it.date) }.toSet().sorted()
             var r = 1; var best = 1
@@ -592,7 +604,7 @@ object Progress {
             A("asset", "Актив, а не пассив", "Есть накопительный или инвестиционный счёт, и он пополнялся",
                 savings.any { id -> tr.any { it.toAccountId == id } || all.any { it.accountId == id && it.type == OpType.INCOME } }, Rarity.RARE, "trending", K),
             A("finiq", "Финансовый IQ", "Месяц: у всех операций есть категория, все счета сверены, проведён обзор месяца", months.any { m ->
-                val l = expenses.filter { monthKey(it.date) == m }
+                val l = expBy[m].orEmpty()
                 l.size >= 10 && uncategorized(l, i.categories).isEmpty() && reconciledAll(m) && m in i.log.monthReviews
             }, Rarity.EPIC, "insights", K),
             A("ratrace", "Крысиные бега", "3 месяца подряд доход и расход почти равны — пора что-то менять",
@@ -603,7 +615,7 @@ object Progress {
             A("quadS", "Квадрант S", "Доход от подработки, фриланса или своего дела",
                 incomes.any { has(catName(it), "подработ", "фриланс", "freelance", "бизнес", "заказ", "услуг") }, Rarity.RARE, "handyman", K),
             A("quadB", "Квадрант B", "Доходы из 3 разных категорий в одном месяце",
-                months.any { m -> incomes.filter { monthKey(it.date) == m }.map { it.categoryId }.toSet().size >= 3 }, Rarity.EPIC, "domain", K),
+                months.any { m -> incBy[m].orEmpty().map { it.categoryId }.toSet().size >= 3 }, Rarity.EPIC, "domain", K),
             A("quadI", "Квадрант I", "Пассивный доход 3 месяца подряд", inRow(months, 3) { P(it) > 0 }, Rarity.LEGENDARY, "trending", K),
             A("cashflow", "Денежный поток", "6 месяцев подряд доход больше расхода", inRow(months, 6) { I(it) > E(it) && I(it) > 0 }, Rarity.EPIC, "waves", K),
             // ---- «Манифест капиталиста»: золото, серебро, биткоин ----
@@ -621,8 +633,7 @@ object Progress {
             A("greed", "Жадность — это хорошо?", "Отложено 30% дохода за месяц", months.any { I(it) > 0 && I(it) - E(it) >= I(it) * 0.3 }, Rarity.EPIC, "savings", F),
             A("happiness", "В погоне за счастьем", "Доходы растут 3 месяца подряд", months.windowed(3).any { w -> I(w[0]) > 0 && I(w[1]) > I(w[0]) && I(w[2]) > I(w[1]) }, Rarity.EPIC, "trending", F),
             A("fightclub", "Бойцовский клуб", "Месяц без покупок одежды и шопинга (а раньше они были)", months.withIndex().any { (k, m) ->
-                k >= 3 && expenses.none { monthKey(it.date) == m && clothes(it) } &&
-                    expenses.any { clothes(it) && monthKey(it.date) in months.subList(k - 3, k) } }, Rarity.RARE, "block", F),
+                k >= 3 && m !in clothesMonths && months.subList(k - 3, k).any { it in clothesMonths } }, Rarity.RARE, "block", F),
             A("cardsmoney", "Карты, деньги…", "В один день сверены карта, наличные и накопления", cardsMoney, Rarity.RARE, "verified", F),
             A("slumdog", "Миллионер из трущоб", "Капитал (сумма счетов) — от 1 000 000 ₸", kzt && capNow >= 1_000_000, Rarity.LEGENDARY, "crown", F),
             A("godfather", "Предложение, от которого нельзя отказаться", "В чеке скидка 50% и больше", half, Rarity.RARE, "sell", F),
@@ -641,7 +652,7 @@ object Progress {
             A("bluechips", "Голубые фишки", "5 магазинов, в каждом по 20+ покупок по чекам", byMerchant.count { it.value >= 20 } >= 5, Rarity.RARE, "store", W),
             A("dow30", "Dow Jones 30", "Покупки по чекам в 30 разных магазинах", byMerchant.size >= 30, Rarity.RARE, "store", W),
             A("diversify", "Диверсификация", "Расходы в 10 разных категориях за месяц",
-                months.any { m -> expenses.filter { monthKey(it.date) == m }.map { it.categoryId }.toSet().size >= 10 }, Rarity.COMMON, "pie", W),
+                months.any { m -> expBy[m].orEmpty().map { it.categoryId }.toSet().size >= 10 }, Rarity.COMMON, "pie", W),
             A("rebalance", "Ребалансировка", "Все счета сверены 3 месяца подряд", inRow(months, 3) { reconciledAll(it) }, Rarity.EPIC, "verified", W),
             A("compound", "Сложный процент", "Капитал растёт 12 месяцев подряд", inRow(months, 12) { I(it) > E(it) && I(it) > 0 }, Rarity.LEGENDARY, "trending", W),
             A("stoploss", "Стоп-лосс", "Бюджет дошёл до 80%, но месяц закрыт без превышения", i.budgetStop, Rarity.RARE, "speed", W),
