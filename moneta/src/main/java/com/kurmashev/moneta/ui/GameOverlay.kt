@@ -49,6 +49,8 @@ import kotlinx.coroutines.withContext
 /** Game 2.0: очередь всплывающих событий — общая для всего приложения */
 object GameQueue {
     val items = mutableStateListOf<GameFx.Ev>()
+    /** Последний рассчитанный прогресс — «Мой прогресс» показывает его сразу, пока считает свежий (PERF-001) */
+    @Volatile var lastState: Progress.State? = null
 }
 
 /**
@@ -85,6 +87,7 @@ fun GameWatcher() {
                 passive = Progress.passiveCats(ctx, cats),
                 budgetEdge = stats.first, budgetStop = stats.second))
         }
+        GameQueue.lastState = st
         val newly = Progress.newlyUnlocked(ctx, st)
         newly.forEach { Progress.markSeen(ctx, it.id) }
         val last = Progress.lastLevel(ctx)
