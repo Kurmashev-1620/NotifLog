@@ -26,7 +26,8 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 // Простое приложение без фоновой работы MonetaApp (синхронизация, очередь чеков): иначе Compose в тесте не «успокаивается»
-@Config(sdk = [34], application = android.app.Application::class)
+// Экран размером с телефон: список ленивый, строки за краем не строятся
+@Config(sdk = [34], application = android.app.Application::class, qualifiers = "w411dp-h891dp")
 class CollectionScreenTest {
     @get:Rule val compose = createComposeRule()
 
