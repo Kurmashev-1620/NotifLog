@@ -53,18 +53,23 @@ fun CategoryScreen(
     var tagged by remember { mutableIntStateOf(0) }
     LaunchedEffect(categoryId, allOpsInMem.size) { tagged = TagsToSubs.pending(dao, categoryId) }
 
-    val root = rootMap(cats)
+    val root = remember(cats) { rootMap(cats) }
     // корневая категория — со всеми подкатегориями; подкатегория — только свои операции
     val isSub = cat?.parentId != null
-    val catOps = ops.filter { if (isSub || direct) it.categoryId == categoryId else (root[it.categoryId] ?: it.categoryId) == categoryId }
-    val catMap = cats.associateBy { it.id }
+    val catOps = remember(ops, root, isSub, direct, categoryId) {
+        ops.filter { if (isSub || direct) it.categoryId == categoryId else (root[it.categoryId] ?: it.categoryId) == categoryId }
+    }
+    val catMap = remember(cats) { cats.associateBy { it.id } }
     val children = cats.filter { it.parentId == categoryId }
-    val perCur = catOps.groupBy { it.currency }.mapValues { e -> e.value.sumOf { it.amount } }
-    val totalBase = catOps.sumOf { it.amountBase }
+    val perCur = remember(catOps) { catOps.groupBy { it.currency }.mapValues { e -> e.value.sumOf { it.amount } } }
+    val totalBase = remember(catOps) { catOps.sumOf { it.amountBase } }
     val present = perCur.keys.sortedBy { if (it == base) "" else it }
     val filter = cur?.takeIf { it in present }
-    val list = if (filter == null) catOps else catOps.filter { it.currency == filter }
-    val days = list.groupBy { startOfDay(it.date) }.toSortedMap(compareByDescending { it })
+    val list = remember(catOps, filter) { if (filter == null) catOps else catOps.filter { it.currency == filter } }
+    val days = remember(list) { list.groupBy { startOfDay(it.date) }.toSortedMap(compareByDescending { it }) }
+    val bySum = remember(list, filter, byAmount) {
+        if (byAmount) list.sortedByDescending { kotlin.math.abs(if (filter == null) it.amountBase else it.amount) } else emptyList()
+    }
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
@@ -145,23 +150,22 @@ fun CategoryScreen(
             }
             if (byAmount) {
                 // по сумме: от крупной к мелкой (без фильтра валюты — в основной валюте), с датой в подписи
-                items(list.sortedByDescending { kotlin.math.abs(if (filter == null) it.amountBase else it.amount) }, key = { "a${it.id}" }) { o ->   // свои ключи: режимы не «узнают» друг в друге первую строку
+                items(bySum, key = { "a${it.id}" }, contentType = { "op" }) { o ->   // свои ключи: режимы не «узнают» друг в друге первую строку
                     OpRow(o, catMap[o.categoryId] ?: cat, dayTitle(startOfDay(o.date)) + " · " + subtitle(o), onRepeat) { onEdit(o.id) }
                 }
             } else days.forEach { (day, l) ->
-                item(key = "d$day") {
+                item(key = "d$day", contentType = "day") {
                     Text(dayTitle(day), color = C.Dim, fontSize = 14.sp,
                         modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 4.dp))
                 }
-                items(l, key = { it.id }) { o ->
+                items(l, key = { it.id }, contentType = { "op" }) { o ->
                     OpRow(o, catMap[o.categoryId] ?: cat, subtitle(o), onRepeat) { onEdit(o.id) }
                 }
             }
         }
     }
     // ZENI-006: «+» прямо в категории — новая операция сразу в ней (и в подкатегории, если открыта она)
-    if (cat != null) androidx.compose.animation.AnimatedVisibility(list2.fabVisible(), enter = FabIn, exit = FabOut,
-        modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(Z.gutter)) {
+    if (cat != null) FabSlot(list2, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(Z.gutter)) {
         FloatingActionButton(
             { onAdd(cat.type, cat.id, r.from, r.to) }, containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(18.dp),
             modifier = Modifier.size(Z.fab)

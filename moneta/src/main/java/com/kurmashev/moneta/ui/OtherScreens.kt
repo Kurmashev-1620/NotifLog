@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -68,42 +69,21 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
     var tripBulkAsk by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val root = remember(cats) { rootMap(cats) }
-    val q = query.trim().lowercase()
-    val qNum = q.replace(" ", "").replace(',', '.').toDoubleOrNull()
-    val fOps = remember(ops, q, fType, fAcc, fCat, fSrc, fReceipt, fTrip, cats, accounts) {
-        ops.filter { o ->
-            (fType == "all" || fType == o.type) &&
-                (fTrip == null || (if (fTrip == "none") o.tripId == null else o.tripId == fTrip)) &&
-                (fAcc == null || o.accountId == fAcc) &&
-                (fCat == null || o.categoryId == fCat || root[o.categoryId] == fCat) &&
-                (fSrc == null || o.source == fSrc) &&
-                (!fReceipt || o.receiptId != null) &&
-                (q.isEmpty() || o.comment.lowercase().contains(q) || o.tags.lowercase().contains(q) ||
-                    (catMap[o.categoryId]?.name?.lowercase()?.contains(q) == true) ||
-                    (catMap[root[o.categoryId]]?.name?.lowercase()?.contains(q) == true) ||
-                    (accMap[o.accountId]?.name?.lowercase()?.contains(q) == true) ||
-                    (qNum != null && (kotlin.math.abs(o.amount - qNum) < 0.01 || money(o.amount).replace(" ", "").startsWith(q.replace(" ", "")))))
-        }
+    // Отбор и разбивка по дням — в фоне (PERF-002). Пока считается новый запрос, на экране прежний список;
+    // при возврате на вкладку без изменений лента и место прокрутки — сразу
+    val q = OpsQuery(query.trim().lowercase(), fType, fAcc, fCat, fSrc, fReceipt, fTrip)
+    val input = remember(ops, transfers, cats, accounts) { OpsFeed.Input(ops, transfers, cats, accounts) }
+    var feed by remember { mutableStateOf(OpsFeed.cached(q, input)) }
+    LaunchedEffect(q, input) {
+        val was = feed
+        if (was != null && OpsFeed.isFor(was, q, input)) return@LaunchedEffect
+        if (was != null && was.query.text != q.text) kotlinx.coroutines.delay(150)       // не считать на каждую букву
+        feed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { OpsFeed.build(q, input) }
     }
-    val fTr = remember(transfers, q, fType, fAcc, fCat, fSrc, fReceipt, accounts) {
-        if ((fType != "all" && fType != "transfer") || fCat != null || fSrc != null || fReceipt || fTrip != null) emptyList()
-        else transfers.filter { t ->
-            (fAcc == null || t.fromAccountId == fAcc || t.toAccountId == fAcc) &&
-                (q.isEmpty() || t.comment.lowercase().contains(q) ||
-                    (accMap[t.fromAccountId]?.name?.lowercase()?.contains(q) == true) ||
-                    (accMap[t.toAccountId]?.name?.lowercase()?.contains(q) == true) ||
-                    (qNum != null && kotlin.math.abs(t.fromAmount - qNum) < 0.01))
-        }
-    }
-    val opsShown = if (fType == "transfer") emptyList() else fOps
-    val filtered = q.isNotEmpty() || fType != "all" || fAcc != null || fCat != null || fSrc != null || fReceipt || fTrip != null
-    // Переводы идут в общей ленте нейтральной строкой; в итоги дня не входят
-    val days = remember(opsShown, fTr) {
-        (opsShown.map { startOfDay(it.date) to (it as Any) } + fTr.map { startOfDay(it.date) to (it as Any) })
-            .groupBy({ it.first }, { it.second }).toSortedMap(compareByDescending { it })
-            .mapValues { (_, v) -> v.sortedByDescending { if (it is OperationEntity) it.date else (it as TransferEntity).date } }
-    }
+    val opsShown = feed?.ops.orEmpty()
+    // действия «для найденных» — только когда список уже отвечает выбранным фильтрам, а не прежним
+    val fresh = feed?.let { OpsFeed.isFor(it, q, input) } == true
+    val filtered = q.filtered
 
     val bgAnchor = rememberBackdropAnchor()
     Column(Modifier.fillMaxSize().backdropRoot(bgAnchor)) {
@@ -140,15 +120,15 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
             if (filtered) Text("Сбросить", color = C.Gold, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp))
                 .clickable { query = ""; fType = "all"; fAcc = null; fCat = null; fSrc = null; fReceipt = false; fTrip = null }.padding(8.dp))
         }
-        if (filtered) {
-            val exp = fOps.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase }
-            val inc = fOps.filter { it.type == OpType.INCOME }.sumOf { it.amountBase }
+        feed?.takeIf { it.query.filtered }?.let { f ->
+            val exp = f.expense
+            val inc = f.income
             val base = MonetaApp.instance.prefs.baseCurrency
-            Text("Найдено: ${opsShown.size + fTr.size}" + (if (exp > 0) " · −${money(exp, base)}" else "") + (if (inc > 0) " · +${money(inc, base)}" else ""),
+            Text("Найдено: ${f.ops.size + f.transferCount}" + (if (exp > 0) " · −${money(exp, base)}" else "") + (if (inc > 0) " · +${money(inc, base)}" else ""),
                 color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 22.dp))
             // массовое изменение принадлежности к путешествию — для всех найденных операций (переводы не затрагиваются)
             if (opsShown.isNotEmpty() && trips.any { !it.deleted }) Text("Путешествие для найденных (${opsShown.size}) ›", color = C.Gold, fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 14.dp).clip(RoundedCornerShape(10.dp)).clickable { tripBulk = true }.padding(8.dp))
+                modifier = Modifier.padding(horizontal = 14.dp).clip(RoundedCornerShape(10.dp)).clickable(enabled = fresh) { tripBulk = true }.padding(8.dp))
         }
         if (tripBulk) TripSheet("Путешествие для ${opsShown.size} операций", null, onDismiss = { tripBulk = false }) { picked ->
             tripBulk = false; tripBulkTo = picked; tripBulkAsk = true }
@@ -156,20 +136,21 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
             title = { Text(if (tripBulkTo == null) "Исключить из путешествий?" else "Привязать к «${tripTitle(tripBulkTo, trips)}»?", color = C.Text) },
             text = { Text("${opsShown.size} операций. Меняется только принадлежность к путешествию — суммы, даты, счета, категории, " +
                 "чеки и баланс прежние.", color = C.Dim) },
-            confirmButton = { TextButton({
+            confirmButton = { TextButton(enabled = fresh, onClick = {
                 val ids = opsShown.map { it.id }; val to = tripBulkTo; tripBulkAsk = false
                 scope.launch { val n = com.kurmashev.moneta.receipt.ReceiptSaver.setTrip(ids, to)
                     android.widget.Toast.makeText(ctx, "Изменено: $n", android.widget.Toast.LENGTH_SHORT).show() }
             }) { Text("Применить", color = C.Gold) } },
             dismissButton = { TextButton({ tripBulkAsk = false }) { Text("Отмена", color = C.Dim) } })
+        val days = feed?.days ?: return@Column          // первый расчёт ещё идёт — «Ничего не найдено» не показываем
         if (days.isEmpty()) { Empty("Ничего не найдено", "Измените запрос или сбросьте фильтры"); return@Column }
         val opsList = androidx.compose.foundation.lazy.rememberLazyListState()
         LazyColumn(Modifier.fillMaxSize().backdropList(bgAnchor, opsList), state = opsList, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
-            days.forEach { (day, all) ->
-                val list = all.filterIsInstance<OperationEntity>()
-                item(key = "d$day") {
-                    val exp = list.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase }
-                    val inc = list.filter { it.type == OpType.INCOME }.sumOf { it.amountBase }
+            days.forEach { d ->
+                val day = d.start; val all = d.rows
+                item(key = "d$day", contentType = "day") {
+                    val exp = d.expense
+                    val inc = d.income
                     val base = MonetaApp.instance.prefs.baseCurrency
                     Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp, start = 8.dp, end = 8.dp)) {
                         Text(dayTitle(day), color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -177,16 +158,16 @@ fun OperationsScreen(onEdit: (String) -> Unit, onTransfer: (String) -> Unit = {}
                         if (exp > 0) Text("−${money(exp, base)}", color = C.Expense, fontSize = 13.sp)
                     }
                 }
-                // день — одна карточка, операции внутри через тонкий разделитель
-                item(key = "g$day") {
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Card).padding(vertical = 2.dp)) {
-                        all.forEachIndexed { i, x ->
-                            if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = ZC.Divider, thickness = 1.dp)
-                            if (x is OperationEntity) {
-                                val sub = listOfNotNull(accMap[x.accountId]?.name, x.comment.ifBlank { null }).joinToString(" · ")
-                                OpRow(x, catMap[x.categoryId], sub, onRepeat) { onEdit(x.id) }
-                            } else if (x is TransferEntity) TransferRow(x, accMap) { onTransfer(x.id) }
-                        }
+                // день — одна карточка с тонкими разделителями; каждая строка — свой элемент списка, день не строится целиком
+                itemsIndexed(all, key = { _, x -> if (x is OperationEntity) "o${x.id}" else "t${(x as TransferEntity).id}" },
+                    contentType = { _, x -> if (x is OperationEntity) "op" else "transfer" }) { i, x ->
+                    Column(Modifier.fillMaxWidth().clip(cardPart(i, all.size, 20.dp)).background(C.Card)
+                        .padding(top = if (i == 0) 2.dp else 0.dp, bottom = if (i == all.lastIndex) 2.dp else 0.dp)) {
+                        if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = ZC.Divider, thickness = 1.dp)
+                        if (x is OperationEntity) {
+                            val sub = listOfNotNull(accMap[x.accountId]?.name, x.comment.ifBlank { null }).joinToString(" · ")
+                            OpRow(x, catMap[x.categoryId], sub, onRepeat) { onEdit(x.id) }
+                        } else if (x is TransferEntity) TransferRow(x, accMap) { onTransfer(x.id) }
                     }
                 }
             }
@@ -269,6 +250,7 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
                         order.forEachIndexed { i, a ->
                             key(a.id) {
                                 val dragging = a.id == dragId
+                                val slide = rememberRowSlide(i, rowPx, dragging)
                                 fun onDrag(dy: Float) {
                                     dragDy += dy
                                     val idx = order.indexOfFirst { it.id == dragId }
@@ -278,7 +260,7 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
                                 }
                                 Row(
                                     Modifier.fillMaxWidth().height(ROW_H.dp).zIndex(if (dragging) 1f else 0f)
-                                        .graphicsLayer { translationY = if (dragging) dragDy else 0f }
+                                        .graphicsLayer { translationY = if (dragging) dragDy else slide.value }
                                         .background(if (dragging) C.CardHi else C.Card)
                                         .pointerInput(a.id) {
                                             detectDragGesturesAfterLongPress(
@@ -399,8 +381,7 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
                 }
             }
         }
-        AnimatedVisibility(!reorder && !archive && list.fabVisible(), enter = FabIn, exit = FabOut,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(Z.gutter)) { Row(
+        FabSlot(list, Modifier.align(Alignment.BottomEnd).padding(Z.gutter), enabled = !reorder && !archive) { Row(
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (accounts.size >= 2) ExtendedFloatingActionButton(
@@ -417,6 +398,20 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
     if (newAcc) AccountDialog(null, base) { newAcc = false }
     if (showDeleted) DeletedAccountsDialog { showDeleted = false }
     dialog?.let { a -> AccountDialog(a, base) { dialog = null } }
+}
+
+private class RowSlide(var index: Int, var anim: androidx.compose.animation.core.Animatable<Float, androidx.compose.animation.core.AnimationVector1D>?)
+
+/** Перестановка счетов: сосед не перескакивает, а съезжает с прежнего места на новое (двигается только слой строки) */
+@Composable
+private fun rememberRowSlide(i: Int, rowPx: Float, dragging: Boolean): androidx.compose.animation.core.Animatable<Float, androidx.compose.animation.core.AnimationVector1D> {
+    val prev = remember { RowSlide(i, null) }
+    val a = remember(i) {
+        val from = if (dragging) 0f else (prev.anim?.value ?: 0f) + (prev.index - i) * rowPx
+        androidx.compose.animation.core.Animatable(from).also { prev.index = i; prev.anim = it }
+    }
+    LaunchedEffect(a) { if (a.value != 0f) a.animateTo(0f, Motion.tween(Motion.TAB)) }
+    return a
 }
 
 /** Строка счёта (ТЗ 6.3): ноль — нейтрально, минус — красным, плюс — обычным цветом (не зелёным); эквивалент в основной валюте */
