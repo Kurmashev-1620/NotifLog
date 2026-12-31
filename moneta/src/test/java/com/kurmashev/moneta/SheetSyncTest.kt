@@ -130,6 +130,20 @@ class SheetSyncTest {
         assertEquals(11, live().size); assertEquals(12, ops.size); assertTrue(ops.none { it[0] == "" })
     }
 
+    @Test fun foreignRowWithoutRate_isNeverOneToOne() {
+        val real = Rates.http; Rates.http = { throw java.io.IOException("нет сети") }
+        try {
+            put(3); sync()
+            ops.add(hand(45).toMutableList().also { it[4] = "XTS" })
+            assertFalse(sync().ok)                                   // курса нет: ничего не записано и не стёрто
+            assertEquals(3, live().size); assertEquals(5, ops.size)
+            runBlocking { dao.upsertRates(listOf(RateEntity("2026-01-01", "KZT", 500.0), RateEntity("2026-01-01", "XTS", 2.0))) }
+            assertTrue(sync().message, sync().ok)
+            val o = live().first { it.currency == "XTS" }
+            assertEquals(250.0, o.rate, 1e-6); assertEquals(11_250.0, o.amountBase, 0.01)
+        } finally { Rates.http = real }
+    }
+
     @Test fun rowWithoutId_notDuplicated_whenSyncBreaksBeforeWrite() {
         put(5); sync(); ops.add(hand(700))
         g.before = { _, u -> if (u.endsWith("batchClear")) throw java.io.IOException("обрыв") }

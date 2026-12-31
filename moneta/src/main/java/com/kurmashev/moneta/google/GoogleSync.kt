@@ -379,9 +379,23 @@ object GoogleSync {
         if (used.any { (p, side) -> side == SheetGuard.Side.PHONE && p.kind != SheetGuard.Kind.MISSING && p.kind != SheetGuard.Kind.CONFLICT }) copySheet(token, id)
         if (used.any { (p, side) -> side == SheetGuard.Side.TABLE && p.kind != SheetGuard.Kind.CONFLICT }) saveSafety(token, listAppData(token))
 
+        // новая строка в чужой валюте без курса и пересчёта: берём курс дня, нет и его — останавливаемся (1:1 не записываем)
+        val dayRates = HashMap<String, Double>()
+        for (t in plan.take) if (t.existing == null) {
+            val r = t.cells; val name = SheetRows.str(r.getOrNull(8))
+            val cur = SheetRows.str(r.getOrNull(4)).uppercase().ifEmpty {
+                (nowAccs[SheetRows.str(r.getOrNull(14))] ?: nowAccs.values.firstOrNull { !it.deleted && it.name.equals(name, true) })?.currency
+                    ?: accSheet.firstOrNull { SheetRows.str(it.getOrNull(1)).equals(name, true) }?.let { SheetRows.str(it.getOrNull(2)).uppercase() }.orEmpty()
+            }.ifEmpty { base }
+            val hasRate = (SheetRows.num(r.getOrNull(6)) ?: 0.0) > 0 || (SheetRows.num(r.getOrNull(5)) ?: 0.0) * t.amount > 0
+            if (cur == base || hasRate) continue
+            dayRates[t.id] = Rates.rate(dao, t.date, cur, base)
+                ?: throw Exception("строка ${t.row} «Операций»: нет курса $cur → $base. Впишите курс в столбец G и синхронизируйте ещё раз. ZENI ничего не изменил")
+        }
+
         // ID новых строк — до записи операций: оборвётся дальше — повтор узнает те же строки и не запишет трату ещё раз
         prefs.sheetNewIds = JSONObject().put("sheet", id).put("ids", JSONObject((plan.newIds + trPlan.newIds) as Map<*, *>)).toString()
-        val n = MonetaApp.instance.db.withTransaction { applyPull(dao, base, sheetTz, accSheet, catRows, tripRows, plan, trPlan) }
+        val n = MonetaApp.instance.db.withTransaction { applyPull(dao, base, sheetTz, accSheet, catRows, tripRows, plan, trPlan, dayRates) }
         return Pulled(n, SheetGuard.print(opsSheet, trSheet))
     }
 
@@ -401,7 +415,7 @@ object GoogleSync {
 
     private suspend fun applyPull(
         dao: MonetaDao, base: String, tz: TimeZone, accSheet: List<List<Any?>>, catRows: List<List<Any?>>, tripRows: List<List<Any?>>,
-        plan: SheetGuard.OpsPlan, trPlan: SheetGuard.TransfersPlan
+        plan: SheetGuard.OpsPlan, trPlan: SheetGuard.TransfersPlan, dayRates: Map<String, Double>
     ): Int {
         var changes = 0
         var unresolvedTransfers = trPlan.used?.takeIf { it.first.kind == SheetGuard.Kind.TRANSFERS }?.let { 1 } ?: 0
@@ -518,7 +532,7 @@ object GoogleSync {
                 existing?.categoryId?.let { cid -> cats.firstOrNull { it.id == cid } })
             val (amountBase, rate) = baseAmount(amount, cur, base,
                 // таблица посчитана в другой основной валюте: её курс и сумма не подходят, берётся курс самой операции
-                if (plan.baseDiffers) null else SheetRows.num(r.getOrNull(6)), if (plan.baseDiffers) null else SheetRows.num(r.getOrNull(5)), existing)
+                if (plan.baseDiffers) null else dayRates[t.id] ?: SheetRows.num(r.getOrNull(6)), if (plan.baseDiffers) null else SheetRows.num(r.getOrNull(5)), existing)
             val op = (existing ?: OperationEntity(
                 id = t.id, type = type, amount = amount, currency = cur, amountBase = amountBase,
                 accountId = acc.id, categoryId = cat.id, date = date
