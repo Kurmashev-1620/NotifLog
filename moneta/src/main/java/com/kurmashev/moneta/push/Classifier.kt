@@ -51,7 +51,13 @@ data class Parsed(
     val origAmount: Double? = null,
     val origCurrency: String = "",
     /** Валюта комиссии, если указана рядом с ней («комиссия 1 110 ₸»); пусто — не указана */
-    val feeCurrency: String = ""
+    val feeCurrency: String = "",
+    /** Банк отказал («недостаточно средств», «операция отклонена») — деньги не списаны, расходом не считается */
+    val declined: Boolean = false,
+    /** Платёж ещё не проведён или не прошёл («в обработке», «не удалось») — только на проверку */
+    val pending: Boolean = false,
+    /** Отмена покупки — возврат, но без найденной исходной покупки сам не записывается */
+    val cancelled: Boolean = false
 ) {
     /** Фактический курс банка: сколько единиц валюты счёта за единицу валюты покупки (11 001,44 / 23,20 = 474,20) */
     val bankRate: Double?
@@ -74,7 +80,7 @@ data class Parsed(
 
     /** Уверенно финансовое — сразу в операции, иначе — на проверку */
     val confident: Boolean
-        get() = score >= Classifier.CONFIRM_SCORE && type != TxType.UNKNOWN
+        get() = score >= Classifier.CONFIRM_SCORE && type != TxType.UNKNOWN && !declined && !pending
 }
 
 object Classifier {
@@ -89,7 +95,9 @@ object Classifier {
         "(рубл[а-я]*|руб\\.?|rub|₽|р\\.?|taka|tk\\.?|bdt|৳|usdt|usd|\\\$|eur|€|kzt|₸|тг|inr|₹|rs\\.?|vnd|₫|thb|฿|бат[а-я]*|cny|¥|gbp|£|₺)"
 
     private val CUR_NUM = Regex("(?<!\\p{L})$CUR\\s?:?\\s?$NUM")
-    private val NUM_CUR = Regex("$NUM\\s?$CUR(?!\\p{L})")
+    // Число не начинается с середины другого числа и сразу после маски карты: «*1234 500 ₸» — это 500, а не 234 500
+    // («2*500 ₸» — количество × цена, звёздочка после цифры маской не считается)
+    private val NUM_CUR = Regex("(?<!\\d)(?<![^\\d]\\*)(?<!^\\*)$NUM\\s?$CUR(?!\\p{L})")
     // Вторая сумма той же операции: «(…)», «/ …», «≈ …», «= …» без других слов между суммами
     private val PAIR_PAREN = Regex("\\s*\\(\\s*[≈~]?\\s*")
     private val PAIR_SEP = Regex("\\s*[/≈=]\\s*")
@@ -148,6 +156,22 @@ object Classifier {
     private val CASHBACK = Regex("(к[еэ]шб[еэ]к|cashback|cash back)")
     private val CASHBACK_IN = Regex("(начислен|зачислен|поступил|получен|credited|received|earned)")
     private val FEE = Regex("(списан[а-я]* комисси|комиссия за|^комиссия|commission charged|fee charged|service charge|charged a fee)")
+    // Отказ банка: однозначные слова. Деньги не списаны
+    private val DECLINED = Regex(
+        "(недостаточно (?:средств|денег)|(?<!\\p{L})отказ(?:ано)?(?!\\p{L})|(?<!\\p{L})отклон[её]н|" +
+            "insufficient (?:funds|balance)|\\bdeclined\\b|\\brejected\\b)"
+    )
+    // Ещё не проведено или не прошло: может быть и настоящая покупка — решает владелец
+    private val PENDING = Regex(
+        "((?<!\\p{L})в обработке|обрабатывается|ожидает(?:ся)? (?:подтвержд|обработк|списан|оплат)|не (?:прош(?:ла|[её]л|ло)|выполнен|провед[её]н|удалось)|" +
+            "неуспешн|\\bpending\\b|\\bfailed\\b|\\bunsuccessful\\b|\\bnot completed\\b)"
+    )
+    // Отмена уже записанной покупки — возврат. «Для отмены позвоните…» сюда не попадает
+    private const val CANCEL_NOUN = "(?:покупк|оплат|операци|плат[её]ж|списани|заказ)"
+    private val CANCELLED = Regex(
+        "((?<!\\p{L})отмена $CANCEL_NOUN|$CANCEL_NOUN[^\\n]{0,60}(?<!\\p{L})отмен[её]н|" +
+            "\\b(?:reversal|reversed)\\b|\\b(?:purchase|payment|transaction|order)\\b[^\\n]{0,60}\\bcancell?ed\\b)"
+    )
     private val EN_DUE = Regex("\\b(due|reminder|please pay|pay now|overdue|bill is ready|outstanding)\\b")
     private val RU_DUE = listOf("к оплате", "оплатите", "напомина", "задолжен", "просроч")
 
@@ -279,7 +303,12 @@ object Classifier {
         val incAt = firstIndex(t, EN_INCOME, RU_INCOME)
         val isOrder = ORDER.containsMatchIn(t) || t.contains("заказ")
         val isRefund = t.contains("refund") || t.contains("возврат")
+        val declined = DECLINED.containsMatchIn(t)
+        val pending = !declined && PENDING.containsMatchIn(t)
+        val cancelled = !declined && !pending && CANCELLED.containsMatchIn(t)
         val type = when {
+            // «Отмена покупки 5 000 ₸» — деньги вернулись, а не списаны второй раз
+            cancelled -> TxType.INCOME
             // Заказ в магазине — это расход, даже если пишут «we received your order»
             isOrder && !isRefund -> TxType.EXPENSE
             // «Перевод 70 000 ₸ клиенту» без слов «списано/поступил» — исходящий перевод
@@ -305,7 +334,7 @@ object Classifier {
         // ---- Вид операции ----
         val kind = when {
             type == TxType.EXPENSE && WITHDRAWAL.containsMatchIn(t) -> TxKind.WITHDRAWAL
-            type == TxType.INCOME && REFUND.containsMatchIn(t) -> TxKind.REFUND
+            cancelled || type == TxType.INCOME && REFUND.containsMatchIn(t) -> TxKind.REFUND
             // «Покупка … Начислен кешбэк 20 ₸» — это покупка: приписка о кешбэке не делает расход доходом
             type != TxType.EXPENSE && CASHBACK.containsMatchIn(t) && CASHBACK_IN.containsMatchIn(t) -> TxKind.CASHBACK
             type == TxType.EXPENSE && FEE.containsMatchIn(t) -> TxKind.FEE
@@ -328,9 +357,13 @@ object Classifier {
         val feeCurrency = feeHit?.let { normCurrency(it.cur) } ?: ""
         val transfer = kind == TxKind.PLAIN && TRANSFER.containsMatchIn(t)
         // продавец после пары сумм: «23,20 $ (11 001,44 ₸)\nOPENAI *CHATGPT SUBSCR» — только если обычным способом не нашли
-        val shop = merchant(orig, finalType, title, app).ifEmpty { if (pairEnd in 1..orig.length) afterPair(orig.substring(pairEnd)) else "" }
+        // у отменённой покупки продавец назван как у покупки («в MAGNUM»), а не как у поступления («от …»)
+        val shop = merchant(orig, if (cancelled) TxType.EXPENSE else finalType, title, app)
+            .ifEmpty { if (pairEnd in 1..orig.length) afterPair(orig.substring(pairEnd)) else "" }
+            .let { if (cancelled) it.replace(CANCEL_TAIL, "").trim() else it }
         return Parsed(amount, currency, finalType, balance, shop, score, kind, fee, transfer,
-            alt = alt, balanceCurrency = balanceCurrency, feeCurrency = feeCurrency)
+            alt = alt, balanceCurrency = balanceCurrency, feeCurrency = feeCurrency,
+            declined = declined, pending = pending, cancelled = cancelled)
     }
 
     private fun firstIndex(t: String, en: Regex, ru: List<String>): Int {
@@ -348,6 +381,8 @@ object Classifier {
         "(?:\\bfrom\\b|\\bот\\b|отправитель:?)\\s+([\\p{L}\\p{N}][\\p{L}\\p{N} .&'_*-]{1,40})",
         RegexOption.IGNORE_CASE
     )
+    /** «MAGNUM отменена» → «MAGNUM» */
+    private val CANCEL_TAIL = Regex("(?:^|\\s+)(?:отмен|cancel|was |has ).*$", RegexOption.IGNORE_CASE)
     private val SKIP_MERCHANT = listOf("your", "you", "a/c", "acc", "account", "card", "счет", "счёт", "карт")
 
     private fun merchant(orig: String, type: TxType, title: String, app: String): String {
