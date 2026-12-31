@@ -23,7 +23,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="ZENI"
+        android:label="ZENI тест"
         android:theme="@style/Theme.Zeni">
 
         <!-- Само приложение. Ярлыков на рабочем столе у него нет: их дают псевдонимы ниже (выбор иконки, 1.6.8) -->
@@ -42,7 +42,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher"
-            android:label="ZENI">
+            android:label="ZENI тест">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -55,7 +55,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_signature"
             android:roundIcon="@mipmap/ic_launcher_signature"
-            android:label="ZENI">
+            android:label="ZENI тест">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -68,7 +68,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_titanium"
             android:roundIcon="@mipmap/ic_launcher_titanium"
-            android:label="ZENI">
+            android:label="ZENI тест">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -81,7 +81,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_orbit"
             android:roundIcon="@mipmap/ic_launcher_orbit"
-            android:label="ZENI">
+            android:label="ZENI тест">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -94,7 +94,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_vault"
             android:roundIcon="@mipmap/ic_launcher_vault"
-            android:label="ZENI">
+            android:label="ZENI тест">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -107,7 +107,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_flow"
             android:roundIcon="@mipmap/ic_launcher_flow"
-            android:label="ZENI">
+            android:label="ZENI тест">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -120,7 +120,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_receipt"
             android:roundIcon="@mipmap/ic_launcher_receipt"
-            android:label="ZENI">
+            android:label="ZENI тест">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -133,7 +133,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_bag"
             android:roundIcon="@mipmap/ic_launcher_bag"
-            android:label="ZENI">
+            android:label="ZENI тест">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -146,7 +146,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_layers"
             android:roundIcon="@mipmap/ic_launcher_layers"
-            android:label="ZENI">
+            android:label="ZENI тест">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -156,7 +156,7 @@
         <service
             android:name=".push.PushListener"
             android:exported="false"
-            android:label="ZENI — уведомления банков"
+            android:label="ZENI тест — уведомления банков"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
@@ -174,7 +174,7 @@
         <receiver
             android:name=".widget.MonetaWidget"
             android:exported="false"
-            android:label="ZENI">
+            android:label="ZENI тест">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

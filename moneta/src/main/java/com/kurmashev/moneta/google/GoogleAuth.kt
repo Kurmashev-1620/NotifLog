@@ -29,7 +29,7 @@ object GoogleAuth {
 
     /** Результат авторизации: либо токен сразу, либо нужно показать окно согласия */
     suspend fun authorize(ctx: Context): AuthorizationResult =
-        Identity.getAuthorizationClient(ctx).authorize(request()).await()
+        throw IllegalStateException("в тестовой версии Google отключён, чтобы не задеть вашу таблицу")
 
     /** Токен без окон (фон, повторная синхронизация). null — нужно войти заново */
     suspend fun silentToken(ctx: Context): String? = try {

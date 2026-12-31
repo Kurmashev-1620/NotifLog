@@ -40,7 +40,9 @@ object Updater {
      * (у API GitHub лимит 60 запросов в час на IP, а у мобильных операторов один IP на тысячи людей).
      * Ошибка сети — исключение, чтобы не писать «у вас последняя версия», когда проверить не удалось.
      */
-    suspend fun check(ctx: Context): Release? = withContext(Dispatchers.IO) {
+    suspend fun check(ctx: Context): Release? = null   // тестовая версия не обновляется из выпусков
+
+    @Suppress("unused") private suspend fun checkReal(ctx: Context): Release? = withContext(Dispatchers.IO) {
         val c = URL(LATEST).openConnection() as HttpURLConnection
         val tag: String
         try {

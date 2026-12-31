@@ -76,7 +76,7 @@ object AppIcons {
     val current: StateFlow<String> = state
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("moneta", Context.MODE_PRIVATE)
-    private fun component(ctx: Context, v: Variant) = ComponentName(ctx.packageName, ctx.packageName + v.alias)
+    private fun component(ctx: Context, v: Variant) = ComponentName(ctx.packageName, "com.kurmashev.moneta" + v.alias)
 
     /** Включён ли ярлык варианта на самом деле (с учётом значения по умолчанию из манифеста) */
     fun isEnabled(ctx: Context, v: Variant): Boolean =
