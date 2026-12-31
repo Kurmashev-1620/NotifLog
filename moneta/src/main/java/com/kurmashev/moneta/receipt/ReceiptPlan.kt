@@ -102,9 +102,11 @@ object ReceiptPlan {
 object Merchants {
     private val LEGAL = setOf("ltd", "llc", "limited", "inc", "co", "corp", "plc", "pvt", "gmbh", "too", "тоо", "ооо", "ип", "ао", "зао", "оао", "ao")
 
+    private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
+
     fun norm(name: String): String =
         name.lowercase().replace('ё', 'е')
-            .split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() && it !in LEGAL }
+            .split(NOT_WORD).filter { it.isNotEmpty() && it !in LEGAL }
             .joinToString(" ")
 
     /** Одно и то же? Только при совпадении очищенных имён (и непустых) */
