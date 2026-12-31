@@ -116,7 +116,7 @@ fun CandlesScreen(onBack: () -> Unit) {
                 }
             }
         }
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             // ---- Текущее значение и сводка ----
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {

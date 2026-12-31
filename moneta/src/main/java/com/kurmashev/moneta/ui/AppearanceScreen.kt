@@ -35,7 +35,7 @@ fun AppearanceScreen(onAppIcon: () -> Unit = {}, onBack: () -> Unit) {
             IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
             Text("Внешний вид", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp)) {
             Preview()
 
             Section("Иконка приложения")

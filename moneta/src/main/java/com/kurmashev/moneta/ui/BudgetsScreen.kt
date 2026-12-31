@@ -64,7 +64,7 @@ fun BudgetsScreen(onBack: () -> Unit) {
             IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
             Text("Бюджеты на месяц", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(contentPadding = listPadding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 val s = states[null]
                 BudgetCard("Все расходы", "other", 0xFF56635D, s, base, spentByCat.values.sum()) { edit = null to s?.budget }

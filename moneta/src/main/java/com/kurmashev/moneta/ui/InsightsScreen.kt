@@ -60,7 +60,7 @@ fun InsightsScreen(onBack: () -> Unit, onOp: (String) -> Unit) {
     }
     Column(Modifier.fillMaxSize().background(C.Bg)) {
         ZeniTop("Наблюдения", "по вашим записям", onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when {
                 list == null -> Text("Считаю…", color = C.Dim, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
@@ -104,7 +104,7 @@ private fun InsightOps(i: ZeniInsights.Insight, ops: List<OperationEntity>, cats
     val list = remember(i, byId) { i.opIds.mapNotNull { byId[it] } }
     Column(Modifier.fillMaxSize().background(C.Bg)) {
         ZeniTop("Операции", i.title, onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (list.isEmpty()) Text("Операции не найдены", color = C.Dim, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
             list.take(300).forEach { o ->

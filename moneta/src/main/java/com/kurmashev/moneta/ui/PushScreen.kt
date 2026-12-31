@@ -77,7 +77,7 @@ fun PushScreen(onBack: () -> Unit, onJournal: () -> Unit = {}) {
             Text("Уведомления банков", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
 
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(contentPadding = listPadding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

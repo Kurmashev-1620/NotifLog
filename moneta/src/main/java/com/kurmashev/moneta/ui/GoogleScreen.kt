@@ -137,7 +137,7 @@ fun GoogleScreen(onBack: () -> Unit) {
             Text("Google Таблица и копии", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
 
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(contentPadding = listPadding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!on) {
                 item {
                     Info(Icons.Filled.Security, "Ваши данные — только в вашем аккаунте",

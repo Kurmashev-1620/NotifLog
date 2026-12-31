@@ -132,7 +132,7 @@ fun PushLogScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
             )
         } else if (list.isEmpty()) {
             Text("Ничего не найдено", color = C.Dim, modifier = Modifier.padding(16.dp))
-        } else LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        } else LazyColumn(contentPadding = listPadding(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             days.forEach { (day, dayLogs) ->
                 item(key = "d$day") {
                     Text(dayTitle(day), color = C.Dim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
@@ -204,7 +204,7 @@ fun PushLogCardScreen(id: String, onBack: () -> Unit, onOp: (String) -> Unit, on
         val accName = { aid: String? -> aid?.let { a -> accounts.firstOrNull { it.id == a }?.name ?: "счёт удалён" } }
         val fmt = remember { SimpleDateFormat("d MMMM yyyy, HH:mm:ss", Locale("ru")) }
 
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // ---- Статус ----
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically) {

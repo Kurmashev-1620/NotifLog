@@ -282,6 +282,14 @@ fun ZeniProgress(fraction: Float, color: Color, modifier: Modifier = Modifier, h
     }
 }
 
+/** Отступы списка плюс место под системную навигацию: последняя строка не уходит под кнопки Android */
+@Composable
+fun listPadding(start: Dp, top: Dp, end: Dp, bottom: Dp): PaddingValues =
+    PaddingValues(start, top, end, bottom + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+
+@Composable
+fun listPadding(all: Dp): PaddingValues = listPadding(all, all, all, all)
+
 /** Пустое состояние */
 @Composable
 fun ZeniEmptyState(title: String, sub: String, icon: ImageVector? = null, modifier: Modifier = Modifier) {

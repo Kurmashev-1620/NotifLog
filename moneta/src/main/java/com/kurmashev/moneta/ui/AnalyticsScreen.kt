@@ -42,7 +42,7 @@ fun AnalyticsScreen(onBack: () -> Unit) {
             IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
             Text("Аналитика", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp)) {
             Row(Modifier.clip(RoundedCornerShape(12.dp)).background(C.Card).padding(3.dp)) {
                 TypeChip("Месяц", ptype == PeriodType.MONTH) { ptype = PeriodType.MONTH; offset = 0 }
                 TypeChip("Год", ptype == PeriodType.YEAR) { ptype = PeriodType.YEAR; offset = 0 }

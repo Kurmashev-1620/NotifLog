@@ -170,7 +170,7 @@ fun StatusScreen(onBack: () -> Unit, onFix: (Target) -> Unit = {}, onWizard: (In
             Text("ZENI Status", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
         val scroll = rememberScrollState()
-        Column(Modifier.fillMaxSize().backdropList(bgAnchor, scroll).verticalScroll(scroll).padding(16.dp),
+        Column(Modifier.fillMaxSize().backdropList(bgAnchor, scroll).verticalScroll(scroll).navigationBarsPadding().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val list = checks
             if (list == null) {

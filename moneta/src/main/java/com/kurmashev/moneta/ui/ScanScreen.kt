@@ -583,7 +583,7 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
             } })
     }
 
-    LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(contentPadding = listPadding(16.dp, 16.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { MerchantField(r.store.takeIf { !MerchantName.isGeneric(it) } ?: "", null, Modifier.fillMaxWidth()) { merchantOpen = true } }
         item {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Z.rCard)).background(C.Card).padding(14.dp)) {
