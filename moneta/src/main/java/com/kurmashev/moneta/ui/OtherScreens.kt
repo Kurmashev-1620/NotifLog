@@ -245,7 +245,7 @@ fun AccountsScreen(onTransfer: () -> Unit = {}, onOpen: (String) -> Unit = {}) {
                             }
                         }
                     }
-                    Text("Всего, в ${symbol(base)} по сегодняшнему курсу", color = C.Dim, fontSize = 12.sp)
+                    Text("Общий баланс, в ${symbol(base)} по сегодняшнему курсу", color = C.Dim, fontSize = 12.sp)
                     ZeniAmount(total.first, base, 30.sp)
                     if (!reorder) {
                         Spacer(Modifier.height(12.dp))
@@ -436,7 +436,7 @@ fun AccountRow(a: AccountEntity, b: Double, base: String, rates: List<RateEntity
             // UI-004: вторая строка — тип счёта, если назначен. Код валюты не дублируется: символ уже стоит у суммы
             // (символы валют в ZENI уникальны; у валют без символа сумма показывается с кодом)
             val sub = listOfNotNull(if (showKind) AccountKind.label(a.kind) else null,
-                if (a.hidden) "не в «Всего»" else null).joinToString(" · ")
+                if (a.hidden) "не в общем балансе" else null).joinToString(" · ")
             if (sub.isNotEmpty()) Text(sub, color = C.Dim, fontSize = 12.sp, maxLines = 1)
         }
         Column(horizontalAlignment = Alignment.End) {
@@ -495,7 +495,8 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
     // ТЗ этап 2: нижняя панель вместо окна. «Сохранить» — вверху, закрытие счёта — в самом низу, далеко от него
     fun save() {
         if (name.isBlank()) return
-        val v = evalExpr(start) ?: 0.0
+        // нераспознанный остаток не превращаем в 0 — это молча изменило бы баланс; причина видна под полем
+        val v = FormCheck.initialBalance(start) ?: return
         scope.launch {
             MonetaApp.dao.upsertAccount(
                 (acc ?: AccountEntity(name = name, currency = cur)).copy(
@@ -511,7 +512,8 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
             TextButton(onClose) { Text("Отмена", color = C.Dim) }
             Text(if (acc == null) "Новый счёт" else "Счёт", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            TextButton({ save() }, enabled = name.isNotBlank()) { Text("Сохранить", color = if (name.isNotBlank()) C.Gold else ZC.Inactive, fontWeight = FontWeight.SemiBold) }
+            val ready = name.isNotBlank() && FormCheck.initialBalance(start) != null
+            TextButton({ save() }, enabled = ready) { Text("Сохранить", color = if (ready) C.Gold else ZC.Inactive, fontWeight = FontWeight.SemiBold) }
         }
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 BasicField(name, { name = it }, "Название (Kaspi Gold, Наличные…)")
@@ -542,6 +544,7 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
                 BasicField(start, { start = it }, "Начальный остаток")
+                if (FormCheck.initialBalance(start) == null) FieldError("Проверьте остаток: нужно число, например 15000. Пусто — ноль")
                 Spacer(Modifier.height(8.dp))
                 Text("Иконка", color = C.Dim, fontSize = 12.sp)
                 Spacer(Modifier.height(4.dp))
@@ -563,7 +566,7 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
                 ZeniSecondaryButton("Icon Studio: иконки, стили и цвета", Modifier.fillMaxWidth(), icon = Icons.Filled.Palette) { studio = true }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(hidden, { hidden = it }, colors = CheckboxDefaults.colors(checkedColor = C.Gold, checkmarkColor = C.OnAccent))
-                    Text("Не учитывать в «Итого»", color = C.Text)
+                    Text("Не учитывать в общем балансе", color = C.Text)
                 }
                 Spacer(Modifier.height(4.dp))
                 BasicField(aliases, { aliases = it }, "Как называется в уведомлениях")
@@ -637,7 +640,7 @@ fun MoreScreen(onImport: () -> Unit, onGoogle: () -> Unit, onPush: () -> Unit, o
                 if (Appearance.game) MoreRow(Icons.Filled.EmojiEvents, "Мой прогресс", "уровень, задания недели, достижения", onClick = onProgress)
             }
             MoreGroup("Аналитика") {
-                MoreRow(Icons.Filled.Insights, "Аналитика", "сбережения и изменения", first = true, onClick = onAnalytics)
+                MoreRow(Icons.Filled.BarChart, "Аналитика", "сбережения и изменения", first = true, onClick = onAnalytics)
                 MoreRow(Icons.Filled.CandlestickChart, "График капитала", "динамика капитала по периодам", onClick = onCandles)
             }
             MoreGroup("Данные и синхронизация") {

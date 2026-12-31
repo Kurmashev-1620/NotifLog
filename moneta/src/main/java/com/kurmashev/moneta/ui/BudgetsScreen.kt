@@ -121,6 +121,8 @@ fun BudgetDialog(
 ) {
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf(existing?.amount?.let { money(it).replace(" ", "") } ?: "") }
+    var tried by remember { mutableStateOf(false) }
+    var askDelete by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text(title, color = C.Text) },
@@ -128,12 +130,14 @@ fun BudgetDialog(
             Column {
                 Text("Лимит, ${symbol(currency)}", color = C.Dim, fontSize = 13.sp)
                 BasicField(text, { text = it }, "например 50000", Modifier.fillMaxWidth())
+                FieldError(FormCheck.amountError(text, tried))
                 if (suggest > 0) Text("Сейчас потрачено: ${money(suggest, currency)}", color = C.Dim, fontSize = 12.sp,
                     modifier = Modifier.padding(top = 6.dp))
             }
         },
         confirmButton = {
             TextButton({
+                tried = true
                 val v = evalExpr(text) ?: return@TextButton
                 if (v <= 0) return@TextButton
                 scope.launch {
@@ -144,11 +148,13 @@ fun BudgetDialog(
         },
         dismissButton = {
             Row {
-                if (existing != null) TextButton({
-                    scope.launch { MonetaApp.dao.upsertBudget(existing.copy(deleted = true, updatedAt = System.currentTimeMillis())); onClose() }
-                }) { Text("Убрать", color = C.Expense) }
+                if (existing != null) TextButton({ askDelete = true }) { Text("Убрать", color = C.Expense) }
                 TextButton(onClose) { Text("Отмена", color = C.Dim) }
             }
         }
     )
+    if (askDelete && existing != null) ConfirmDialog("Убрать лимит?", "Операции и суммы не изменятся, лимит можно задать снова.",
+        "Убрать", onDismiss = { askDelete = false }) {
+        scope.launch { MonetaApp.dao.upsertBudget(existing.copy(deleted = true, updatedAt = System.currentTimeMillis())); onClose() }
+    }
 }

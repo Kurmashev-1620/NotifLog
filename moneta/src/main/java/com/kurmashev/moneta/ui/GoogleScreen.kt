@@ -265,11 +265,14 @@ fun GoogleScreen(onBack: () -> Unit) {
                     }
                 }
                 item {
-                    TextButton({
+                    var askOff by remember { mutableStateOf(false) }
+                    TextButton({ askOff = true }) { Text("Отключить Google", color = C.Expense) }
+                    if (askOff) ConfirmDialog("Отключить Google?", "Новые записи перестанут сохраняться в таблицу и копии. " +
+                        "Таблица и копии на Диске останутся, подключить можно снова.", "Отключить", onDismiss = { askOff = false }) {
                         prefs.googleOn = false; on = false
                         SyncWorker.cancelAll(ctx)
                         message = "Синхронизация выключена. Таблица и копии остались на вашем Диске."
-                    }) { Text("Отключить Google", color = C.Expense) }
+                    }
                 }
             }
             busy?.let { b ->

@@ -325,6 +325,7 @@ private fun InboxCard(
             BasicField(amountText, { amountText = it }, if (type == TRANSFER && incoming) "сколько пришло" else "сумма", Modifier.weight(1f))
             Text(" " + symbol(item.currency.ifEmpty { account?.currency ?: "" }), color = C.Text)
         }
+        FieldError(FormCheck.amountError(amountText, tried = true))
         Spacer(Modifier.height(8.dp))
         if (type == TRANSFER) {
             // Направление: расход по уведомлению — со счёта account на other; доход — с other на account
@@ -371,6 +372,7 @@ private fun InboxCard(
                     BasicField(feeText, { feeText = it }, "комиссия, если была (с «${fromAcc.name}»)", Modifier.weight(1f))
                     Text(" " + symbol(fromAcc.currency), color = C.Text)
                 }
+                if (feeText.isNotBlank() && (evalExpr(feeText) ?: -1.0) < 0) FieldError("Проверьте комиссию")
             }
             Row(Modifier.padding(top = 8.dp)) {
                 DismissButton()

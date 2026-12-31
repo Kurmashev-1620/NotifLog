@@ -1798,6 +1798,8 @@ private fun ItemDialog(item: ReceiptItem, categories: List<String>, onDelete: ()
     var sum by remember { mutableStateOf(if (item.sum > 0) money(item.sum).replace(" ", "") else "") }
     var cat by remember { mutableStateOf(item.category) }
     var menu by remember { mutableStateOf(false) }
+    var tried by remember { mutableStateOf(false) }
+    var askDelete by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text("Позиция", color = C.Text) },
@@ -1809,6 +1811,7 @@ private fun ItemDialog(item: ReceiptItem, categories: List<String>, onDelete: ()
                     BasicField(price, { price = it; val q = evalExpr(qty); val p = evalExpr(it); if (q != null && p != null) sum = money(q * p).replace(" ", "") }, "Цена", Modifier.weight(1f))
                 }
                 BasicField(sum, { sum = it }, "Сумма позиции", Modifier.fillMaxWidth())
+                if (evalExpr(sum) == null && (tried || sum.isNotBlank())) FieldError(if (sum.isBlank()) "Введите сумму" else "Проверьте сумму")
                 Box {
                     OutlinedButton({ menu = true }, Modifier.fillMaxWidth()) { Text("Категория: $cat", color = C.Text) }
                     DropdownMenu(menu, { menu = false }) { categories.forEach { c -> DropdownMenuItem(text = { Text(c) }, onClick = { cat = c; menu = false }) } }
@@ -1817,6 +1820,7 @@ private fun ItemDialog(item: ReceiptItem, categories: List<String>, onDelete: ()
         },
         confirmButton = {
             TextButton({
+                tried = true
                 val s = evalExpr(sum) ?: return@TextButton
                 val q = evalExpr(qty) ?: 1.0
                 // copy: исходная строка чека, связь с товаром и записью сохраняются
@@ -1825,11 +1829,13 @@ private fun ItemDialog(item: ReceiptItem, categories: List<String>, onDelete: ()
         },
         dismissButton = {
             Row {
-                TextButton(onDelete) { Text("Удалить", color = C.Expense) }
+                TextButton({ askDelete = true }) { Text("Удалить", color = C.Expense) }
                 TextButton(onClose) { Text("Отмена", color = C.Dim) }
             }
         }
     )
+    if (askDelete) ConfirmDialog("Удалить позицию?", "«${item.name}» не попадёт в сохранённый чек. Остальные позиции не изменятся.",
+        "Удалить", onDismiss = { askDelete = false }, onConfirm = onDelete)
 }
 
 /**

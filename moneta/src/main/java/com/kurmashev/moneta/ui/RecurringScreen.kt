@@ -4,6 +4,8 @@ import android.app.DatePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -132,6 +134,8 @@ private fun RecurringDialog(r: RecurringEntity?, s: Recurring.Suggestion?, onClo
     var remind by remember { mutableStateOf(r?.remind ?: true) }
     var accMenu by remember { mutableStateOf(false) }
     var catMenu by remember { mutableStateOf(false) }
+    var tried by remember { mutableStateOf(false) }      // нажали «Сохранить» — показываем, чего не хватает
+    var askDelete by remember { mutableStateOf(false) }
     val acc = accounts.firstOrNull { it.id == accId } ?: accounts.firstOrNull()
     val typeCats = cats.filter { it.type == type && it.parentId == null }
     val cat = typeCats.firstOrNull { it.id == catId } ?: typeCats.firstOrNull { com.kurmashev.moneta.data.IconLook.roleOf(it.icon).let { r -> r == "bills" || r == "home" } } ?: typeCats.firstOrNull()
@@ -140,16 +144,20 @@ private fun RecurringDialog(r: RecurringEntity?, s: Recurring.Suggestion?, onClo
         onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text(if (r == null) "Регулярный платёж" else r.name, color = C.Text) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.clip(RoundedCornerShape(12.dp)).background(C.CardHi)) {
                     TypeChip("Расход", type == OpType.EXPENSE) { type = OpType.EXPENSE; catId = null }
                     TypeChip("Доход", type == OpType.INCOME) { type = OpType.INCOME; catId = null }
                 }
                 BasicField(name, { name = it }, "Название: аренда, Билайн, Netflix…", Modifier.fillMaxWidth())
+                if (tried && name.isBlank()) FieldError("Введите название")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BasicField(amount, { amount = it }, "Сумма", Modifier.weight(1f))
                     Text(" ${symbol(acc?.currency ?: "")}", color = C.Text)
                 }
+                FieldError(FormCheck.amountError(amount, tried))
+                if (tried && acc == null) FieldError("Сначала создайте счёт")
+                if (tried && cat == null) FieldError("Нет подходящей категории")
                 Box {
                     OutlinedButton({ accMenu = true }, Modifier.fillMaxWidth()) { Text("Счёт: ${acc?.name ?: "—"}", color = C.Text); Icon(Icons.Filled.ArrowDropDown, null, tint = C.Dim) }
                     DropdownMenu(accMenu, { accMenu = false }) { accounts.forEach { a -> DropdownMenuItem(text = { Text(a.name) }, onClick = { accId = a.id; accMenu = false }) } }
@@ -174,6 +182,7 @@ private fun RecurringDialog(r: RecurringEntity?, s: Recurring.Suggestion?, onClo
         },
         confirmButton = {
             TextButton({
+                tried = true
                 val v = evalExpr(amount) ?: return@TextButton
                 if (name.isBlank() || v <= 0 || acc == null || cat == null) return@TextButton
                 scope.launch {
@@ -186,13 +195,17 @@ private fun RecurringDialog(r: RecurringEntity?, s: Recurring.Suggestion?, onClo
         },
         dismissButton = {
             Row {
-                if (r != null) TextButton({ scope.launch { dao.upsertRecurring(r.copy(deleted = true, updatedAt = System.currentTimeMillis())); onClose() } }) {
+                if (r != null) TextButton({ askDelete = true }) {
                     Text("Удалить", color = C.Expense, fontSize = 13.sp)
                 }
                 TextButton(onClose) { Text("Отмена", color = C.Dim) }
             }
         }
     )
+    if (askDelete && r != null) ConfirmDialog("Удалить «${r.name}»?", "Напоминаний больше не будет. Уже записанные операции останутся.",
+        "Удалить", onDismiss = { askDelete = false }) {
+        scope.launch { dao.upsertRecurring(r.copy(deleted = true, updatedAt = System.currentTimeMillis())); onClose() }
+    }
 }
 
 /** Плашка на главной: платежи, срок которых наступил */
@@ -208,13 +221,17 @@ fun DueRecurringBanner(onOpen: () -> Unit) {
         Text("Ожидают подтверждения", color = C.Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.clickable(onClick = onOpen))
         due.take(3).forEach { r ->
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("${r.name} · ${money(r.amount, r.currency)}", color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // область нажатия — полные 48 dp и промежуток: «Записать» сразу создаёт операцию, промахнуться нельзя
                 Text("Записать", color = C.Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { scope.launch { Recurring.record(dao, r) } }.padding(6.dp))
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { scope.launch { Recurring.record(dao, r) } }
+                        .heightIn(min = Z.touch).wrapContentHeight().padding(horizontal = 8.dp))
+                Spacer(Modifier.width(12.dp))
                 Text("Пропустить", color = C.Dim, fontSize = 13.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { scope.launch { Recurring.skip(dao, r) } }.padding(6.dp))
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { scope.launch { Recurring.skip(dao, r) } }
+                        .heightIn(min = Z.touch).wrapContentHeight().padding(horizontal = 8.dp))
             }
         }
         if (due.size > 3) Text("ещё ${due.size - 3}…", color = C.Dim, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onOpen))

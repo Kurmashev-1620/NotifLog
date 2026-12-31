@@ -108,7 +108,7 @@ fun AccountScreen(
                         ZeniAmount(b, acc.currency, 32.sp, color = if (b < -0.004) C.Expense else C.Text)
                     }
                     Text(listOfNotNull(acc.currency, AccountKind.label(acc.kind).takeIf { acc.kind.isNotEmpty() },
-                            if (acc.deleted) "Закрыт — история сохранена" else null, if (acc.hidden && !acc.deleted) "не в «Всего»" else null).joinToString(" · "),
+                            if (acc.deleted) "Закрыт — история сохранена" else null, if (acc.hidden && !acc.deleted) "не в общем балансе" else null).joinToString(" · "),
                         color = C.Dim, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 }
             }
