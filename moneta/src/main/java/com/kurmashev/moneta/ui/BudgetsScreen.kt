@@ -25,10 +25,7 @@ fun budgetColor(ratio: Double) = when { ratio >= 1.0 -> C.Expense; ratio >= 0.8 
 
 @Composable
 fun BudgetBar(ratio: Double, modifier: Modifier = Modifier, height: Int = 6) {
-    Box(modifier.fillMaxWidth().height(height.dp).clip(RoundedCornerShape(height.dp)).background(C.CardHi)) {
-        Box(Modifier.fillMaxWidth(ratio.coerceIn(0.0, 1.0).toFloat()).fillMaxHeight().clip(RoundedCornerShape(height.dp))
-            .background(budgetColor(ratio)))
-    }
+    FillBar(ratio.toFloat(), budgetColor(ratio), C.CardHi, height.dp, modifier.fillMaxWidth())
 }
 
 /** Бюджеты на месяц: общий и по категориям */

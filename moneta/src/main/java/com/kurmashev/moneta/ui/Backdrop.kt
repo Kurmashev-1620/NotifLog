@@ -15,7 +15,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.kurmashev.moneta.R
@@ -34,7 +33,7 @@ import org.json.JSONObject
  * Фон — нижний слой корневого контейнера экрана (Modifier.backdropRoot, BG-001), считает полную высоту страницы:
  * верх — в начале страницы, низ — в самом конце, середина растёт и сжимается при раскрытии категорий.
  * Положение читается в фазе рисования — при прокрутке нет перекомпоновки, большой картинки на всю страницу нет,
- * три небольших изображения декодируются один раз (imageResource кэширует).
+ * три небольших изображения декодируются один раз и держатся в памяти ([ArtCache]).
  *
  * Наборы фонов — у каждой темы свои: ZENI Classic (чёрно-золотые), Japanese Zen (светлые), Obsidian (чёрно-серебряные), Emerald (изумрудные), Sakura (светло-розовые). Фоны одной темы к другим не применяются.
  * Выбор, включение и интенсивность хранятся отдельно для каждой темы в настройках «appearance»
@@ -213,21 +212,43 @@ object Backdrop {
     }
 
     /** Начало и конец страницы списка: размеры элементов вне экрана берутся из уже увиденных (или средний) */
-    fun lazyExtent(s: LazyListState, seen: HashMap<Int, Int>, viewH: Float): Pair<Float, Float> {
+    fun lazyExtent(s: LazyListState, seen: SeenSizes, viewH: Float): Pair<Float, Float> {
         val info = s.layoutInfo
         val items = info.visibleItemsInfo
         if (items.isEmpty()) return 0f to viewH
-        items.forEach { seen[it.index] = it.size }
+        items.forEach { seen.put(it.index, it.size) }
         val gap = info.mainAxisItemSpacing
-        val avg = seen.values.average().toFloat()
         val first = items.first(); val last = items.last()
         val shift = -info.viewportStartOffset                     // смещение координат элементов к видимой области
-        val before = (0 until first.index).sumOf { (seen[it]?.toDouble() ?: avg.toDouble()) + gap }.toFloat()
-        val after = (last.index + 1 until info.totalItemsCount).sumOf { (seen[it]?.toDouble() ?: avg.toDouble()) + gap }.toFloat()
+        val before = seen.extent(0, first.index, gap)
+        val after = seen.extent(last.index + 1, info.totalItemsCount, gap)
         val top = first.offset + shift - before - info.beforeContentPadding
         val bottom = last.offset + shift + last.size + after + info.afterContentPadding
         return top to bottom
     }
+}
+
+/** Высоты уже увиденных элементов списка; среднее поддерживается на ходу, без перебора в каждом кадре */
+class SeenSizes {
+    private val sizes = HashMap<Int, Int>()
+    private var sum = 0L
+    fun put(index: Int, size: Int) { val old = sizes.put(index, size); if (old != size) sum += size - (old ?: 0) }
+    fun average(): Double = if (sizes.isEmpty()) 0.0 else sum.toDouble() / sizes.size
+
+    /**
+     * Высота элементов [from, to). Рядом с экраном — точно, как раньше; если их больше [NEAR], край страницы далеко за
+     * экраном и украшения не видны — хватает среднего. Иначе в длинных «Операциях» каждый кадр перебирались все строки.
+     */
+    fun extent(from: Int, to: Int, gap: Int): Float {
+        val n = to - from
+        if (n <= 0) return 0f
+        val avg = average()
+        if (n > NEAR) return (n * (avg + gap)).toFloat()
+        var h = 0.0
+        for (i in from until to) h += (sizes[i]?.toDouble() ?: avg) + gap
+        return h.toFloat()
+    }
+    companion object { const val NEAR = 60 }
 }
 
 /**
@@ -240,7 +261,7 @@ object Backdrop {
 class BackdropAnchor {
     internal var lazy: LazyListState? = null
     internal var scroll: ScrollState? = null
-    internal val seen = HashMap<Int, Int>()
+    internal val seen = SeenSizes()
     internal var rootY by mutableStateOf(0f)
     internal var listY by mutableStateOf(0f)
     internal var listH by mutableStateOf(0f)
@@ -281,7 +302,7 @@ private class Segs(val top: ImageBitmap, val center: ImageBitmap, val bottom: Im
 
 @Composable
 private fun rememberSegs(bg: Backdrop.Bg): Segs {
-    val t = ImageBitmap.imageResource(bg.top); val c = ImageBitmap.imageResource(bg.center); val b = ImageBitmap.imageResource(bg.bottom)
+    val t = rememberArt(bg.top); val c = rememberArt(bg.center); val b = rememberArt(bg.bottom)
     return remember(t, c, b) { Segs(t, c, b) }
 }
 

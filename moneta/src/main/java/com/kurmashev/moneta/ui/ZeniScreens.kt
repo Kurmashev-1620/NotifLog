@@ -231,7 +231,8 @@ fun FinCalendarScreen(onBack: () -> Unit, onDay: (Long) -> Unit) {
                     }
                 }
                 if (yearView) YearGrid(year, cells, mode, picked, today) { picked = it.start }
-                else MonthGrid(year, month, cells, mode, picked, today) { picked = it.start }
+                // новый месяц мягко проявляется; год — без анимации: в нём сотни ячеек
+                else Column(Modifier.fadeOnChange(year * 12 + month)) { MonthGrid(year, month, cells, mode, picked, today) { picked = it.start } }
                 Spacer(Modifier.height(8.dp))
                 Legend(mode)
             }
@@ -491,7 +492,7 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 val to = st.level.to
                 val frac = if (to == null) 1f else ((st.xp - st.level.from).toFloat() / (to - st.level.from)).coerceIn(0f, 1f)
-                Bar(frac)
+                Bar(frac, grow = true)
                 Spacer(Modifier.height(6.dp))
                 Text(if (to == null) "Высший уровень — Легенда ZENI" else "До ${st.level.number + 1}-го уровня — ${to - st.xp} XP · всего уровней ${Progress.MAX_LEVEL}", color = C.Dim, fontSize = 12.sp)
             }
@@ -525,7 +526,7 @@ fun ProgressScreen(onBack: () -> Unit, onAppearance: () -> Unit) {
                         else if (t.done) Text("✓", color = C.Income, fontSize = 15.sp)
                     }
                     Spacer(Modifier.height(8.dp))
-                    Bar(if (t.need == 0) 1f else t.have.toFloat() / t.need)
+                    Bar(if (t.need == 0) 1f else t.have.toFloat() / t.need, grow = true)
                     Spacer(Modifier.height(4.dp))
                     Text("${t.have} из ${t.need}", color = C.Dim, fontSize = 12.sp)
                     when (t.id) {
@@ -814,11 +815,8 @@ private fun GameSettingsCard(s: Progress.Settings, onChange: (Progress.Settings)
 }
 
 @Composable
-private fun Bar(frac: Float) {
-    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(C.CardHi)) {
-        Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).fillMaxHeight().background(C.Gold))
-    }
-}
+private fun Bar(frac: Float, grow: Boolean = false) =
+    FillBar(frac, C.Gold, C.CardHi, 6.dp, Modifier.fillMaxWidth(), roundFill = false, grow = grow)
 
 @Composable
 private fun WeekReview(ops: List<OperationEntity>, cats: List<CategoryEntity>, base: String) {

@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -190,8 +191,7 @@ fun AppRoot() {
         }
     }
 
-    val receiptsAll by remember { MonetaApp.dao.receipts() }.collectAsState(emptyList())
-    val attention = receiptsAll.count { it.status in com.kurmashev.moneta.data.ReceiptStatus.ATTENTION }
+    val attention by remember { MonetaApp.dao.receiptCount(com.kurmashev.moneta.data.ReceiptStatus.ATTENTION.toList()) }.collectAsState(0)
 
     Box(Modifier.fillMaxSize()) {
     Scaffold(
@@ -439,9 +439,14 @@ private fun ZeniBottomBar(route: String, attention: Int, onTab: (String) -> Unit
                                 modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-5).dp)) { Text("$attention") }
                         }
                     } else {
-                        val pill by animateColorAsState(if (sel) ZC.Elevated else Color.Transparent, tween(Motion.TAB), label = "navP")
-                        val w by animateDpAsState(if (sel) 56.dp else 36.dp, tween(Motion.TAB), label = "navW")
-                        Box(Modifier.width(w).height(32.dp).clip(RoundedCornerShape(16.dp)).background(pill), contentAlignment = Alignment.Center) {
+                        // «таблетка» растёт только при рисовании: место под значок постоянное, панель не переразмечается
+                        val pill = animateColorAsState(if (sel) ZC.Elevated else Color.Transparent, tween(Motion.TAB), label = "navP")
+                        val w = animateDpAsState(if (sel) 56.dp else 36.dp, tween(Motion.TAB), label = "navW")
+                        Box(Modifier.width(56.dp).height(32.dp).drawBehind {
+                            val pw = w.value.toPx()
+                            drawRoundRect(pill.value, androidx.compose.ui.geometry.Offset((size.width - pw) / 2, 0f),
+                                androidx.compose.ui.geometry.Size(pw, size.height), androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()))
+                        }, contentAlignment = Alignment.Center) {
                             Icon(t.icon, t.label, tint = tint, modifier = Modifier.size(Z.icon))
                         }
                     }

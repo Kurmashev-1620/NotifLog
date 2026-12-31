@@ -17,6 +17,9 @@ class MonetaApp : Application() {
         instance = this
         com.kurmashev.moneta.ui.Appearance.load()
         com.kurmashev.moneta.data.Store.warmUp()
+        // картинки фона и шапки — заранее и в фоне, к первому экрану они уже в памяти
+        val art = com.kurmashev.moneta.ui.ArtCache.wanted()
+        com.kurmashev.moneta.receipt.ReceiptQueue.scope.launch { com.kurmashev.moneta.ui.ArtCache.preload(this@MonetaApp, art) }
         // 1.6.8: выбранная иконка — единый источник состояния; ярлыки приводятся к настройке, если разошлись
         try { com.kurmashev.moneta.ui.AppIcons.init(this) } catch (_: Exception) {}
         // 1.6.7: ключ Gemini из старого открытого хранения — в зашифрованное (открытое стирается только после проверки)
@@ -163,7 +166,8 @@ class Prefs(ctx: Context) {
     var geminiKey: String
         get() = com.kurmashev.moneta.data.SecretStore.read(p)
         set(v) { com.kurmashev.moneta.data.SecretStore.write(p, v) }
-    fun migrateSecrets() = com.kurmashev.moneta.data.SecretStore.migrate(p)
+    /** Без старого открытого значения переносить нечего — и незачем расшифровывать ключ при каждом запуске */
+    fun migrateSecrets() { if (com.kurmashev.moneta.data.SecretStore.needsMigration(p)) com.kurmashev.moneta.data.SecretStore.migrate(p) }
     fun secretState() = com.kurmashev.moneta.data.SecretStore.state(p)
     var geminiModel: String
         get() = p.getString("geminiModel", "") ?: ""

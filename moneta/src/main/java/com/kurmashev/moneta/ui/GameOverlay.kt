@@ -1,10 +1,8 @@
 package com.kurmashev.moneta.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -182,18 +180,22 @@ private fun banner(ev: GameFx.Ev): Banner = when (ev) {
 /** Простое конфетти: падающие цветные полоски, без библиотек */
 @Composable
 private fun Confetti() {
-    val t by rememberInfiniteTransition(label = "confetti").animateFloat(0f, 1f,
-        infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "t")
+    // один проход: полоски пролетают и гаснут; без анимаций в системе — сразу конец, на экране только текст
+    val run = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { run.animateTo(1f, tween(2600, easing = LinearEasing)) }
     val parts = remember {
         val rnd = java.util.Random(7)
         val colors = listOf(Color(0xFFFFC107), Color(0xFF3FB68B), Color(0xFF4A90E2), Color(0xFF9B6BDF), Color(0xFFFF5C8A), Color.White)
         List(70) { floatArrayOf(rnd.nextFloat(), rnd.nextFloat(), 0.6f + rnd.nextFloat() * 0.8f, rnd.nextFloat() * 360f, colors.size.let { n -> rnd.nextInt(n).toFloat() }) to colors }
     }
     Canvas(Modifier.fillMaxSize()) {
+        val t = run.value
+        if (t >= 1f) return@Canvas
+        val fade = ((1f - t) / 0.2f).coerceAtMost(1f)
         parts.forEach { (p, colors) ->
             val y = ((p[1] + t * p[2]) % 1.1f) * size.height - 20f
             val x = p[0] * size.width + kotlin.math.sin((t * 6.28f + p[3])) * 18f
-            drawRect(colors[p[4].toInt()], Offset(x, y), Size(10f, 18f))
+            drawRect(colors[p[4].toInt()], Offset(x, y), Size(10f, 18f), alpha = fade)
         }
     }
 }
