@@ -168,6 +168,7 @@ private val TABS = listOf(
 /** Добавление операции; cat/acc — подставить категорию и счёт, from/to — какой период сейчас открыт */
 const val ADD_ROUTE = "add/{type}?cat={cat}&acc={acc}&from={from}&to={to}&copy={copy}"
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppRoot() {
     val nav = rememberNavController()
@@ -209,7 +210,9 @@ fun AppRoot() {
         }
     ) { pad ->
         NavHost(
-            nav, startDestination = "home", modifier = Modifier.padding(pad).background(C.Bg),
+            nav, startDestination = "home",
+            // отступ под нижнюю панель уже учтён — экран с клавиатурой добавит только недостающее
+            modifier = Modifier.padding(pad).consumeWindowInsets(pad).background(C.Bg),
             // ТЗ 8.1: открытие — затухание + короткий сдвиг (220 мс), назад — 200 мс, вкладки — 180 мс.
             // Старый экран гаснет быстро и раньше, чем проявляется новый, — экраны не просвечивают друг через друга.
             enterTransition = {

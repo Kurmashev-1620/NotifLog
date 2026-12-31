@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,13 +73,16 @@ fun TripScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onRepeat: ((String)
     val trips by Store.trips.collectAsState()
     val ops by Store.ops.collectAsState()
     val cats by Store.categories.collectAsState()
-    var openId by remember { mutableStateOf<String?>(null) }
+    // запоминается при переходе в операцию: «Назад» оттуда возвращает в поездку, а не в список
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     val now = System.currentTimeMillis()
     val live = trips.filter { !it.deleted }
     val root = remember(cats) { rootMap(cats) }
 
     live.firstOrNull { it.id == openId }?.let { t ->
+        // системная «Назад» — как стрелка в шапке: сначала к списку поездок, а не из раздела
+        BackHandler { openId = null }
         TripDetail(t, onBack = { openId = null }, onEdit = onEdit, onRepeat = onRepeat)
         return
     }
@@ -166,6 +171,7 @@ private fun TripDetail(t: TripEntity, onBack: () -> Unit, onEdit: (String) -> Un
     var exclEdit by remember { mutableStateOf(false) }
     var excl by remember { mutableStateOf(TripRules.exclusions()) }
 
+    BackHandler(enabled = selecting) { selecting = false; sel.clear() }
     if (attach) { AttachOps(t, onClose = { attach = false }); return }
 
     Column(Modifier.fillMaxSize()) {
@@ -467,7 +473,8 @@ private fun AttachOps(t: TripEntity, onClose: () -> Unit) {
     }
     val chosen = ops.filter { it.id in sel }
 
-    Column(Modifier.fillMaxSize()) {
+    BackHandler(onBack = onClose)
+    Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().background(C.Header).statusBarsPadding().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClose) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
             Column(Modifier.weight(1f)) {

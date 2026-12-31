@@ -67,7 +67,7 @@ fun PushScreen(onBack: () -> Unit, onJournal: () -> Unit = {}) {
     var showSources by remember { mutableStateOf(false) }
     val logCount by remember { dao.pushLogCount() }.collectAsState(0)
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
                 .background(C.Header).statusBarsPadding().padding(vertical = 8.dp),

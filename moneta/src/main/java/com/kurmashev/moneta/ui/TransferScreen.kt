@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -19,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -131,7 +134,11 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String
             onDone()
         }
     }
-    Column(Modifier.fillMaxSize().background(C.Bg).systemBarsPadding()) {
+    // с открытой клавиатурой телефона цифровые клавиши прячутся: место — полям, вместо «✓» — кнопка «Сохранить»
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val typing by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    Column(Modifier.fillMaxSize().background(C.Bg).systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onDone) { Icon(Icons.Filled.Close, "Закрыть", tint = C.Text) }
             Row(Modifier.clip(RoundedCornerShape(12.dp)).background(C.Card)) {
@@ -146,6 +153,12 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String
             if (editing != null) IconButton({ askDelete = true }) { Icon(Icons.Filled.DeleteOutline, "Удалить", tint = C.Expense) }
         }
 
+        // Счета и поля прокручиваются, клавиши с «✓» закреплены внизу: с курсом, комиссией и крупным шрифтом
+        // «✓» раньше уходила за край экрана. Если всё помещается — вид прежний (поля прижаты к клавишам)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        val viewH = maxHeight
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth().heightIn(min = viewH), verticalArrangement = Arrangement.SpaceBetween) {
         // ---- Откуда → Куда: счета плитками, выбор одним нажатием ----
         Column(Modifier.padding(vertical = 6.dp)) {
             Text("Откуда", color = C.Dim, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
@@ -164,10 +177,10 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String
             if (accounts.size < 2) Text("Для перевода нужно хотя бы два счёта", color = C.Dim, fontSize = 13.sp,
                 modifier = Modifier.padding(start = 16.dp, top = 8.dp))
         }
-        Spacer(Modifier.weight(1f))
 
         // ---- Суммы, комиссия, комментарий, дата ----
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.Card).padding(12.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.Card)
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
             Text(
                 (if (expr.isEmpty()) "0" else expr) + " " + symbol(fromCur),
                 color = C.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold,
@@ -222,7 +235,13 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { showFee = true }.padding(horizontal = 6.dp, vertical = 6.dp)
             )
             Spacer(Modifier.height(4.dp))
-            Keypad(
+        }
+        }
+        }
+        }
+        Column(Modifier.fillMaxWidth().background(C.Card).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+            if (typing) ZeniButton("Сохранить", Modifier.fillMaxWidth()) { save() }
+            else Keypad(
                 onKey = { k ->
                     expr = when (k) {
                         "⌫" -> expr.dropLast(1)

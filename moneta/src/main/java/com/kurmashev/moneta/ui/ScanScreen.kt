@@ -155,7 +155,7 @@ fun ScanScreen(onOpen: (String) -> Unit, onDups: () -> Unit = {}) {
             IconButton({ settings = true }, Modifier.align(Alignment.CenterEnd)) { Icon(Icons.Filled.Settings, "Настройки нейросети", tint = C.Text) }
         }
         val scanList = androidx.compose.foundation.lazy.rememberLazyListState()
-        LazyColumn(Modifier.fillMaxSize().backdropList(bgAnchor, scanList), state = scanList,
+        LazyColumn(Modifier.fillMaxSize().imePadding().backdropList(bgAnchor, scanList), state = scanList,
             contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (key.isEmpty()) item { KeySetup { key = it } }
             else {
@@ -1231,7 +1231,7 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         val dupsAll by remember { MonetaApp.dao.receipts() }.collectAsState(emptyList())
         val dupList = remember(dupsAll, r) { ReceiptDup.check(r, dupsAll.filter { it.status == ReceiptStatus.CONFIRMED }) }
         // Collection 2.0 (PRICE-003): сравнение цен до сохранения — только подсказка, в каталог ничего не пишется

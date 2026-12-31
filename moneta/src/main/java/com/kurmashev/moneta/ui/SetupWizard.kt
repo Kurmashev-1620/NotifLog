@@ -100,7 +100,7 @@ fun SetupWizard(firstRun: Boolean, startStep: Int = Setup.step, onFinish: () -> 
         "appearance" -> { AppearanceScreen(onAppIcon = { overlay = "app-icon" }) { overlay = null; refresh++ }; return }
     }
 
-    Column(Modifier.fillMaxSize().background(C.Bg).systemBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(C.Bg).systemBarsPadding().imePadding()) {
         // шапка: назад, «Шаг N из 8», пропустить всё
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (step > 1 || !firstRun) IconButton({ if (step > 1) go(step - 1) else onFinish() }) {

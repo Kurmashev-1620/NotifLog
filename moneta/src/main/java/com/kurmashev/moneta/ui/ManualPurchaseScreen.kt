@@ -66,7 +66,7 @@ internal fun ManualPurchaseScreen(d: CollectionData, onBack: () -> Unit, onSaved
 
     BackHandlerCompat { if (store != null) store = null else onBack() }
 
-    Column(Modifier.fillMaxSize().background(C.Bg)) {
+    Column(Modifier.fillMaxSize().background(C.Bg).imePadding()) {
         ZeniTop(store ?: "Покупка из коллекции", if (store != null) "покупка из коллекции" else "без чека",
             onBack = { if (store != null) store = null else onBack() })
 
