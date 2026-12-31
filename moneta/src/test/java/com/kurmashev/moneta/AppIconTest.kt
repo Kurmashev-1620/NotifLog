@@ -44,7 +44,7 @@ class AppIconTest {
         assertEquals(9, AppIcons.ALL.map { it.fg }.toSet().size)
         assertEquals(".ui.MainActivity", AppIcons.variant("classic").alias)   // имя прежнего ярлыка сохранено
         // каждый псевдоним объявлен в манифесте (иначе смена иконки упадёт на телефоне)
-        AppIcons.ALL.forEach { v -> assertNotNull(ctx.packageManager.getActivityInfo(ComponentName(ctx.packageName, ctx.packageName + v.alias), PackageManager.MATCH_DISABLED_COMPONENTS)) }
+        AppIcons.ALL.forEach { v -> assertNotNull(ctx.packageManager.getActivityInfo(ComponentName(ctx.packageName, "com.kurmashev.moneta" + v.alias), PackageManager.MATCH_DISABLED_COMPONENTS)) }
     }
 
     @Test fun updateFromOldVersion_keepsClassic_untilUserChooses() {
@@ -85,7 +85,7 @@ class AppIconTest {
     @Test fun mismatchAfterInterruptedSwitch_isRepairedOnStart() {
         AppIcons.apply(ctx, "vault")
         // сбой посреди переключения: включены два ярлыка
-        ctx.packageManager.setComponentEnabledSetting(ComponentName(ctx.packageName, ctx.packageName + ".ui.IconFlow"),
+        ctx.packageManager.setComponentEnabledSetting(ComponentName(ctx.packageName, "com.kurmashev.moneta" + ".ui.IconFlow"),
             PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
         assertEquals(2, AppIcons.enabledIds(ctx).size)
         AppIcons.init(ctx)
