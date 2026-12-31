@@ -13,7 +13,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-data class Release(val code: Int, val title: String, val notes: String, val url: String, val size: Long)
+data class Release(val code: Int, val title: String, val notes: String, val url: String, val size: Long, val sha256: String = "")
 
 /*
  * Обновление тестовых сборок: GitHub Actions выкладывает moneta.apk в «Releases»,
@@ -53,7 +53,7 @@ object Updater {
         val num = tag.removePrefix("moneta-").toIntOrNull() ?: throw RuntimeException("Не понял номер сборки: $tag")
         if (num <= currentCode(ctx)) return@withContext null
         // Название и «что нового» — из API, если он доступен; без них тоже обновимся
-        var title = "ZENI, сборка $num"; var notes = ""; var size = 0L
+        var title = "ZENI, сборка $num"; var notes = ""; var size = 0L; var sha = ""
         try {
             val a = URL("https://api.github.com/repos/Kurmashev-1620/NotifLog/releases/tags/$tag").openConnection() as HttpURLConnection
             a.connectTimeout = 8_000; a.readTimeout = 10_000
@@ -61,11 +61,25 @@ object Updater {
             if (a.responseCode == 200) {
                 val o = JSONObject(a.inputStream.bufferedReader().readText())
                 title = o.optString("name", title); notes = o.optString("body").trim()
-                size = o.optJSONArray("assets")?.optJSONObject(0)?.optLong("size") ?: 0L
+                val list = o.optJSONArray("assets")
+                val apk = (0 until (list?.length() ?: 0)).mapNotNull { list?.optJSONObject(it) }.firstOrNull { it.optString("name") == "moneta.apk" }
+                size = apk?.optLong("size") ?: 0L
+                // контрольную сумму считает сам GitHub; у старых выпусков её нет (null)
+                sha = apk?.optString("digest").orEmpty().let { if (it.startsWith("sha256:")) it.removePrefix("sha256:") else "" }
             }
             a.disconnect()
         } catch (_: Exception) {}
-        Release(num, title, notes, "$DOWNLOAD/$tag/moneta.apk", size)
+        Release(num, title, notes, "$DOWNLOAD/$tag/moneta.apk", size, sha)
+    }
+
+    /**
+     * Скачанный файл — тот, что выложен? Возвращает причину отказа или null. Ожидаемое может быть неизвестно (0 и "" —
+     * GitHub не ответил на запрос описания): тогда остаётся проверка Android при установке.
+     */
+    fun problem(size: Long, sha256: String, sentSize: Long, r: Release): String? = when {
+        size == 0L || (sentSize > 0 && size != sentSize) || (r.size > 0 && size != r.size) -> "файл скачан не полностью, попробуйте ещё раз"
+        r.sha256.isNotEmpty() && !sha256.equals(r.sha256, true) -> "файл не совпадает с выложенным на GitHub, установка отменена"
+        else -> null
     }
 
     /** Скачивает .apk в кэш, сообщая прогресс 0..1 */
@@ -84,6 +98,8 @@ object Updater {
             if (code != 200) throw RuntimeException("Сервер ответил $code")
             break
         }
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        var got = 0L; val sent = conn.contentLengthLong
         try {
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: r.size
             conn.inputStream.use { input ->
@@ -92,12 +108,13 @@ object Updater {
                     var done = 0L
                     while (true) {
                         val n = input.read(buf); if (n < 0) break
-                        out.write(buf, 0, n); done += n
+                        out.write(buf, 0, n); md.update(buf, 0, n); done += n; got = done
                         if (total > 0) progress(done.toFloat() / total)
                     }
                 }
             }
         } finally { conn.disconnect() }
+        problem(got, md.digest().joinToString("") { "%02x".format(it) }, sent, r)?.let { f.delete(); throw RuntimeException(it) }
         f
     }
 

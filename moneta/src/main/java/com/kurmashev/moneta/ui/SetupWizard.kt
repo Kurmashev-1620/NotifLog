@@ -494,7 +494,8 @@ private fun ColumnScope.GoogleStep(refresh: Int, onNext: () -> Unit, onSkip: () 
         onDismissRequest = { askFresh = false }, containerColor = C.Sheet,
         title = { Text("Начать без копии?", color = C.Text) },
         text = {
-            Text("ZENI начнёт с пустых данных. Найденная копия останется на Диске — её можно восстановить позже: " +
+            Text("ZENI начнёт без копии. Если таблица ZENI уже есть на Диске, операции из неё загрузятся при первой синхронизации — выберите " +
+                "ту же основную валюту. Найденная копия останется на Диске — её можно восстановить позже: " +
                 "Ещё → Google Таблица и резервная копия. Новая копия дня будет записана отдельным файлом.", color = C.Dim)
         },
         confirmButton = {

@@ -12,6 +12,9 @@ class GoogleApiException(val code: Int, message: String) : Exception(message)
 /** Минимальный HTTP-клиент для Google API (без тяжёлых библиотек) */
 object Http {
 
+    /** Только для тестов: ответ вместо сети (метод, адрес, тело) */
+    @Volatile internal var fake: ((String, String, String?) -> String)? = null
+
     fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     suspend fun json(method: String, url: String, token: String, body: Any? = null): JSONObject? =
@@ -21,6 +24,7 @@ object Http {
     suspend fun request(
         method: String, url: String, token: String, body: ByteArray?, contentType: String?
     ): String = withContext(Dispatchers.IO) {
+        fake?.let { return@withContext it(method, url, body?.toString(Charsets.UTF_8)) }
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             if (method == "PATCH") {

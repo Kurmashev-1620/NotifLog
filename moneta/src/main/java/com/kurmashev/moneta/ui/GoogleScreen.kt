@@ -57,7 +57,9 @@ fun GoogleScreen(onBack: () -> Unit) {
     var restoreChoice by remember { mutableStateOf(false) }
     var checkResult by remember { mutableStateOf<String?>(null) }
     var held by remember { mutableStateOf(prefs.backupHeld) }
-    LaunchedEffect(busy) { if (busy == null) held = prefs.backupHeld }
+    // синхронизация остановлена до решения владельца (SheetGuard): что не так и какие варианты есть
+    var block by remember { mutableStateOf(prefs.sheetBlock) }
+    LaunchedEffect(busy) { if (busy == null) { held = prefs.backupHeld; block = prefs.sheetBlock } }
     // новая установка: пока владелец не решил про копию, синхронизация не пишет на Диск
     var offer by remember { mutableStateOf(prefs.restoreOffer) }
     // светлое оформление основной таблицы (тестовая таблица из экрана убрана 14.12.2026 — путала)
@@ -178,6 +180,23 @@ fun GoogleScreen(onBack: () -> Unit) {
                                 scope.launch { val t = GoogleAuth.silentToken(ctx); if (t == null) signIn() else sync(t) }
                             }, enabled = busy == null) { Text("Начать без копии", color = C.Dim) }
                         }
+                    }
+                }
+                if (block.isNotEmpty()) item {
+                    val o = remember(block) { try { org.json.JSONObject(block) } catch (_: Exception) { org.json.JSONObject() } }
+                    fun decide(d: String) {
+                        prefs.sheetDecisions = prefs.sheetDecisions + d
+                        scope.launch { val t = GoogleAuth.silentToken(ctx); if (t == null) signIn() else sync(t) }
+                    }
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Синхронизация ждёт вас", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(o.optString("text"), color = C.Expense, fontSize = 13.sp)
+                        if (o.optString("table").isNotEmpty()) TextButton({ decide(o.optString("table")) }, enabled = busy == null) {
+                            Text("Взять из таблицы", color = C.Gold) }
+                        if (o.optString("phone").isNotEmpty()) TextButton({ decide(o.optString("phone")) }, enabled = busy == null) {
+                            Text("Как на телефоне", color = C.Gold) }
+                        Text("Если исправили таблицу — нажмите «Синхронизировать».", color = C.Dim, fontSize = 12.sp)
                     }
                 }
                 item {

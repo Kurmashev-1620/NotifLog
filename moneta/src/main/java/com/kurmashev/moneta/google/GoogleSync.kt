@@ -30,7 +30,16 @@ object GoogleSync {
 
     private val mutex = Mutex()
 
-    data class Result(val ok: Boolean, val message: String, val needSignIn: Boolean = false)
+    /** blocked — таблица выглядит неправильно или неоднозначно: ждём решения владельца, повторять самим незачем */
+    data class Result(val ok: Boolean, val message: String, val needSignIn: Boolean = false, val blocked: Boolean = false)
+
+    /** Остановка до любых изменений: проблема показывается владельцу на экране Google (Prefs.sheetBlock) */
+    class SheetBlocked(val problem: SheetGuard.Problem) : Exception(problem.message)
+    /** Таблицу поправили, пока готовилась запись: прочитать ещё раз, прежде чем очищать */
+    private class SheetMoved : Exception()
+
+    /** Состояние базы на момент последней успешной записи в таблицу (MonetaDao.syncStamp); null — записи ещё не было */
+    @Volatile private var sentStamp: String? = null
 
     /**
      * Пока идёт синхронизация (и пару секунд после), изменения в базе делает она сама —
@@ -49,6 +58,7 @@ object GoogleSync {
         if (prefs.baseCurrency.isEmpty()) return@withLock Result(false, NO_BASE_MESSAGE)
         quietUntil = Long.MAX_VALUE
         prefs.dirty = false
+        var backupNote = ""
         try {
             val token = token0 ?: GoogleAuth.silentToken(ctx)
                 ?: return@withLock Result(false, "Нужно заново войти в Google", true).also { prefs.needSignIn = true }
@@ -65,24 +75,23 @@ object GoogleSync {
             val base = prefs.baseCurrency
             val tz = TimeZone.getDefault()
 
-            val (id, created) = ensureSpreadsheet(token, tz)
-            val light = prefs.sheetsLight
-            val layoutError = try { if (light) ensureLayoutPro(token, id, SheetFormat.TITLE, main = true) else ensureLayout(token, id); null } catch (e: GoogleApiException) {
-                if (e.code == 401) throw e
-                Http.short(e)
+            val backupDue = forceBackup || System.currentTimeMillis() - prefs.lastBackup > 3_600_000L
+            val done = try { syncSheet(ctx, dao, token, base, tz) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                // таблица подвела — копия на Диск от неё не зависит (без сети и входа копию всё равно не сделать)
+                if (backupDue && e !is java.io.IOException && (e as? GoogleApiException)?.code != 401) try {
+                    backup(dao, token, base)
+                    prefs.lastBackup = System.currentTimeMillis()
+                    if (prefs.backupHeld.isEmpty()) backupNote = " Резервная копия на Диск сделана."
+                } catch (x: kotlinx.coroutines.CancellationException) { throw x } catch (_: Exception) { /* важнее исходная ошибка */ }
+                // таблица ждёт владельца: эту её версию второй раз не перечитываем, пока он её не поправит
+                if (e is SheetBlocked) try { prefs.sheetVersion = version(token, prefs.sheetId) } catch (x: kotlinx.coroutines.CancellationException) { throw x } catch (_: Exception) {}
+                throw e
             }
-            val hashes = if (created) HashMap() else loadHashes(ctx, id)
-            val pulled = if (created) 0 else pull(dao, token, id, base, tz, hashes)
-            val receiptsBack = if (created) 0 else try { pullReceipts(ctx, dao, token, id, tz) } catch (e: GoogleApiException) {
-                if (e.code == 401) throw e; 0 }
-            val uploaded = uploadReceipts(dao, token)
-            val styleError = (if (light) pushPro(dao, token, id, base, tz, hashes) else push(dao, token, id, base, tz, hashes)) ?: layoutError
-            saveHashes(ctx, id, hashes)
-            // Запоминаем версию таблицы после нашей записи — так поймём, что её потом поменяли на компьютере
-            prefs.sheetVersion = version(token, id)
+            val created = done.created; val pulled = done.pulled; val receiptsBack = done.receiptsBack
+            val uploaded = done.uploaded; val styleError = done.styleError
             // Резервная копия — не чаще раза в час (синхронизация бывает часто)
-            if (forceBackup || created || System.currentTimeMillis() - prefs.lastBackup > 3_600_000L) {
-                backup(dao, token, base, id)
+            if (backupDue || created) {
+                backup(dao, token, base, done.id)
                 prefs.lastBackup = System.currentTimeMillis()
             }
 
@@ -95,12 +104,16 @@ object GoogleSync {
                 else -> "Синхронизировано"
             } + (styleError?.let { " (оформление таблицы не применилось: $it)" } ?: "") +
                 (if (lastUnresolved > 0) ". Переводов без счёта в таблице: $lastUnresolved — не восстановлены, проверьте" else ""))
+        } catch (e: SheetBlocked) {
+            prefs.sheetBlock = JSONObject().put("table", if (e.problem.canTable) e.problem.decision(SheetGuard.Side.TABLE) else "")
+                .put("phone", e.problem.decision(SheetGuard.Side.PHONE)).put("text", e.problem.message).toString()
+            Result(false, e.problem.message + backupNote, blocked = true)
         } catch (e: GoogleApiException) {
             when {
                 e.code == 401 -> { prefs.needSignIn = true; Result(false, "Нужно заново войти в Google", true) }
                 e.code == 403 && (e.message ?: "").contains("disabled", true) ->
                     Result(false, "В Google Cloud не включены Google Sheets API или Google Drive API")
-                else -> Result(false, "Ошибка Google: ${e.message?.take(160)}")
+                else -> Result(false, "Ошибка Google: ${e.message?.take(160)}$backupNote")
             }
         } catch (e: java.io.IOException) {
             Result(false, "Нет интернета — синхронизирую позже")
@@ -110,7 +123,7 @@ object GoogleSync {
             prefs.dirty = true
             throw e
         } catch (e: Exception) {
-            Result(false, "Ошибка: ${e.message?.take(160)}")
+            Result(false, "Ошибка: ${e.message?.take(240)}$backupNote")
         } finally {
             quietUntil = System.currentTimeMillis() + 4000
         }
@@ -118,6 +131,95 @@ object GoogleSync {
         val prefs = MonetaApp.instance.prefs
         if (!it.ok) prefs.dirty = true
         prefs.lastSyncOk = it.ok; prefs.lastSyncMessage = it.message
+    }
+
+    private data class SheetDone(val id: String, val created: Boolean, val pulled: Int, val receiptsBack: Int, val uploaded: Int, val styleError: String?)
+
+    /** Таблица целиком: раскладка → чтение правок → запись. Очищается, только если её не правили после чтения */
+    private suspend fun syncSheet(ctx: Context, dao: MonetaDao, token: String, base: String, tz: TimeZone): SheetDone {
+        val prefs = MonetaApp.instance.prefs
+        val (id, created) = ensureSpreadsheet(token, tz)
+        val light = prefs.sheetsLight
+        // владелец решил записать таблицу заново: раскладка проверяется целиком (мог пропасть столбец); фильтры не сбрасываются
+        if (prefs.sheetDecisions.any { it.startsWith("${SheetGuard.Kind.HEADER}:") }) {
+            prefs.sheetLayout = ""
+            prefs.sheetLayoutPro = prefs.sheetLayoutPro.split(';').joinToString(";") { if (it.endsWith(":$id")) "P0:$id" else it }
+        }
+        val layoutError = try { if (light) ensureLayoutPro(token, id, SheetFormat.TITLE, main = true) else ensureLayout(token, id); null } catch (e: GoogleApiException) {
+            if (e.code == 401) throw e
+            Http.short(e)
+        }
+        healTitles(token, id)
+        val hashes = if (created) HashMap() else loadHashes(ctx, id)
+        // пояс, в котором таблица записана в прошлый раз: телефон мог переехать
+        val sheetTz = (prefs.sheetTz.takeIf { it.startsWith("$id|") }?.substringAfter('|') ?: if (created) null else remoteTz(token, id))
+            ?.let { TimeZone.getTimeZone(it) } ?: tz
+        var pulled = 0; var receiptsBack = 0; var uploaded = 0
+        repeat(3) {
+            val before = if (created) 0L else version(token, id)
+            var print = ""
+            if (!created) {
+                val p = pull(dao, token, id, base, sheetTz, tz, hashes)
+                pulled += p.changes; print = p.print
+                receiptsBack += try { pullReceipts(ctx, dao, token, id, sheetTz) } catch (e: GoogleApiException) {
+                    if (e.code == 401) throw e; 0 }
+            }
+            uploaded += uploadReceipts(dao, token)
+            val next = HashMap<String, String>()
+            val stamp = dao.syncStamp()
+            val beforeClear: suspend () -> Unit = {
+                // номер версии меняется и без правок данных — поэтому при расхождении сверяем сами строки
+                if (!created && version(token, id) != before && opsPrint(token, id) != print) throw SheetMoved()
+                prefs.sheetWriting = id
+            }
+            val afterWrite: suspend () -> Unit = {
+                saveHashes(ctx, id, next)
+                prefs.sheetWriting = ""; prefs.sheetNewIds = ""
+                prefs.sheetDecisions = emptySet(); prefs.sheetBlock = ""
+                if (prefs.sheetTz != "$id|${tz.id}") {
+                    prefs.sheetTz = "$id|${tz.id}"
+                    try { Http.json("PATCH", "$DRIVE/files/$id", token, JSONObject().put("appProperties", JSONObject().put("tz", tz.id))) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { /* пояс останется в настройках телефона */ }
+                }
+            }
+            try {
+                val styleError = if (light) pushPro(dao, token, id, base, tz, next, beforeClear, afterWrite)
+                    else push(dao, token, id, base, tz, next, beforeClear, afterWrite)
+                // Запоминаем версию таблицы после нашей записи — так поймём, что её потом поменяли на компьютере
+                prefs.sheetVersion = version(token, id)
+                sentStamp = stamp
+                return SheetDone(id, created, pulled, receiptsBack, uploaded, styleError ?: layoutError)
+            } catch (_: SheetMoved) { /* читаем ещё раз: новые правки не теряются */ }
+        }
+        throw Exception("таблицу сейчас правят — синхронизирую позже")
+    }
+
+    /** Переименованным техническим листам возвращается название: по нему работают чтение и формулы сводок */
+    private suspend fun healTitles(token: String, id: String) {
+        val (names, conflict) = SheetGuard.renames(info(token, id))
+        if (conflict != null) throw SheetBlocked(SheetGuard.Problem(SheetGuard.Kind.HEADER, conflict, "titles", canTable = false))
+        if (names.isEmpty()) return
+        Http.json("POST", "$SHEETS/$id:batchUpdate", token, JSONObject().put("requests", JSONArray(names.map { (sid, title) ->
+            JSONObject().put("updateSheetProperties", JSONObject().put("properties", JSONObject().put("sheetId", sid).put("title", title)).put("fields", "title"))
+        })))
+    }
+
+    private suspend fun remoteTz(token: String, id: String): String? =
+        Http.json("GET", "$DRIVE/files/$id?fields=appProperties", token)?.optJSONObject("appProperties")?.optString("tz")?.ifEmpty { null }
+
+    private suspend fun opsPrint(token: String, id: String): String =
+        SheetGuard.print(read(token, id, "'${SheetRows.OPS}'!A1:R"), read(token, id, "'${SheetRows.TRANSFERS}'!A1:K"))
+
+    /**
+     * База изменилась во время синхронизации или сразу после неё. Свои изменения сама синхронизация уже записала;
+     * если состояние отличается от записанного — это внёс владелец, отправляем ещё раз.
+     */
+    suspend fun recheckAfterQuiet(ctx: Context) {
+        while (System.currentTimeMillis() < quietUntil) kotlinx.coroutines.delay(1000)
+        val sent = sentStamp ?: return
+        if (MonetaApp.dao.syncStamp() == sent) return
+        MonetaApp.instance.prefs.dirty = true
+        SyncWorker.soon(ctx, 3)
     }
 
     private suspend fun version(token: String, id: String): Long =
@@ -224,11 +326,85 @@ object GoogleSync {
     /** Сколько строк переводов при последней синхронизации не удалось связать со счетами (их не выдумываем) */
     @Volatile var lastUnresolved = 0
 
+    private data class Pulled(val changes: Int, val print: String)
+
+    /**
+     * Сначала всё читается и проверяется (SheetGuard), затем применяется одной транзакцией. Таблица неоднозначна —
+     * SheetBlocked до любых изменений. sheetTz — пояс, в котором таблица записана; tz — нынешний пояс телефона.
+     */
     private suspend fun pull(
-        dao: MonetaDao, token: String, id: String, base: String, tz: TimeZone, hashes: MutableMap<String, String>
+        dao: MonetaDao, token: String, id: String, base: String, sheetTz: TimeZone, tz: TimeZone, hashes: Map<String, String>
+    ): Pulled {
+        val prefs = MonetaApp.instance.prefs
+        val decisions = prefs.sheetDecisions
+        val interrupted = prefs.sheetWriting == id
+        val opsSheet = read(token, id, "'${SheetRows.OPS}'!A1:R")
+        val trSheet = read(token, id, "'${SheetRows.TRANSFERS}'!A1:K")
+        val used = ArrayList<Pair<SheetGuard.Problem, SheetGuard.Side>>()
+        /** Строки листа без заголовка; сдвинутый лист не читается — телефон запишет его заново, если так решил владелец */
+        suspend fun body(sheet: String, range: String, expected: List<String>, keys: List<Int>): List<List<Any?>> {
+            val all = read(token, id, "'$sheet'!$range")
+            if (all.isEmpty()) return all
+            val h = SheetGuard.header(all[0], expected, keys)
+            if (h == SheetGuard.Header.OK || (interrupted && h != SheetGuard.Header.SHIFTED)) return all.drop(1)
+            val p = SheetGuard.headerProblem(sheet, all[0])
+            if (p.decided(decisions) == null) throw SheetBlocked(p)
+            used += p to SheetGuard.Side.PHONE
+            return emptyList()
+        }
+        val accSheet = body(SheetRows.ACCOUNTS, "A1:M", SheetRows.ACCOUNTS_HEADER, SheetGuard.ACCOUNT_KEYS)
+        val catRows = body(SheetRows.CATEGORIES, "A1:K", SheetRows.categoriesHeader(base), SheetGuard.CATEGORY_KEYS)
+        val tripRows = try { read(token, id, "'${SheetRows.TRIPS}'!A2:N200") } catch (_: GoogleApiException) { emptyList() /* листа ещё нет */ }
+
+        // операции: что принять, что удалить — или остановиться
+        val local = dao.operationsOnce().associateBy { it.id }
+        val nowCats = dao.categoriesOnce().associateBy { it.id }
+        val nowAccs = dao.allAccountsOnce().associateBy { it.id }
+        val nowTrips = dao.tripsOnce().associateBy { it.id }
+        val oldIds = parseIds(prefs.sheetNewIds, id)
+        val plan = SheetGuard.planOps(SheetGuard.OpsInput(opsSheet, hashes, local, dao.deletedOperationIds().toHashSet(),
+            { SheetRows.opRow(it, nowCats, nowAccs, sheetTz, nowTrips) }, base, sheetTz, tz, decisions, oldIds, interrupted,
+            prefs.lastSync.takeIf { it > 0 } ?: Long.MAX_VALUE))
+        plan.problem?.let { throw SheetBlocked(it) }
+        val accNames = nowAccs.values.filter { !it.deleted }.map { it.name.trim().lowercase() }.toHashSet() +
+            accSheet.filter { SheetRows.str(it.getOrNull(0)) !in nowAccs && SheetRows.str(it.getOrNull(9)).isEmpty() }.map { SheetRows.str(it.getOrNull(1)).lowercase() }
+        val accIds = nowAccs.keys + accSheet.map { SheetRows.str(it.getOrNull(0)) }
+        val trPlan = SheetGuard.planTransfers(trSheet, dao.transfersOnce().map { it.id }.toHashSet(), dao.deletedTransferIds().toHashSet(),
+            { aid, name -> (aid.isNotEmpty() && aid in accIds) || (name.isNotEmpty() && name.lowercase() in accNames) },
+            sheetTz, tz, decisions, oldIds, interrupted)
+        trPlan.problem?.let { throw SheetBlocked(it) }
+        used += plan.used; trPlan.used?.let { used += it }
+
+        // владелец выбрал сторону: то, что будет стёрто, сначала сохраняется
+        if (used.any { (p, side) -> side == SheetGuard.Side.PHONE && p.kind != SheetGuard.Kind.MISSING && p.kind != SheetGuard.Kind.CONFLICT }) copySheet(token, id)
+        if (used.any { (p, side) -> side == SheetGuard.Side.TABLE && p.kind != SheetGuard.Kind.CONFLICT }) saveSafety(token, listAppData(token))
+
+        // ID новых строк — до записи операций: оборвётся дальше — повтор узнает те же строки и не запишет трату ещё раз
+        prefs.sheetNewIds = JSONObject().put("sheet", id).put("ids", JSONObject((plan.newIds + trPlan.newIds) as Map<*, *>)).toString()
+        val n = MonetaApp.instance.db.withTransaction { applyPull(dao, base, sheetTz, accSheet, catRows, tripRows, plan, trPlan) }
+        return Pulled(n, SheetGuard.print(opsSheet, trSheet))
+    }
+
+    private fun parseIds(json: String, sheet: String): Map<String, String> = try {
+        val o = JSONObject(json)
+        if (o.optString("sheet") != sheet) emptyMap()
+        else o.getJSONObject("ids").let { m -> m.keys().asSequence().associateWith { m.getString(it) } }
+    } catch (_: Exception) { emptyMap() }
+
+    /** Копия файла таблицы на Диске перед тем, как стереть из неё то, что ZENI не принял */
+    private suspend fun copySheet(token: String, id: String) {
+        val day = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.US).format(java.util.Date())
+        val copy = Http.json("POST", "$DRIVE/files/$id/copy?fields=id", token, JSONObject()
+            .put("name", "${SheetFormat.TITLE} (копия перед записью с телефона $day)").put("appProperties", JSONObject().put("moneta", "backup")))
+        if (copy?.optString("id").isNullOrEmpty()) throw java.io.IOException("не удалось сделать копию таблицы")
+    }
+
+    private suspend fun applyPull(
+        dao: MonetaDao, base: String, tz: TimeZone, accSheet: List<List<Any?>>, catRows: List<List<Any?>>, tripRows: List<List<Any?>>,
+        plan: SheetGuard.OpsPlan, trPlan: SheetGuard.TransfersPlan
     ): Int {
         var changes = 0
-        var unresolvedTransfers = 0
+        var unresolvedTransfers = trPlan.used?.takeIf { it.first.kind == SheetGuard.Kind.TRANSFERS }?.let { 1 } ?: 0
         val accs = dao.accountsOnce().toMutableList()
         // все счета, включая закрытые: связи в истории ищем по ID
         val allAcc = dao.allAccountsOnce().associateBy { it.id }.toMutableMap()
@@ -238,13 +414,11 @@ object GoogleSync {
         val skip = MonetaApp.instance.prefs.syncSkipIds
         val goneAcc = dao.deletedAccountIds().toHashSet() + skip
         val goneCat = dao.deletedCategoryIds().toHashSet() + skip
-        val goneOps = dao.deletedOperationIds().toHashSet()
-        val goneTr = dao.deletedTransferIds().toHashSet()
         val goneTrips = dao.deletedTripIds().toHashSet()
 
         // Счета и категории: только добавляем отсутствующие (нужно при восстановлении на новом телефоне)
         // A…L: в старых таблицах столбцов «Тип» и «Избранное» нет — тогда «Не указан» и не избранный
-        for (r in read(token, id, "'${SheetRows.ACCOUNTS}'!A2:M")) {
+        for (r in accSheet) {
             val aid = SheetRows.str(r.getOrNull(0)); val name = SheetRows.str(r.getOrNull(1))
             val closed = SheetRows.str(r.getOrNull(9)).isNotEmpty()
             if (name.isEmpty() || aid in goneAcc || allAcc.containsKey(aid)) continue
@@ -260,7 +434,6 @@ object GoogleSync {
             )
             dao.upsertAccount(a); allAcc[a.id] = a; if (!closed) accs.add(a); changes++
         }
-        val catRows = read(token, id, "'${SheetRows.CATEGORIES}'!A2:K")
         // дубль — тот же ID или тот же тип + название + родитель: одинаковые подкатегории у разных родителей
         // (Здоровье › 7-Eleven и Продукты › 7-Eleven) импортируются обе. Родитель проставляется вторым проходом,
         // поэтому для только что добавленных берём его название из листа
@@ -311,36 +484,24 @@ object GoogleSync {
 
         // Поездки: добавляем отсутствующие из списка вверху листа «Путешествия»
         val trips = dao.tripsOnce().toMutableList()
-        try {
-            for (r in read(token, id, "'${SheetRows.TRIPS}'!A2:N200")) {
-                val tid = SheetRows.str(r.getOrNull(0))
-                if (tid.isEmpty()) break // список закончился — дальше таблицы по поездкам
-                if (tid in goneTrips || trips.any { it.id == tid }) continue
-                val start = SheetRows.num(r.getOrNull(4))?.let { SheetRows.serialToMs(it, tz) } ?: continue
-                val t = TripEntity(id = tid, name = SheetRows.str(r.getOrNull(1)), country = SheetRows.str(r.getOrNull(2)),
-                    currency = SheetRows.str(r.getOrNull(3)).uppercase().ifEmpty { base }, start = start,
-                    end = SheetRows.num(r.getOrNull(5))?.let { SheetRows.serialToMs(it, tz) })
-                dao.upsertTrip(t); trips.add(t); changes++
-                // режим привязки — из столбца N, если его нет на телефоне
-                SheetRows.str(r.getOrNull(13)).let { m -> TripRules.Mode.values().firstOrNull { it.name == m } }
-                    ?.let { m -> TripRules.merge(org.json.JSONObject().put(tid, org.json.JSONObject().put("mode", m.name)).toString()) }
-            }
-        } catch (_: GoogleApiException) { /* листа ещё нет */ }
+        for (r in tripRows) {
+            val tid = SheetRows.str(r.getOrNull(0))
+            if (tid.isEmpty()) break // список закончился — дальше таблицы по поездкам
+            if (tid in goneTrips || trips.any { it.id == tid }) continue
+            val start = SheetRows.num(r.getOrNull(4))?.let { SheetRows.serialToMs(it, tz) } ?: continue
+            val t = TripEntity(id = tid, name = SheetRows.str(r.getOrNull(1)), country = SheetRows.str(r.getOrNull(2)),
+                currency = SheetRows.str(r.getOrNull(3)).uppercase().ifEmpty { base }, start = start,
+                end = SheetRows.num(r.getOrNull(5))?.let { SheetRows.serialToMs(it, tz) })
+            dao.upsertTrip(t); trips.add(t); changes++
+            // режим привязки — из столбца N, если его нет на телефоне
+            SheetRows.str(r.getOrNull(13)).let { m -> TripRules.Mode.values().firstOrNull { it.name == m } }
+                ?.let { m -> TripRules.merge(org.json.JSONObject().put(tid, org.json.JSONObject().put("mode", m.name)).toString()) }
+        }
 
         // Операции
-        val rows = read(token, id, "'${SheetRows.OPS}'!A2:R")
-        val local = dao.operationsOnce().associateBy { it.id }
-        val seen = HashSet<String>()
-        for (r in rows) {
-            val oid = SheetRows.str(r.getOrNull(0))
-            if (oid.isNotEmpty()) seen.add(oid)
-            val h = SheetRows.hash(r, OPS_W)
-            val last = if (oid.isEmpty()) null else hashes[oid]
-            val existing = local[oid]
-            if (SheetRows.skipOpRow(oid, goneOps, last, h, existing != null)) continue
-            val date = SheetRows.num(r.getOrNull(1))?.let { SheetRows.serialToMs(it, tz) } ?: continue
-            val amount = SheetRows.num(r.getOrNull(3))?.takeIf { it > 0 } ?: continue
-            val type = SheetRows.typeFrom(SheetRows.str(r.getOrNull(2)))
+        for (t in plan.take) {
+            val r = t.cells; val existing = t.existing
+            val date = t.date; val amount = t.amount; val type = t.type
             val accName = SheetRows.str(r.getOrNull(8))
             val curCell = SheetRows.str(r.getOrNull(4)).uppercase()
             // счёт: по ID из таблицы; если в таблице сменили название счёта на другой свой счёт — по названию
@@ -355,9 +516,11 @@ object GoogleSync {
             // столбец Q (светлое оформление) — основная категория; Q в хеш строки не входит (OPS_W = 12)
             val cat = category(SheetRows.str(r.getOrNull(7)), SheetRows.str(r.getOrNull(16)), type,
                 existing?.categoryId?.let { cid -> cats.firstOrNull { it.id == cid } })
-            val (amountBase, rate) = baseAmount(amount, cur, base, SheetRows.num(r.getOrNull(6)), SheetRows.num(r.getOrNull(5)), existing)
+            val (amountBase, rate) = baseAmount(amount, cur, base,
+                // таблица посчитана в другой основной валюте: её курс и сумма не подходят, берётся курс самой операции
+                if (plan.baseDiffers) null else SheetRows.num(r.getOrNull(6)), if (plan.baseDiffers) null else SheetRows.num(r.getOrNull(5)), existing)
             val op = (existing ?: OperationEntity(
-                id = oid.ifEmpty { newId() }, type = type, amount = amount, currency = cur, amountBase = amountBase,
+                id = t.id, type = type, amount = amount, currency = cur, amountBase = amountBase,
                 accountId = acc.id, categoryId = cat.id, date = date
             )).copy(
                 type = type, amount = amount, currency = cur, amountBase = amountBase, rate = rate,
@@ -368,25 +531,18 @@ object GoogleSync {
                 tripId = SheetRows.str(r.getOrNull(17)).takeIf { tid -> tid.isNotEmpty() && trips.any { it.id == tid } }
                     ?: SheetRows.str(r.getOrNull(13)).takeIf { it.isNotEmpty() }
                     ?.let { n -> trips.firstOrNull { it.name.equals(n, true) }?.id } ?: existing?.tripId,
-                receiptId = SheetRows.str(r.getOrNull(15)).ifEmpty { null } ?: existing?.receiptId
+                // копия строки чеку не принадлежит
+                receiptId = if (t.copy) null else SheetRows.str(r.getOrNull(15)).ifEmpty { null } ?: existing?.receiptId
             )
             dao.upsertOperation(op)
             changes++
         }
-        // Строку удалили в таблице → удаляем и в приложении (если таблицу не очистили целиком)
-        if (rows.isNotEmpty()) {
-            for (oid in hashes.keys) if (oid !in seen && local[oid] != null) {
-                dao.deleteOperation(oid); changes++
-            }
-        }
+        // Строку удалили в таблице → удаляем и в приложении (массовую пропажу SheetGuard без решения владельца не пропустит)
+        for (oid in plan.delete) { dao.deleteOperation(oid); changes++ }
 
-        // Переводы: добавляем отсутствующие (восстановление)
-        val trs = dao.transfersOnce().associateBy { it.id }
-        for (r in read(token, id, "'${SheetRows.TRANSFERS}'!A2:K")) {
-            val tid = SheetRows.str(r.getOrNull(0))
-            if (tid.isEmpty() || tid in goneTr || trs.containsKey(tid)) continue
-            val date = SheetRows.num(r.getOrNull(1))?.let { SheetRows.serialToMs(it, tz) } ?: continue
-            val fa = SheetRows.num(r.getOrNull(4)) ?: continue
+        // Переводы: добавляем отсутствующие (восстановление и дописанные в таблице)
+        for (t in trPlan.take) {
+            val r = t.cells
             // Сначала по ID (в т.ч. закрытые счета), потом по названию. Пустое название и неизвестный ID —
             // не выдумываем счёт «Без счёта», а пропускаем строку (раньше так создавался фиктивный счёт)
             suspend fun side(nameCol: Int, curCol: Int, idCol: Int): AccountEntity? {
@@ -396,7 +552,7 @@ object GoogleSync {
             }
             val from = side(2, 5, 9); val to = side(3, 7, 10)
             if (from == null || to == null) { unresolvedTransfers++; continue }
-            dao.upsertTransfer(TransferEntity(tid, from.id, to.id, fa, SheetRows.num(r.getOrNull(6)) ?: fa, date,
+            dao.upsertTransfer(TransferEntity(t.id, from.id, to.id, t.from, t.to, t.date,
                 SheetRows.str(r.getOrNull(8))))
             changes++
         }
@@ -411,7 +567,7 @@ object GoogleSync {
     fun baseAmount(amount: Double, cur: String, base: String, rateCell: Double?, baseCell: Double?, existing: OperationEntity?): Pair<Double, Double> {
         if (cur == base) return amount to 1.0
         val r = rateCell?.takeIf { it > 0 }
-        val b = baseCell?.takeIf { it > 0 }
+        val b = baseCell?.takeIf { it * amount > 0 }   // у возврата покупки и сумма, и пересчёт отрицательные
         if (existing == null) return when {   // новая строка с компьютера
             r != null -> amount * r to r
             b != null -> b to b / amount
@@ -432,7 +588,8 @@ object GoogleSync {
 
     /** Записывает всё в таблицу. Возвращает ошибку оформления сводок (данные при этом уже записаны) или null. */
     private suspend fun push(
-        dao: MonetaDao, token: String, id: String, base: String, tz: TimeZone, hashes: MutableMap<String, String>
+        dao: MonetaDao, token: String, id: String, base: String, tz: TimeZone, hashes: MutableMap<String, String>,
+        beforeClear: suspend () -> Unit, afterWrite: suspend () -> Unit
     ): String? {
         val accs = dao.accountsOnce()
         val cats = dao.categoriesOnce()
@@ -468,14 +625,6 @@ object GoogleSync {
         fun title(b: Board) = sheets[b.sheetId]?.title?.replace("'", "''") ?: b.title
         val stats = SheetRows.catStats(ops, range(PeriodType.MONTH, -11).from)
 
-        Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(listOf(
-            "'${SheetRows.RECEIPTS}'!A1:I", "'${SheetRows.TRIPS}'!A1:N2000",
-            "'${SheetRows.OPS}'!A1:R", "'${SheetRows.TRANSFERS}'!A1:K", "'${SheetRows.ACCOUNTS}'!A1:L",
-            "'${SheetRows.CATEGORIES}'!A1:J"
-        ) + listOfNotNull(
-            sheets[ReceiptTables.ITEMS_ID]?.let { "'${it.title}'!A1:S" }, sheets[ReceiptTables.MERCHANTS_ID]?.let { "'${it.title}'!A1:J" }
-        ) + boards.map { "'${title(it)}'!A1:Z3000" })))
-
         val data = JSONArray()
         fun put(range: String, rows: List<List<Any>>) {
             data.put(JSONObject().put("range", range).put("values", JSONArray(rows.map { JSONArray(it) })))
@@ -498,8 +647,15 @@ object GoogleSync {
                 ReceiptTables.merchants(receipts, ops.filter { it.receiptId != null }.groupBy { it.receiptId!! }, catMap, base, tz))
         }
 
-        Http.json("POST", "$SHEETS/$id/values:batchUpdate", token,
-            JSONObject().put("valueInputOption", "RAW").put("data", data))
+        val clear = JSONObject().put("ranges", JSONArray(listOf(
+            "'${SheetRows.RECEIPTS}'!A1:I", "'${SheetRows.TRIPS}'!A1:N2000",
+            "'${SheetRows.OPS}'!A1:R", "'${SheetRows.TRANSFERS}'!A1:K", "'${SheetRows.ACCOUNTS}'!A1:L",
+            "'${SheetRows.CATEGORIES}'!A1:J"
+        ) + listOfNotNull(
+            sheets[ReceiptTables.ITEMS_ID]?.let { "'${it.title}'!A1:S" }, sheets[ReceiptTables.MERCHANTS_ID]?.let { "'${it.title}'!A1:J" }
+        ) + boards.map { "'${title(it)}'!A1:Z3000" }))
+        beforeClear()
+        rewrite(token, id, clear, data, afterWrite)
 
         // Оформление сводок и графики — заново. Если Google что-то не примет, данные всё равно уже записаны.
         val req = JSONArray()
@@ -514,6 +670,14 @@ object GoogleSync {
             Http.short(e)
         }
     }
+
+    /** Очистка и запись — не прерываются новой синхронизацией: иначе таблица осталась бы пустой до следующей */
+    private suspend fun rewrite(token: String, id: String, clear: JSONObject, data: JSONArray, afterWrite: suspend () -> Unit) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            Http.json("POST", "$SHEETS/$id/values:batchClear", token, clear)
+            Http.json("POST", "$SHEETS/$id/values:batchUpdate", token, JSONObject().put("valueInputOption", "RAW").put("data", data))
+            afterWrite()
+        }
 
     // ======================= Раскладка таблицы =======================
 
@@ -649,7 +813,8 @@ object GoogleSync {
      * скрытый «Расчёты». Строки фильтров не очищаются. Формулы — USER_ENTERED, с разделителями по языку таблицы.
      */
     private suspend fun pushPro(
-        dao: MonetaDao, token: String, id: String, base: String, tz: TimeZone, hashes: MutableMap<String, String>
+        dao: MonetaDao, token: String, id: String, base: String, tz: TimeZone, hashes: MutableMap<String, String>,
+        beforeClear: suspend () -> Unit = {}, afterWrite: suspend () -> Unit = {}
     ): String? {
         val accs = dao.accountsOnce()
         val cats = dao.categoriesOnce()
@@ -685,8 +850,6 @@ object GoogleSync {
         sheets[ReceiptTables.ITEMS_ID]?.let { clear += "'${it.title}'!A1:S" }
         sheets[ReceiptTables.MERCHANTS_ID]?.let { clear += "'${it.title}'!A1:J" }
         boards.forEach { b -> b.writableRowBlocks(3000).forEach { rr -> clear += "'${t(b.sheetId, b.title)}'!A${rr.first + 1}:Z${rr.last + 1}" } }
-        Http.json("POST", "$SHEETS/$id/values:batchClear", token, JSONObject().put("ranges", JSONArray(clear)))
-
         val data = JSONArray()
         fun put(range: String, rows: List<List<Any>>) { data.put(JSONObject().put("range", range).put("values", JSONArray(rows.map { JSONArray(it) }))) }
         put("'${SheetRows.OPS}'!A1", listOf(SheetRows.opsHeader(base) + Pro.OPS_ROOT_HEADER + Pro.OPS_TRIP_HEADER) + opRows)
@@ -708,7 +871,8 @@ object GoogleSync {
             val grid = if (b === calc) b.values().map { row -> row.map { v -> if (v == "") JSONObject.NULL else v } } else b.values()
             b.writableRowBlocks(b.rows).forEach { rr -> put("'${t(b.sheetId, b.title)}'!A${rr.first + 1}", grid.subList(rr.first, rr.last + 1)) }
         }
-        Http.json("POST", "$SHEETS/$id/values:batchUpdate", token, JSONObject().put("valueInputOption", "RAW").put("data", data))
+        beforeClear()
+        rewrite(token, id, JSONObject().put("ranges", JSONArray(clear)), data, afterWrite)
 
         // формулы — после значений, с разделителями по языку таблицы
         val locale = try { Http.json("GET", "$SHEETS/$id?fields=properties.locale", token)?.optJSONObject("properties")?.optString("locale") ?: "" }
@@ -933,7 +1097,9 @@ object GoogleSync {
         if (finance.name.startsWith(V9_FINAL_PREFIX)) {
             // копия v9: только финансы (знаний в v9 не было; файлы знаний того же дня — другого поколения)
             val t = try { downloadBackup(token, finance.id) } catch (e: Exception) { return "Не восстановлено: ${e.message}" }
-            val n = Backup.restore(MonetaApp.dao, Backup.fromJson(t))
+            val c = Backup.fromJson(t)
+            BackupSafety.baseMismatch(c, MonetaApp.instance.prefs.baseCurrency)?.let { return it }
+            val n = Backup.restore(MonetaApp.dao, c)
             com.kurmashev.moneta.data.RestoreIssues.setNotes(listOf("копия версии с базой v9 — только финансы"))
             return "Восстановлено записей: $n" + restoreIssuesLine()
         }
@@ -948,7 +1114,9 @@ object GoogleSync {
         val chk = kb.check(manText, finText, knText, Backup.VERSION, finance.name, knName)
         if (!chk.financeOk) { com.kurmashev.moneta.data.RestoreIssues.setNotes(chk.problems); return "Не восстановлено: " + chk.problems.joinToString("; ") }
         val dao = MonetaApp.dao
-        val n = Backup.restore(dao, Backup.fromJson(finText!!))
+        val content = Backup.fromJson(finText!!)
+        BackupSafety.baseMismatch(content, MonetaApp.instance.prefs.baseCurrency)?.let { return it }
+        val n = Backup.restore(dao, content)
         val out = StringBuilder("Восстановлено записей: $n")
         var knProblems: List<String>? = null
         if (chk.knowledgeOk && knText != null) {
@@ -1247,6 +1415,17 @@ object GoogleSync {
             "резерва в Google Таблице от $stamp")
     }
 
+    /** Текущее состояние телефона — отдельной копией zeni-safety-* на Диск; возвращает имя файла, при неудаче — исключение */
+    private suspend fun saveSafety(token: String, all: List<BackupFile>): String {
+        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(java.util.Date())
+        val gen = java.util.UUID.randomUUID().toString()
+        val name = "$SAFETY_PREFIX$stamp.json"
+        putAppData(token, all, name, financeJson(MonetaApp.dao, MonetaApp.instance.prefs.baseCurrency, gen))
+        putAppData(token, all, "$SAFETY_KN_PREFIX$stamp.json", com.kurmashev.moneta.knowledge.KnowledgeBackup.toJson(MonetaApp.instance.db.kn(), gen))
+        if (listAppData(token).none { it.name == name }) throw java.io.IOException("копия текущего состояния не появилась на Диске")
+        return name
+    }
+
     /** Общая часть полного восстановления: копия текущего состояния на Диск, замена данных, отметки синхронизации */
     private suspend fun restoreFullTexts(ctx: Context, token: String, finText: String, knText: String?, notes0: List<String>,
                                          label: String, v9: Boolean = false, all: List<BackupFile>? = null): String {
@@ -1261,17 +1440,22 @@ object GoogleSync {
         // текущее состояние — отдельной копией на Диск; без неё ничего не меняем
         val dao = MonetaApp.dao
         val db = MonetaApp.instance.db
-        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(java.util.Date())
-        val gen = java.util.UUID.randomUUID().toString()
-        val safeName = "$SAFETY_PREFIX$stamp.json"
-        try {
-            putAppData(token, all, safeName, financeJson(dao, prefs.baseCurrency, gen))
-            putAppData(token, all, "$SAFETY_KN_PREFIX$stamp.json", kb.toJson(db.kn(), gen))
-        } catch (e: Exception) {
+        // таблица и строки в ней — до замены данных: после переустановки её адрес ещё не известен, а без отметок
+        // синхронизации правки, сделанные после копии, были бы затёрты старыми значениями из копии
+        val sheetRows = try {
+            if (prefs.sheetId.isEmpty()) findSpreadsheet(token)?.let {
+                prefs.sheetId = it; prefs.sheetUrl = "https://docs.google.com/spreadsheets/d/$it"
+            }
+            if (prefs.sheetId.isEmpty()) null else { healTitles(token, prefs.sheetId); read(token, prefs.sheetId, "'${SheetRows.OPS}'!A2:B") }
+        } catch (e: java.io.IOException) {
+            return "Не восстановлено: не удалось прочитать таблицу, проверьте интернет. Данные телефона не изменены."
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            notes += "таблица не прочитана (${e.message?.take(120)}): правки, сделанные в ней после копии, могут не вернуться"
+            null
+        }
+        val safeName = try { saveSafety(token, all) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             return "Не восстановлено: не удалось сохранить текущее состояние на Диск (${e.message?.take(80)}). Данные телефона не изменены."
         }
-        if (listAppData(token).none { it.name == safeName })
-            return "Не восстановлено: копия текущего состояния не появилась на Диске. Данные телефона не изменены."
 
         // стандартный набор новой установки, которого нет в копии, — не возвращать из таблицы при синхронизации
         val accIds = content.accounts.map { it.id }.toHashSet()
@@ -1289,11 +1473,13 @@ object GoogleSync {
         var absent = 0
         val sheetId = prefs.sheetId
         if (sheetId.isNotEmpty()) {
-            val ids = try {
-                read(token, sheetId, "'${SheetRows.OPS}'!A2:A").map { SheetRows.str(it.getOrNull(0)) }.filter { it.isNotEmpty() }.toHashSet()
-            } catch (_: Exception) { null }
+            val ids = sheetRows?.map { SheetRows.str(it.getOrNull(0)) }?.filter { it.isNotEmpty() }?.toHashSet()
             if (ids != null && ids.isNotEmpty()) {
-                val tz = TimeZone.getDefault()
+                // отметки — в том поясе, в котором таблица записана: иначе все строки показались бы изменёнными
+                val byId = content.ops.associateBy { it.id }
+                val tz = SheetGuard.zoneOf(sheetRows.mapNotNull { r -> SheetRows.num(r.getOrNull(1))?.let { d -> byId[SheetRows.str(r.getOrNull(0))]?.let { o -> d to o.date } } },
+                    TimeZone.getDefault()) ?: TimeZone.getDefault()
+                prefs.sheetTz = "$sheetId|${tz.id}"
                 val cats = dao.categoriesOnce().associateBy { it.id }
                 val accs = dao.allAccountsOnce().associateBy { it.id }
                 val h = HashMap<String, String>()
@@ -1304,6 +1490,7 @@ object GoogleSync {
             } else hashFile(ctx, sheetId).delete()
         }
         prefs.restoreOffer = false
+        prefs.sheetNewIds = ""; prefs.sheetDecisions = emptySet(); prefs.sheetBlock = ""
         prefs.lastBackup = 0L          // следующая синхронизация сразу запишет восстановленное в копию дня
         // владелец сам выбрал эту копию: её количества — новая точка отсчёта защиты от пустых данных
         prefs.lastCopyCounts = BackupSafety.counts(content).json().toString(); prefs.backupHeld = ""

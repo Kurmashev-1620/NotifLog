@@ -335,6 +335,13 @@ interface MonetaDao {
     @Query("SELECT id FROM trips WHERE deleted = 1")
     suspend fun deletedTripIds(): List<String>
 
+    /** Состояние данных таблицы одной строкой: меняется при любой записи, правке и удалении (схема базы не меняется) */
+    @Query("SELECT (SELECT COUNT(*) || ':' || IFNULL(SUM(updatedAt), 0) FROM operations) || '|' || " +
+        "(SELECT COUNT(*) || ':' || IFNULL(SUM(updatedAt), 0) FROM transfers) || '|' || " +
+        "(SELECT COUNT(*) || ':' || IFNULL(SUM(updatedAt), 0) FROM accounts) || '|' || " +
+        "(SELECT COUNT(*) || ':' || IFNULL(SUM(updatedAt), 0) FROM categories)")
+    suspend fun syncStamp(): String
+
     // ---- BANK-002: журнал банковских уведомлений (v11) ----
     @Upsert
     suspend fun upsertLog(l: PushLogEntity)
