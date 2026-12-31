@@ -402,10 +402,7 @@ private fun LockScreen(onUnlock: () -> Unit) {
         Text("ZENI", color = C.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Text("Данные защищены", color = C.Dim, fontSize = 14.sp)
         Spacer(Modifier.height(28.dp))
-        Button(onUnlock, colors = ButtonDefaults.buttonColors(containerColor = C.Gold, contentColor = C.OnAccent),
-            shape = RoundedCornerShape(24.dp), modifier = Modifier.height(52.dp)) {
-            Icon(Icons.Filled.Fingerprint, null); Spacer(Modifier.width(8.dp)); Text("Разблокировать", fontSize = 16.sp)
-        }
+        ZeniButton("Разблокировать", icon = Icons.Filled.Fingerprint, onClick = onUnlock)
     }
 }
 
