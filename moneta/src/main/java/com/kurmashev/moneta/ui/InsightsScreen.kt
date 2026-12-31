@@ -44,7 +44,8 @@ fun InsightsScreen(onBack: () -> Unit, onOp: (String) -> Unit) {
         } catch (_: Exception) { emptyList<ReceiptEntity>() to emptyList() }
     }
     val now = remember { System.currentTimeMillis() }
-    val list = remember(ops, cats, budgets, trips, rates, recurring, extra) {
+    // расчёт — в фоне (PERF-002); при изменении данных до готовности нового остаётся прежний список
+    val list = rememberInBackground(ops, cats, budgets, trips, rates, recurring, extra) {
         val e = extra
         if (e == null) null else try {
             ZeniInsights.build(ops, cats, base, now, e.first, e.second,
