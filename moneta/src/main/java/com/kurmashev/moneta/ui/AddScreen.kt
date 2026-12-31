@@ -137,7 +137,9 @@ fun AddScreen(
     var usage by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     LaunchedEffect(Unit) { usage = dao.usage(System.currentTimeMillis() - 60L * 86_400_000).associate { it.id to it.n } }
 
-    val account = accounts.firstOrNull { it.id == accountId } ?: accounts.firstOrNull()
+    // операция закрытого счёта остаётся на нём, а не переезжает на первый счёт списка
+    val closed by Store.deletedAccounts.collectAsState()
+    val account = AccountPick.of(accountId, accounts, closed, isNew = editId == null)
     // предложение поездки для новой операции: пересчитывается при смене даты, счёта и категории, пока владелец не выбрал сам
     LaunchedEffect(date, account?.id, categoryId, trips, comment, type) {
         if (editId == null && !tripTouched) {
@@ -183,7 +185,7 @@ fun AddScreen(
             // отрицательная сумма допустима только у возврата, который уже был отрицательным
             amount == null || amount == 0.0 || (amount < 0 && (editing?.amount ?: 0.0) >= 0) -> { Toast.makeText(ctx, "Введите сумму", Toast.LENGTH_SHORT).show(); return }
             categoryId == null -> { Toast.makeText(ctx, "Выберите категорию", Toast.LENGTH_SHORT).show(); return }
-            account == null -> { Toast.makeText(ctx, "Нет счёта", Toast.LENGTH_SHORT).show(); return }
+            account == null -> { Toast.makeText(ctx, if (editId == null) "Нет счёта" else "Выберите счёт", Toast.LENGTH_SHORT).show(); return }
         }
         if (saving) return          // повторное нажатие «Сохранить» не создаёт вторую операцию
         val rate = if (needRate) {
@@ -224,7 +226,7 @@ fun AddScreen(
                     .let { l -> if (e == null && Appearance.game && Progress.settings(com.kurmashev.moneta.MonetaApp.instance).showXp && placed.receiptId == null && placed.amount != 0.0) l.copy(xp = Progress.XP_OP) else l }
             } catch (_: Exception) { null }
             if (lines != null) SaveFeedback.post(hView, lines) else Haptic.success(hView)
-            prefs.lastAccountId = account.id
+            if (!account.deleted) prefs.lastAccountId = account.id
             // открыт старый период, а запись — на сегодня: подскажем, где её искать (дату тайно не меняем)
             if (viewTo > 0 && editing == null && (op.date < viewFrom || op.date >= viewTo))
                 Toast.makeText(ctx, "Добавлено на ${dayTitle(op.date)} — в открытый период не входит", Toast.LENGTH_LONG).show()
@@ -386,7 +388,7 @@ fun AddScreen(
                 ) {
                     CatIcon(account?.icon ?: "wallet", account?.color ?: 0xFF2C4A3F, 32)
                     Spacer(Modifier.width(10.dp))
-                    Text(account?.name ?: "—", color = C.Mint, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                    Text(AccountPick.title(account) ?: "—", color = C.Mint, fontSize = 17.sp, modifier = Modifier.weight(1f))
                     if (account != null) Text(money(bal[account.id] ?: 0.0, account.currency), color = C.Dim, fontSize = 14.sp)
                     Icon(Icons.Filled.ArrowDropDown, null, tint = C.Dim)
                 }
