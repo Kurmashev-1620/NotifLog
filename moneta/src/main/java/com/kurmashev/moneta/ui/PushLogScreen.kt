@@ -313,13 +313,13 @@ fun PushLogCardScreen(id: String, onBack: () -> Unit, onOp: (String) -> Unit, on
                         Text("Ничего не записано и не изменено.", color = C.Dim, fontSize = 13.sp)
                         // «Исправить операцию» — только одна живая связанная операция в той же валюте и другая сумма
                         val op = links.filter { it.kind == PushLinkEntity.OP }.mapNotNull { k -> ops.firstOrNull { it.id == k.refId } }.singleOrNull()
-                        if (op != null && op.currency == r.parsed.currency && kotlin.math.abs(op.amount - r.parsed.amount) > 0.009) {
+                        if (op != null && op.currency == r.parsed.currency && kotlin.math.abs(op.amount - PushProcessor.reparsedAmount(op, r.parsed)) > 0.009) {
                             Spacer(Modifier.height(6.dp))
                             Button({ askFix = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Исправить операцию") }
                             if (askFix) AlertDialog(
                                 onDismissRequest = { askFix = false },
                                 title = { Text("Исправить сумму операции?") },
-                                text = { Text("Сумма операции изменится с ${money(op.amount, op.currency)} на ${money(r.parsed.amount, r.parsed.currency)}. " +
+                                text = { Text("Сумма операции изменится с ${money(op.amount, op.currency)} на ${money(PushProcessor.reparsedAmount(op, r.parsed), r.parsed.currency)}. " +
                                     "Новая операция не создаётся.") },
                                 confirmButton = { TextButton({
                                     askFix = false

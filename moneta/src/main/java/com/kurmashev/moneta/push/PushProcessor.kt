@@ -533,6 +533,9 @@ object PushProcessor {
         }
     }
 
+    /** Новая сумма со знаком операции: возврат хранится отрицательным расходом и тратой становиться не должен */
+    fun reparsedAmount(op: OperationEntity, p: Parsed): Double = if (op.amount < 0) -p.amount else p.amount
+
     /**
      * BANK-002: «Исправить операцию» — только после подтверждения пользователя в диалоге.
      * Меняет сумму одной связанной операции на сумму из повторного распознавания; новую операцию не создаёт.
@@ -540,7 +543,8 @@ object PushProcessor {
     suspend fun applyReparse(dao: MonetaDao, log: PushLogEntity, op: OperationEntity, r: Reparsed) {
         val now = System.currentTimeMillis()
         val amount = r.parsed.amount
-        dao.upsertOperation(op.copy(amount = amount, amountBase = r2(amount * op.rate), updatedAt = now))
+        val signed = reparsedAmount(op, r.parsed)
+        dao.upsertOperation(op.copy(amount = signed, amountBase = r2(signed * op.rate), updatedAt = now))
         dao.upsertLog(log.copy(amount = amount, currency = r.parsed.currency.ifEmpty { log.currency }, origAmount = r.parsed.origAmount,
             origCurrency = r.parsed.origCurrency, rate = r.parsed.bankRate, merchant = r.parsed.merchant.ifBlank { log.merchant },
             parser = PUSH_PARSER_VERSION, rules = listOf(log.rules, "Сумма операции исправлена после повторного распознавания")
