@@ -51,6 +51,9 @@ fun ImportScreen(onBack: () -> Unit) {
     var replace by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
 
+    var askRate by remember { mutableStateOf<RateAsk?>(null) }
+    val manualRates = remember { mutableStateMapOf<String, Double>() }
+
     fun run(uri: Uri) {
         val wipe = replace
         error = null; result = null; saved = false
@@ -64,7 +67,7 @@ fun ImportScreen(onBack: () -> Unit) {
                 if (parsed.ops.isEmpty() && parsed.transfers.isEmpty()) {
                     error = "В файле не найдено листов «Расходы», «Доходы» или «Переводы» с колонкой «Дата»"
                 } else if (!wipe) {
-                    result = Importer.apply(dao, parsed, base) { status = it }
+                    result = Importer.apply(dao, parsed, base, manualRates.toMap()) { status = it }
                 } else {
                     // курсы для чужой валюты учёта качаем заранее — внутри транзакции сеть не нужна
                     if (parsed.fileBase != base) {
@@ -76,7 +79,7 @@ fun ImportScreen(onBack: () -> Unit) {
                     status = "Удаляю старые данные…"
                     val (r, accMap) = MonetaApp.instance.db.withTransaction {
                         val old = Importer.wipeAll(dao)
-                        val r = Importer.apply(dao, parsed, base) { status = it }
+                        val r = Importer.apply(dao, parsed, base, manualRates.toMap()) { status = it }
                         r to Importer.relink(dao, old)
                     }
                     val pr = MonetaApp.instance.prefs
@@ -85,12 +88,18 @@ fun ImportScreen(onBack: () -> Unit) {
                     pr.lastAccountId = accMap[pr.lastAccountId] ?: ""
                     result = r
                 }
+            } catch (e: Importer.NoRate) {
+                // ничего не записано; после ввода курса тот же файл импортируется заново
+                error = "Импорт не выполнен: ${e.message}"
+                askRate = RateAsk(e.from, e.to) { r -> manualRates[e.from] = r; replace = wipe; run(uri) }
             } catch (e: Exception) {
                 error = "Не удалось прочитать файл: ${e.message}"
             }
             status = null
         }
     }
+
+    askRate?.let { a -> RateAskDialog(a) { askRate = null } }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) run(uri)

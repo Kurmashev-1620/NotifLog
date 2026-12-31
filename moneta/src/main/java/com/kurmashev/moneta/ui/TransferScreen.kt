@@ -81,9 +81,15 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String
         }
     }
 
-    val from = accounts.firstOrNull { it.id == fromId } ?: accounts.firstOrNull()
-    val to = accounts.firstOrNull { it.id == toId && it.id != from?.id }
-        ?: if (editId == null) accounts.firstOrNull { it.id != from?.id } else null
+    // перевод закрытого счёта остаётся на нём, а не переезжает на первый счёт списка
+    val closed by Store.deletedAccounts.collectAsState()
+    val from = AccountPick.of(fromId, accounts, closed, isNew = editId == null)
+    val to = AccountPick.of(toId, accounts, closed, isNew = editId == null, exclude = from?.id)
+    // ID нового перевода и комиссии — один на экран: повторное «✓» не создаст второй перевод
+    val draftId = remember { newId() }
+    val draftFeeId = remember { newId() }
+    var saving by remember { mutableStateOf(false) }
+    var askRate by remember { mutableStateOf<RateAsk?>(null) }
     val fromCur = from?.currency ?: base
     val toCur = to?.currency ?: fromCur
     val cross = fromCur != toCur
@@ -98,34 +104,41 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String
         if (cross && !toEdited) toText = if (amount != null && rate != null) money(amount * rate!!).replace(" ", "") else ""
     }
 
-    fun save() {
-        val f = from ?: return
+    fun save(manualRate: Double? = null) {
+        if (saving) return
+        val f = from ?: run { Toast.makeText(ctx, "Выберите счёт, с которого перевод", Toast.LENGTH_SHORT).show(); return }
         val t = to ?: run { Toast.makeText(ctx, "Нужен второй счёт — создайте его во вкладке «Счета»", Toast.LENGTH_LONG).show(); return }
         if (amount == null || amount <= 0) { Toast.makeText(ctx, "Введите сумму", Toast.LENGTH_SHORT).show(); return }
         val toAmount = if (cross) evalExpr(toText)?.takeIf { it > 0 }
             ?: run { Toast.makeText(ctx, "Сколько зачислено на «${t.name}»?", Toast.LENGTH_SHORT).show(); return }
         else amount
         val fee = if (showFee) evalExpr(feeText)?.takeIf { it > 0 } ?: 0.0 else 0.0
+        saving = true
         scope.launch {
-            val tr = (editing ?: TransferEntity(fromAccountId = f.id, toAccountId = t.id, fromAmount = 0.0, toAmount = 0.0, date = date))
+            val tr = (editing ?: TransferEntity(id = draftId, fromAccountId = f.id, toAccountId = t.id, fromAmount = 0.0, toAmount = 0.0, date = date))
                 .copy(fromAccountId = f.id, toAccountId = t.id, fromAmount = amount, toAmount = toAmount, date = date,
                     comment = comment.trim(), updatedAt = System.currentTimeMillis())
-            dao.upsertTransfer(tr)
             val old = feeOp
-            if (fee > 0) {
-                val cat = feeCategory()
-                val r = if (fromCur == base) 1.0 else Rates.rate(dao, date, fromCur, base) ?: 1.0
-                dao.upsertOperation(
-                    (old ?: OperationEntity(type = OpType.EXPENSE, amount = 0.0, currency = fromCur, amountBase = 0.0,
-                        accountId = f.id, categoryId = cat.id, date = date, importKey = feeKey(tr.id)))
-                        .copy(amount = fee, currency = fromCur, amountBase = fee * r, rate = r, accountId = f.id,
-                            date = date, comment = "Комиссия за перевод → ${t.name}", updatedAt = System.currentTimeMillis())
-                )
-            } else if (old != null) dao.deleteOperation(old.id)
-            prefs.lastTransferFrom = f.id; prefs.lastTransferTo = t.id
+            // курс комиссии — до записи: без него ничего не сохраняем, а спрашиваем (1:1 не подставляем)
+            val kept = old?.takeIf { it.currency == fromCur && it.date == date && it.rate > 0 }
+            val r = if (fee <= 0 || fromCur == base) 1.0 else manualRate ?: kept?.rate ?: Rates.rate(dao, date, fromCur, base)
+            if (r == null) { saving = false; askRate = RateAsk(fromCur, base) { save(it) }; return@launch }
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    TransferSave.save(dao, tr, fromCur, t.name, fee, r, draftFeeId, old,
+                        rateManual = fromCur != base && (manualRate != null || kept?.rateManual == true))
+                }
+            } catch (x: Exception) {
+                saving = false
+                Toast.makeText(ctx, "Не удалось сохранить перевод", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            if (!f.deleted) prefs.lastTransferFrom = f.id
+            if (!t.deleted) prefs.lastTransferTo = t.id
             onDone()
         }
     }
+    askRate?.let { a -> RateAskDialog(a) { askRate = null } }
 
     if (askDelete) editing?.let { t ->
         DeleteOperationDialog(DeletePreview.ofTransfer(t, feeOp, accounts), onDismiss = { askDelete = false }) {
@@ -161,10 +174,10 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String
         Column(Modifier.fillMaxWidth().heightIn(min = viewH), verticalArrangement = Arrangement.SpaceBetween) {
         // ---- Откуда → Куда: счета плитками, выбор одним нажатием ----
         Column(Modifier.padding(vertical = 6.dp)) {
-            Text("Откуда", color = C.Dim, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
+            Text("Откуда" + if (from?.deleted == true) ": ${AccountPick.title(from)}" else "", color = C.Dim, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
             AccountTiles(accounts, bal, from?.id) { if (it.id == to?.id) toId = from?.id ?: ""; fromId = it.id; toEdited = false }
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Куда", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text("Куда" + if (to?.deleted == true) ": ${AccountPick.title(to)}" else "", color = C.Dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 TextButton({
                     val x = from?.id; val y = to?.id
                     if (x != null && y != null) { fromId = y; toId = x; toEdited = false }
@@ -255,9 +268,6 @@ fun TransferScreen(editId: String?, onType: (String) -> Unit, presetFrom: String
         }
     }
 }
-
-/** Категория «Комиссии» — создаём, если её ещё нет */
-private suspend fun feeCategory(): CategoryEntity = Special.fees(MonetaApp.dao)
 
 /** Ряд плиток счетов с балансом; выбранная — с золотой рамкой */
 @Composable

@@ -33,7 +33,7 @@ object PushStatus {
 }
 
 /** Версия разбора уведомлений: растёт с изменениями парсера, нужна для «распознать заново» */
-const val PUSH_PARSER_VERSION = 2
+const val PUSH_PARSER_VERSION = 3
 
 @Entity(tableName = "push_log", indices = [Index("postedAt"), Index("status"), Index("inboxId")])
 data class PushLogEntity(

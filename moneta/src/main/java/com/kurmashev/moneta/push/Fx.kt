@@ -23,6 +23,11 @@ object Fx {
         return PREFIX + num(orig) + " " + p.origCurrency + " · курс " + num(rate)
     }
 
+    /** Пометка, когда списание в валюте счёта ввёл владелец: исходная сумма из уведомления + фактически списано */
+    fun tagOf(orig: Double, origCurrency: String, charged: Double, currency: String): String =
+        if (origCurrency.isEmpty() || origCurrency == currency || orig <= 0 || charged <= 0) ""
+        else PREFIX + num(orig) + " " + origCurrency + " · курс " + num(charged / orig)
+
     /** Добавить пометку к уже существующим меткам («возврат», «регулярный» …) */
     fun join(tags: String, fx: String): String = listOf(tags, fx).filter { it.isNotBlank() }.joinToString(" · ")
 

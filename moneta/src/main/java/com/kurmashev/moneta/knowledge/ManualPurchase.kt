@@ -27,12 +27,16 @@ object ManualPurchase {
     data class Plan(
         val store: String, val merchantId: String?, val date: Long, val currency: String, val account: AccountEntity,
         val category: String, val lines: List<Line>, val linkOpId: String? = null, val comment: String = "",
-        val mode: ReceiptPlan.Mode = ReceiptPlan.Mode.ONE
+        val mode: ReceiptPlan.Mode = ReceiptPlan.Mode.ONE,
+        /** Курсы, введённые владельцем (ReceiptSaver.rateKey) */
+        val rates: Map<String, Double> = emptyMap()
     )
 
     sealed class Result {
         data class Saved(val receiptId: String, val linked: Boolean, val productsCreated: Int) : Result()
         data class Error(val message: String) : Result()
+        /** Нет курса — покупка не записана, нужно спросить курс */
+        data class NoRate(val from: String, val to: String) : Result()
     }
 
     private fun r2(v: Double) = Math.round(v * 100) / 100.0
@@ -64,10 +68,11 @@ object ManualPurchase {
         dao.upsertReceipt(ReceiptEntity(id = id, date = p.date, store = p.store.trim(), total = total, currency = p.currency.uppercase(),
             accountId = p.account.id, imagePath = "", itemsJson = ReceiptAi.itemsToJson(items), status = ReceiptStatus.READY,
             model = PriceIntel.MANUAL_MODEL, createdAt = now, error = ""))
-        val out = ReceiptSaver.confirm(ReceiptSaver.Draft(id, p.store.trim(), p.date, p.currency, total, items, p.mode, false, p.account, p.linkOpId))
+        val out = ReceiptSaver.confirm(ReceiptSaver.Draft(id, p.store.trim(), p.date, p.currency, total, items, p.mode, false, p.account, p.linkOpId, rates = p.rates))
         if (out !is ReceiptSaver.Outcome.Saved) {
             // черновик без финансовой записи не оставляем
             dao.receipt(id)?.takeIf { it.status != ReceiptStatus.CONFIRMED }?.let { dao.upsertReceipt(it.copy(deleted = true, updatedAt = System.currentTimeMillis())) }
+            if (out is ReceiptSaver.Outcome.NoRate) return Result.NoRate(out.from, out.to)
             return Result.Error((out as? ReceiptSaver.Outcome.Error)?.message ?: "Не удалось сохранить")
         }
         // знания — отдельно от денег: ошибка здесь покупку не отменяет

@@ -35,7 +35,14 @@ object Rates {
     suspend fun rate(dao: MonetaDao, ms: Long, from: String, to: String, network: Boolean = true): Double? {
         if (from == to) return 1.0
         val d = day(ms).let { if (it > day(System.currentTimeMillis())) day(System.currentTimeMillis()) else it }
-        if (network && dao.rateCountOn(d) == 0) fetch(dao, d)
+        val need = setOf(from, to)
+        if (network && dao.rateCountOn(d) == 0) fetch(dao, d, need)
+        // курсы на этот день уже есть, но без нужной валюты (чек в SGD, а счёта в SGD нет) — докачиваем именно её
+        if (network && need.any { perUsd(dao, d, it) == null }) {
+            fetch(dao, d, need)
+            val today = day(System.currentTimeMillis())
+            if (d != today && need.any { perUsd(dao, d, it) == null }) fetch(dao, today, need)
+        }
         val a = perUsd(dao, d, from) ?: return null
         val b = perUsd(dao, d, to) ?: return null
         return cross(a, b)
@@ -54,8 +61,11 @@ object Rates {
         if (dao.rateCountOn(d) == 0 || noRate) fetch(dao, d)
     }
 
-    /** Скачивает курсы на дату. Несколько источников по очереди. */
-    suspend fun fetch(dao: MonetaDao, d: String): Boolean = withContext(Dispatchers.IO) {
+    /** Загрузка по адресу — подменяется в тестах, чтобы не ходить в сеть */
+    @Volatile internal var http: (String) -> String = { get(it) }
+
+    /** Скачивает курсы на дату. Несколько источников по очереди. need — валюты, без которых пробуем следующий источник */
+    suspend fun fetch(dao: MonetaDao, d: String, need: Set<String> = emptySet()): Boolean = withContext(Dispatchers.IO) {
         val today = d >= day(System.currentTimeMillis())
         val tag = if (today) "latest" else d
         val urls = listOf(
@@ -63,17 +73,20 @@ object Rates {
             "https://$tag.currency-api.pages.dev/v1/currencies/usd.min.json"
         ) + if (today) listOf("https://open.er-api.com/v6/latest/USD") else emptyList()
 
+        val wanted = need.map { it.uppercase() }.filter { it.isNotEmpty() && it != "USD" }.toSet()
+        var saved = false
         for (u in urls) {
-            val map = try { parse(get(u)) } catch (_: Exception) { null } ?: continue
+            val map = try { parse(http(u)) } catch (_: Exception) { null } ?: continue
             // все валюты из справочника + те, что есть у счетов (например, USDT, заведённая импортом)
-            val codes = CURRENCIES.map { it.code }.toSet() + dao.accountsOnce().map { it.currency.uppercase() }
+            val codes = CURRENCIES.map { it.code }.toSet() + dao.accountsOnce().map { it.currency.uppercase() } + wanted
             val list = map.filterKeys { it in codes }.map { (c, v) -> RateEntity(d, c, v) }
             if (list.isNotEmpty()) {
                 dao.upsertRates(list)
-                return@withContext true
+                saved = true
+                if (wanted.all { it in map }) return@withContext true
             }
         }
-        false
+        saved
     }
 
     private fun get(u: String): String {

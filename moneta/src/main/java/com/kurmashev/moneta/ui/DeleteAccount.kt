@@ -60,6 +60,28 @@ fun DeleteAccountFlow(acc: AccountEntity, onCancel: () -> Unit, onDeleted: () ->
         }
     }
 
+    var askRate by remember { mutableStateOf<RateAsk?>(null) }
+    // остаток → выбранный счёт. Без курса не переводим 1:1, а спрашиваем
+    fun closeInto(t: AccountEntity, manualRate: Double?) {
+        if (busy) return
+        scope.launch {
+            val rate = manualRate ?: Rates.rate(dao, System.currentTimeMillis(), acc.currency, t.currency)
+            if (rate == null) { askRate = RateAsk(acc.currency, t.currency) { closeInto(t, it) }; return@launch }
+            finish {
+                val amount = kotlin.math.abs(balance)
+                val other = Math.round(amount * rate * 100) / 100.0
+                val now = System.currentTimeMillis()
+                dao.upsertTransfer(
+                    if (balance > 0) TransferEntity(fromAccountId = acc.id, toAccountId = t.id, fromAmount = amount,
+                        toAmount = other, date = now, comment = "Закрытие счёта «${acc.name}»")
+                    else TransferEntity(fromAccountId = t.id, toAccountId = acc.id, fromAmount = other,
+                        toAmount = amount, date = now, comment = "Закрытие счёта «${acc.name}»")
+                )
+            }
+        }
+    }
+    askRate?.let { a -> RateAskDialog(a) { askRate = null } }
+
     when (step) {
         // ---- 1. Предупреждение ----
         1 -> AlertDialog(
@@ -140,18 +162,7 @@ fun DeleteAccountFlow(acc: AccountEntity, onCancel: () -> Unit, onDeleted: () ->
                             items(targets, key = { it.id }) { t ->
                                 Row(
                                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
-                                        finish {
-                                            val rate = if (t.currency == acc.currency) 1.0
-                                                else Rates.rate(dao, System.currentTimeMillis(), acc.currency, t.currency) ?: 1.0
-                                            val amount = kotlin.math.abs(balance)
-                                            val now = System.currentTimeMillis()
-                                            dao.upsertTransfer(
-                                                if (balance > 0) TransferEntity(fromAccountId = acc.id, toAccountId = t.id, fromAmount = amount,
-                                                    toAmount = amount * rate, date = now, comment = "Закрытие счёта «${acc.name}»")
-                                                else TransferEntity(fromAccountId = t.id, toAccountId = acc.id, fromAmount = amount * rate,
-                                                    toAmount = amount, date = now, comment = "Закрытие счёта «${acc.name}»")
-                                            )
-                                        }
+                                        closeInto(t, null)
                                     }.padding(vertical = 8.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {

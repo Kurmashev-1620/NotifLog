@@ -282,6 +282,14 @@ fun PushLogCardScreen(id: String, onBack: () -> Unit, onOp: (String) -> Unit, on
                 }
             }
 
+            // ---- Принято за дубликат или отказ, а это отдельная операция: отправить во «Входящие» ----
+            if (l.inboxId == null && (l.status == PushStatus.DUPLICATE || l.status == PushStatus.REJECTED)) OutlinedButton({
+                scope.launch {
+                    val ok = PushProcessor.reviewAgain(dao, l)
+                    Toast.makeText(ctx, if (ok) "Отправлено на проверку: «Уведомления банков» → «Проверить»" else "Не удалось распознать уведомление", Toast.LENGTH_LONG).show()
+                }
+            }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Это отдельная операция — на проверку") }
+
             // ---- Распознать заново ----
             OutlinedButton({
                 scope.launch { reparsed = PushProcessor.reparseLog(dao, l); reparseDone = true }

@@ -25,6 +25,19 @@ object PushRouting {
     const val REFUND_REASON = "Возврат: исходная покупка не найдена. Выберите категорию покупки, это не доход"
     const val TOPUP_REASON = "Пополнение без источника: это доход, перевод с вашего счёта, внесение наличных или возврат?"
 
+    const val DECLINED_REASON = "Банк отказал в операции — деньги не списаны, расход не записан"
+    const val PENDING_REASON = "Операция ещё не проведена или не прошла. Запишите, только если деньги действительно списаны"
+    const val REPEAT_REASON = "Похоже на повтор уже записанной операции. Если это вторая такая же покупка — запишите её, если повтор — «Не финансовое»"
+    fun noRateReason(cur: String, base: String) = "Нет курса $cur → $base: проверьте запись, курс спрошу при сохранении"
+    fun mismatchReason(cur: String, account: AccountEntity) = "Валюта $cur не совпадает со счётом «${account.name}» (${account.currency})"
+
+    /**
+     * Сумма в валюте счёта для записи из «Входящих». Уведомление в валюте счёта — его сумма; в другой валюте — только
+     * фактическое списание, которое ввёл владелец (charged). null — записывать нельзя: 23,20 $ не должны стать 23,20 ₸.
+     */
+    fun accountAmount(itemCurrency: String, accountCurrency: String, amount: Double?, charged: Double?): Double? =
+        (if (itemCurrency.isEmpty() || itemCurrency == accountCurrency) amount else charged)?.takeIf { it.isFinite() && it > 0 }
+
     /** Слова, по которым поступление — точно доход (зарплата, проценты, дивиденды…) */
     private val CLEAR_INCOME = Regex(
         "(зарплат|заработн|аванс|оклад|salary|payroll|стипенд|пенси|пособи|дивиденд|процент|вознагражд|преми|interest|dividend|кэшбэк|кешбэк|cashback)",
@@ -46,6 +59,9 @@ object PushRouting {
     fun decide(text: String, p: Parsed, accounts: List<AccountEntity>, ruleAccountId: String?, incomeKnown: Boolean = false): Decision {
         val found = AccountMatch.find(text, accounts).distinctBy { it.account.id }
         val ruleAcc = ruleAccountId?.let { id -> accounts.firstOrNull { it.id == id } }
+        // отказ и непроведённый платёж — никогда не запись сама по себе
+        if (p.declined || p.pending) return Decision.Review(if (p.declined) DECLINED_REASON else PENDING_REASON,
+            if (found.size >= 2) found.first().account else found.singleOrNull()?.account ?: ruleAcc)
         if (found.size >= 2) {
             if (p.transfer) {
                 val (from, to) = AccountMatch.direction(text, found[0], found[1])
@@ -65,7 +81,7 @@ object PushRouting {
         // BANK-001: «23,20 $ (11 001,44 ₸)» — списание в валюте счёта уже указано банком, на проверку не отправляем
         val r = p.resolve(account.currency)
         val cur = r.currency.ifEmpty { account.currency }
-        if (cur != account.currency) return Decision.Review("Валюта ${cur} не совпадает со счётом «${account.name}» (${account.currency})", account)
+        if (cur != account.currency) return Decision.Review(mismatchReason(cur, account), account)
         // Не считать любое пополнение доходом: без источника — на выбор назначения (сумма и счёт уже заполнены)
         if (ambiguousTopUp(text, p, incomeKnown)) return Decision.Review(TOPUP_REASON, account)
         return Decision.Op(account)
