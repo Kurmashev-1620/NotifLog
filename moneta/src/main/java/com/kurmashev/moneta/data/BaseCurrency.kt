@@ -20,7 +20,7 @@ object BaseCurrency {
             updated.add(
                 o.copy(
                     amountBase = newBase,
-                    rate = if (o.amount > 0) newBase / o.amount else 1.0,
+                    rate = if (o.amount != 0.0) newBase / o.amount else 1.0,
                     updatedAt = System.currentTimeMillis()
                 )
             )
