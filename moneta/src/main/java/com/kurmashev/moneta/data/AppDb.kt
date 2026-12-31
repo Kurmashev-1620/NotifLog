@@ -368,6 +368,10 @@ interface MonetaDao {
     @Query("SELECT * FROM push_log WHERE notifKey = :key AND text = :text LIMIT 1")
     suspend fun logByKey(key: String, text: String): PushLogEntity?
 
+    /** Уведомления одного источника за период — чтобы отличить вторую такую же покупку от повтора и второго канала */
+    @Query("SELECT * FROM push_log WHERE sourceKey = :src AND postedAt BETWEEN :from AND :to")
+    suspend fun logsOfSource(src: String, from: Long, to: Long): List<PushLogEntity>
+
     @Query("SELECT * FROM push_link WHERE logId = :logId")
     suspend fun linksOfLog(logId: String): List<PushLinkEntity>
 

@@ -66,6 +66,8 @@ fun PushScreen(onBack: () -> Unit, onJournal: () -> Unit = {}) {
     var editRule by remember { mutableStateOf<SourceRuleEntity?>(null) }
     var showSources by remember { mutableStateOf(false) }
     val logCount by remember { dao.pushLogCount() }.collectAsState(0)
+    var askRate by remember { mutableStateOf<RateAsk?>(null) }
+    askRate?.let { a -> RateAskDialog(a) { askRate = null } }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -128,13 +130,20 @@ fun PushScreen(onBack: () -> Unit, onJournal: () -> Unit = {}) {
             if (inbox.isNotEmpty()) {
                 item { Text("Проверить (${inbox.size})", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
                 items(inbox, key = { it.id }) { item ->
+                    // нет курса — спросить и повторить то же действие с введённым; пока не введён, ничего не записано.
+                    // Все суммы из карточки уже в валюте счёта (amountCurrency), см. PushRouting.accountAmount
+                    fun run(cur: String, act: suspend (Double?) -> PushProcessor.Confirm) { scope.launch {
+                        if (act(null) == PushProcessor.Confirm.NO_RATE) askRate = RateAsk(cur, base) { r -> scope.launch { act(r) } }
+                    } }
                     InboxCard(item, accounts, cats, rules.firstOrNull { it.sourceKey == item.sourceKey }, routes,
-                        onSave = { type, amount, acc, cat, remember, trip ->
-                            scope.launch { PushProcessor.confirm(dao, base, item, type, amount, acc, cat, remember, trip) }
-                        },
-                        onTransfer = { from, to, fa, ta, fee -> scope.launch { PushProcessor.confirmTransfer(dao, item, from, to, fa, ta, fee) } },
-                        onCash = { acc, a -> scope.launch { PushProcessor.confirmCashDeposit(dao, item, acc, a) } },
-                        onRefund = { a, acc, cat, trip -> scope.launch { PushProcessor.confirmRefund(dao, base, item, a, acc, cat, trip) } },
+                        onSave = { type, amount, acc, cat, remember, trip, fee -> run(acc.currency) { r ->
+                            PushProcessor.confirm(dao, base, item, type, amount, acc, cat, remember, trip, acc.currency, fee, r) } },
+                        onTransfer = { from, to, fa, ta, fee -> run(from.currency) { r ->
+                            PushProcessor.confirmTransfer(dao, item, from, to, fa, ta, fee, manualRate = r,
+                                amountCurrency = (if (item.type == OpType.INCOME) to else from).currency) } },
+                        onCash = { acc, a -> run(acc.currency) { PushProcessor.confirmCashDeposit(dao, item, acc, a, acc.currency) } },
+                        onRefund = { a, acc, cat, trip -> run(acc.currency) { r ->
+                            PushProcessor.confirmRefund(dao, base, item, a, acc, cat, trip, acc.currency, r) } },
                         onDismiss = { ignore -> scope.launch { PushProcessor.dismiss(dao, item, ignore) } })
                 }
             } else if (access) {
@@ -203,7 +212,7 @@ internal fun rateText(fromAmt: Double, fromCur: String, toAmt: Double, toCur: St
 private fun InboxCard(
     item: PushItemEntity, accounts: List<AccountEntity>, cats: List<CategoryEntity>, rule: SourceRuleEntity?,
     routes: List<TransferRouteEntity>,
-    onSave: (String, Double, AccountEntity, CategoryEntity, Boolean, PushProcessor.TripChoice) -> Unit,
+    onSave: (String, Double, AccountEntity, CategoryEntity, Boolean, PushProcessor.TripChoice, Double) -> Unit,
     onTransfer: (AccountEntity, AccountEntity, Double, Double, Double) -> Unit,
     onCash: (AccountEntity, Double) -> Unit,
     onRefund: (Double, AccountEntity, CategoryEntity, PushProcessor.TripChoice) -> Unit,
@@ -213,8 +222,11 @@ private fun InboxCard(
     val incoming = item.type == OpType.INCOME
     // BANK-003: пополнение без источника — назначение выбирает пользователь, по умолчанию ничего не выбрано
     val topUp = item.reason == PushRouting.TOPUP_REASON
+    // комиссия и вид операции — из текста уведомления (во «Входящих» они отдельно не хранятся)
+    val parsed = remember(item.id) { PushProcessor.reparse(item) }
+    val refund = item.reason == PushRouting.REFUND_REASON || parsed?.kind == com.kurmashev.moneta.push.TxKind.REFUND
     // Перевод между своими: оба счёта нашлись в тексте — сразу предлагаем перевод
-    var type by remember { mutableStateOf(if (item.toAccountId != null) TRANSFER else if (topUp) "" else if (item.reason == PushRouting.REFUND_REASON) REFUND else item.type ?: OpType.EXPENSE) }
+    var type by remember { mutableStateOf(if (item.toAccountId != null) TRANSFER else if (topUp) "" else if (refund) REFUND else item.type ?: OpType.EXPENSE) }
     var amountText by remember { mutableStateOf(money(item.amount).replace(" ", "")) }
     var account by remember(accounts) {
         mutableStateOf(
@@ -225,7 +237,11 @@ private fun InboxCard(
     }
     var other by remember(accounts) { mutableStateOf(accounts.firstOrNull { it.id == item.toAccountId }) }
     var otherAmountText by remember { mutableStateOf("") }
-    var feeText by remember { mutableStateOf("") }
+    var chargedText by remember { mutableStateOf("") }          // уведомление в другой валюте: сколько списано со счёта на самом деле
+    // комиссия из уведомления подставляется, только если она в валюте счёта списания; в другой — подсказка, сумму вводит владелец
+    val feeHint = parsed?.takeIf { it.fee > 0 && it.type == com.kurmashev.moneta.push.TxType.EXPENSE }
+    fun feeFits(cur: String?) = feeHint != null && cur != null && (feeHint.feeCurrency.ifEmpty { cur }) == cur
+    var feeText by remember(account?.currency) { mutableStateOf(if (feeFits(account?.currency)) money(feeHint!!.fee).replace(" ", "") else "") }
     var otherMenu by remember { mutableStateOf(false) }
     val catType = if (type == REFUND) OpType.EXPENSE else type
     val guess = remember(catType, cats) {
@@ -325,6 +341,17 @@ private fun InboxCard(
             BasicField(amountText, { amountText = it }, if (type == TRANSFER && incoming) "сколько пришло" else "сумма", Modifier.weight(1f))
             Text(" " + symbol(item.currency.ifEmpty { account?.currency ?: "" }), color = C.Text)
         }
+        // 23,20 $ с тенгового счёта — это не 23,20 ₸: нужна сумма в валюте счёта
+        val accCur = account?.currency
+        val mismatch = item.currency.isNotEmpty() && accCur != null && item.currency != accCur
+        if (mismatch) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicField(chargedText, { chargedText = it }, if (incoming) "сколько пришло на счёт" else "сколько списано со счёта", Modifier.weight(1f))
+            Text(" " + symbol(accCur!!), color = C.Text)
+        }
+        if (mismatch) Text("Счёт в ${symbol(accCur!!)}, а сумма в ${symbol(item.currency)}. Впишите фактическую сумму по счёту (есть в выписке банка)",
+            color = C.Gold, fontSize = 12.sp)
+        /** Сумма в валюте счёта: из уведомления или введённая; null — записывать нельзя */
+        fun accAmount() = PushRouting.accountAmount(item.currency, accCur ?: "", evalExpr(amountText), evalExpr(chargedText))
         Spacer(Modifier.height(8.dp))
         if (type == TRANSFER) {
             // Направление: расход по уведомлению — со счёта account на other; доход — с other на account
@@ -359,7 +386,7 @@ private fun InboxCard(
                         if (incoming) "сколько списано с «${o0.name}»" else "сколько пришло на «${o0.name}»", Modifier.weight(1f))
                     Text(" " + symbol(o0.currency), color = C.Text)
                 }
-                val amt = evalExpr(amountText); val second = evalExpr(otherAmountText)
+                val amt = accAmount(); val second = evalExpr(otherAmountText)
                 if (amt != null && amt > 0 && second != null && second > 0) {
                     val rt = if (incoming) rateText(second, o0.currency, amt, a0.currency) else rateText(amt, a0.currency, second, o0.currency)
                     Text("Курс по вашим суммам: $rt", color = C.Dim, fontSize = 12.sp)
@@ -378,13 +405,13 @@ private fun InboxCard(
                 Button(onClick = {
                     val acc = account ?: return@Button; val oth = other ?: return@Button
                     val (from, to) = if (incoming) oth to acc else acc to oth
-                    val amt = evalExpr(amountText) ?: return@Button
+                    val amt = accAmount() ?: return@Button
                     val second = if (from.currency == to.currency) amt else evalExpr(otherAmountText) ?: return@Button
                     val fee = if (feeText.isBlank()) 0.0 else evalExpr(feeText) ?: return@Button
                     // сумма из уведомления — со стороны того счёта, о котором уведомление
                     val (fromAmt, toAmt) = if (incoming) second to amt else amt to second
                     if (fromAmt > 0 && toAmt > 0 && fee >= 0) onTransfer(from, to, fromAmt, toAmt, fee)
-                }, enabled = account != null && other != null, shape = RoundedCornerShape(12.dp)) { Text("Записать перевод") }
+                }, enabled = account != null && other != null && accAmount() != null, shape = RoundedCornerShape(12.dp)) { Text("Записать перевод") }
             }
             return@Column
         }
@@ -396,9 +423,9 @@ private fun InboxCard(
                 DismissButton()
                 Spacer(Modifier.weight(1f))
                 Button(onClick = {
-                    val a = evalExpr(amountText); val acc = account
+                    val a = accAmount(); val acc = account
                     if (a != null && a > 0 && acc != null) onCash(acc, a)
-                }, enabled = account != null, shape = RoundedCornerShape(12.dp)) { Text("Записать внесение") }
+                }, enabled = account != null && accAmount() != null, shape = RoundedCornerShape(12.dp)) { Text("Записать внесение") }
             }
             return@Column
         }
@@ -423,11 +450,21 @@ private fun InboxCard(
                 DismissButton()
                 Spacer(Modifier.weight(1f))
                 Button(onClick = {
-                    val a = evalExpr(amountText); val acc = account; val cat = category
+                    val a = accAmount(); val acc = account; val cat = category
                     if (a != null && a > 0 && acc != null && cat != null) onRefund(a, acc, cat, tripChoice)
-                }, enabled = account != null && category != null, shape = RoundedCornerShape(12.dp)) { Text("Записать возврат") }
+                }, enabled = account != null && category != null && accAmount() != null, shape = RoundedCornerShape(12.dp)) { Text("Записать возврат") }
             }
             return@Column
+        }
+        // комиссия из уведомления — отдельным расходом; раньше при ручном подтверждении она терялась
+        val withFee = type == OpType.EXPENSE && feeHint != null
+        if (withFee && accCur != null) {
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicField(feeText, { feeText = it }, "комиссия, если была", Modifier.weight(1f))
+                Text(" " + symbol(accCur), color = C.Text)
+            }
+            if (!feeFits(accCur)) Text("Комиссия в уведомлении: ${money(feeHint!!.fee, feeHint.feeCurrency)} — впишите, сколько списано в ${symbol(accCur)}",
+                color = C.Gold, fontSize = 12.sp)
         }
         if (rule?.accountId == null) Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(rememberAcc, { rememberAcc = it })
@@ -438,11 +475,12 @@ private fun InboxCard(
             Spacer(Modifier.weight(1f))
             Button(
                 onClick = {
-                    val a = evalExpr(amountText)
+                    val a = accAmount()
                     val acc = account; val cat = category
-                    if (a != null && a > 0 && acc != null && cat != null) onSave(type, a, acc, cat, rememberAcc && rule?.accountId == null, tripChoice)
+                    val fee = if (!withFee || feeText.isBlank()) 0.0 else evalExpr(feeText)?.takeIf { it >= 0 } ?: return@Button
+                    if (a != null && a > 0 && acc != null && cat != null) onSave(type, a, acc, cat, rememberAcc && rule?.accountId == null, tripChoice, fee)
                 },
-                enabled = account != null && category != null,
+                enabled = account != null && category != null && accAmount() != null,
                 shape = RoundedCornerShape(12.dp)
             ) { Text("Записать") }
         }

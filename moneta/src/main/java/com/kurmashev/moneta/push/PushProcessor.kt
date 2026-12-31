@@ -5,6 +5,8 @@ import com.kurmashev.moneta.MonetaApp
 import androidx.room.withTransaction
 import com.kurmashev.moneta.ui.feeKey
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /*
  * Что делаем с финансовым уведомлением:
@@ -92,14 +94,25 @@ object PushProcessor {
     }
 
     /**
+     * Уведомления обрабатываются строго по одному: пуш банка и SMS о той же покупке приходят одновременно, и без очереди
+     * оба успевали проверить «такой операции ещё нет» до записи — покупка списывалась дважды.
+     */
+    private val queue = Mutex()
+
+    /**
      * Главная функция: вызывается службой уведомлений.
      * Финансовое уведомление попадает в журнал (BANK-002) с итогом обработки и связями с созданными записями.
      * @return true, если что-то записано (операция, перевод или «Входящие»)
      */
     suspend fun handle(dao: MonetaDao, base: String, pkg: String, app: String, title: String, text: String, time: Long,
-                       notifKey: String = ""): Boolean {
+                       notifKey: String = ""): Boolean = queue.withLock {
+        handleOne(dao, base, pkg, app, title, text, time, notifKey)
+    }
+
+    private suspend fun handleOne(dao: MonetaDao, base: String, pkg: String, app: String, title: String, text: String, time: Long,
+                                  notifKey: String): Boolean {
         val t = Trace()
-        val r = try { process(dao, base, pkg, app, title, text, time, t) } catch (e: Exception) {
+        val r = try { process(dao, base, pkg, app, title, text, time, t, notifKey) } catch (e: Exception) {
             // ошибку пишем в журнал только для уже признанного финансовым уведомления
             if (t.parsed != null) t.done(PushStatus.ERROR, "Ошибка обработки: ${e.javaClass.simpleName}")
             try { journal(dao, t, pkg, app, title, text, time, notifKey) } catch (_: Exception) {}
@@ -136,7 +149,32 @@ object PushProcessor {
         if (refs.isNotEmpty()) dao.upsertLinks(refs.map { it.copy(logId = l.id) })
     }
 
-    private suspend fun process(dao: MonetaDao, base: String, pkg: String, app: String, title: String, text: String, time: Long, t: Trace): Boolean {
+    private enum class Repeat { NEW, SURE, MAYBE }
+
+    /**
+     * В учёте уже есть recorded записей с той же суммой на том же счёте за последние минуты. Это та же операция или вторая такая же?
+     * Каждый канал присылает по одному уведомлению на операцию: пока уведомлений этого источника меньше, чем записей, —
+     * это второй канал (SMS к пушу) или запись, сделанная вручную. Если все записи источник уже «назвал», операция новая:
+     * другой остаток или другой продавец — точно (NEW), иначе решает владелец (MAYBE) — молча вторую покупку не теряем.
+     */
+    private suspend fun repeatOf(dao: MonetaDao, recorded: Int, src: String, title: String, text: String, time: Long, window: Long,
+                                 notifKey: String, p: Parsed, match: (PushLogEntity) -> Boolean): Repeat {
+        if (recorded == 0) return Repeat.NEW
+        val prior = dao.logsOfSource(src, time - window, time + window).filter { l ->
+            l.status != PushStatus.ERROR && l.amount?.let { kotlin.math.abs(it - p.amount) < 0.011 } == true && match(l) }
+        // Android повторил то же уведомление, или текст совпал вместе с остатком — после второй покупки остаток был бы другим
+        if (prior.any { it.title == title && it.text == text &&
+                (it.postedAt == time || p.balance != null || (notifKey.isNotEmpty() && it.notifKey == notifKey)) }) return Repeat.SURE
+        if (prior.size < recorded) return Repeat.SURE
+        val other = prior.all { l ->
+            if (l.balance != null && p.balance != null) kotlin.math.abs(l.balance - p.balance) >= 0.011
+            else l.merchant.isNotBlank() && p.merchant.isNotBlank() && merchantKey(l.merchant) != merchantKey(p.merchant)
+        }
+        return if (other) Repeat.NEW else Repeat.MAYBE
+    }
+
+    private suspend fun process(dao: MonetaDao, base: String, pkg: String, app: String, title: String, text: String, time: Long, t: Trace,
+                                notifKey: String): Boolean {
         val src = sourceKey(pkg, title)
         val rule = dao.sourceRule(src)
         if (rule?.trust == -1) return false
@@ -152,6 +190,11 @@ object PushProcessor {
         val d = PushRouting.decide(full, p, accounts, rule?.accountId, incomeKnown(dao, type, p.merchant))
         t.parsed = p; t.type = type
         if (rule?.accountId != null) t.rules += "Источник → счёт"
+        // Банк отказал: денег не списано. Остаётся только в журнале (оттуда можно отправить на проверку), расхода нет
+        if (p.declined) {
+            t.accountId = (d as? PushRouting.Decision.Review)?.account?.id
+            t.done(PushStatus.REJECTED, PushRouting.DECLINED_REASON); return false
+        }
         if (p.origAmount != null) t.rules += "Две суммы: списание в валюте счёта"
         // Travel Engine 2.0: поездка — по её датам и режиму привязки (уверенное предложение), а не «всё в активную поездку»
         suspend fun tripFor(acc: AccountEntity?, cat: String?): String? =
@@ -170,7 +213,9 @@ object PushProcessor {
                     kotlin.math.abs(it.amount - p.amount) < 0.011 && it.currency == cur && it.type != null && it.type != type &&
                     (ref == null || bankReference(it.title + "\n" + it.text).let { r -> r == null || r == ref })
             }.singleOrNull()
-            if (other != null && dao.claimPush(other.id, 1) == 1) {
+            // обе половины — в валюте своих счетов: 100 $ на двух тенговых счетах переводом на 100 ₸ не станут
+            val ownCurrency = cur == d.account.currency && other != null && accounts.firstOrNull { it.id == other.accountId }?.currency == cur
+            if (other != null && ownCurrency && dao.claimPush(other.id, 1) == 1) {
                 val fromId = if (type == OpType.EXPENSE) d.account.id else other.accountId!!
                 val toId = if (type == OpType.EXPENSE) other.accountId!! else d.account.id
                 val tr = TransferEntity(fromAccountId = fromId, toAccountId = toId, fromAmount = p.amount, toAmount = p.amount,
@@ -216,13 +261,30 @@ object PushProcessor {
             }
             is PushRouting.Decision.Transfer -> {
                 t.accountId = d.from.id; t.toAccountId = d.to.id
-                if (dao.similarTransfers(d.from.id, d.to.id, p.amount, time - 15 * 60_000L, time + 15 * 60_000L) > 0) {
-                    t.done(PushStatus.DUPLICATE, "Такой перевод уже записан"); return false
+                val cur = d.from.currency
+                val q = p.resolve(cur)
+                t.parsed = q
+                suspend fun ask(reason: String) = inbox(dao, src, name, title, text, q, q.currency.ifEmpty { cur }, OpType.EXPENSE, time, d.from.id, d.to.id, reason, t)
+                if (q.currency.isNotEmpty() && q.currency != cur) return ask(PushRouting.mismatchReason(q.currency, d.from))
+                val window = 15 * 60_000L
+                when (repeatOf(dao, dao.similarTransfers(d.from.id, d.to.id, q.amount, time - window, time + window), src, title, text, time,
+                    window, notifKey, q) { it.accountId == d.from.id && it.toAccountId == d.to.id }) {
+                    Repeat.SURE -> { t.done(PushStatus.DUPLICATE, "Такой перевод уже записан"); return false }
+                    Repeat.MAYBE -> return ask(PushRouting.REPEAT_REASON)
+                    Repeat.NEW -> {}
                 }
-                val tr = TransferEntity(fromAccountId = d.from.id, toAccountId = d.to.id, fromAmount = p.amount,
-                    toAmount = p.amount, date = time, comment = "Перевод между своими счетами")
+                if (q.fee > 0 && q.feeCurrency.isNotEmpty() && q.feeCurrency != cur)
+                    return ask("Комиссия указана в ${q.feeCurrency}, а счёт в $cur: проверьте суммы")
+                val rate = if (q.fee > 0) Rates.rate(dao, time, cur, base) ?: return ask(PushRouting.noRateReason(cur, base)) else 1.0
+                val tr = TransferEntity(fromAccountId = d.from.id, toAccountId = d.to.id, fromAmount = q.amount,
+                    toAmount = q.amount, date = time, comment = "Перевод между своими счетами")
                 dao.upsertTransfer(tr)
-                t.transfer(tr); t.rules += "Перевод между своими счетами"; t.done(PushStatus.AUTO)
+                t.transfer(tr); t.rules += "Перевод между своими счетами"
+                if (q.fee > 0) {
+                    val fo = transferFee(dao, tr, d.from, d.to, q.fee, rate, time)
+                    dao.upsertOperation(fo); t.op(fo); t.rules += "Комиссия отдельной операцией"
+                }
+                t.done(PushStatus.AUTO)
                 return true
             }
             is PushRouting.Decision.Op -> {}
@@ -249,9 +311,18 @@ object PushProcessor {
             t.op(fo); t.rules += "Комиссия отдельной операцией"
         }
         t.accountId = account.id
-        if (dao.similarOpsAcc(p.amount, type, account.id, time - 180_000, time + 180_000) > 0) {
-            t.done(PushStatus.DUPLICATE, "Такая операция уже записана на этот счёт (пуш банка и SMS)"); return false
+        // возврат хранится отрицательным расходом — и повтор ищем среди таких же
+        val refund = p.kind == TxKind.REFUND
+        val recorded = dao.similarOpsAcc(if (refund) -p.amount else p.amount, if (refund) OpType.EXPENSE else type, account.id, time - 180_000, time + 180_000)
+        when (repeatOf(dao, recorded, src, title, text, time, 180_000, notifKey, p) { it.accountId == account.id && it.type == type && it.kind == p.kind.name }) {
+            Repeat.SURE -> { t.done(PushStatus.DUPLICATE, "Такая операция уже записана на этот счёт (пуш банка и SMS)"); return false }
+            Repeat.MAYBE -> return inbox(dao, src, name, title, text, p, cur, type, time, account.id, null, PushRouting.REPEAT_REASON, t)
+            Repeat.NEW -> {}
         }
+        // Без курса к основной валюте не записываем 1:1 — на проверку, курс спросим при сохранении
+        val baseRate = Rates.rate(dao, time, cur, base)
+        suspend fun noRate(reason: String = PushRouting.noRateReason(cur, base)) =
+            inbox(dao, src, name, title, text, p, cur, type, time, account.id, null, reason, t)
 
         when (p.kind) {
             // Снятие наличных — не расход, а перевод с карты в «Наличные»
@@ -265,17 +336,23 @@ object PushProcessor {
                 val cash = foreignCash ?: Special.cash(dao, cur)
                 if (cash.id != account.id) {
                     // то же снятие вторым каналом (пуш + SMS) или повтором Android — второго перевода не делаем
-                    if (dao.similarTransfers(account.id, cash.id, p.amount, time - 180_000, time + 180_000) > 0) {
-                        t.accountId = account.id; t.toAccountId = cash.id
-                        t.done(PushStatus.DUPLICATE, "Такое снятие наличных уже записано (пуш банка и SMS)"); return false
+                    when (repeatOf(dao, dao.similarTransfers(account.id, cash.id, p.amount, time - 180_000, time + 180_000), src, title, text, time,
+                        180_000, notifKey, p) { it.accountId == account.id && it.kind == TxKind.WITHDRAWAL.name }) {
+                        Repeat.SURE -> {
+                            t.accountId = account.id; t.toAccountId = cash.id
+                            t.done(PushStatus.DUPLICATE, "Такое снятие наличных уже записано (пуш банка и SMS)"); return false
+                        }
+                        Repeat.MAYBE -> return inbox(dao, src, name, title, text, p, cur, type, time, account.id, cash.id, PushRouting.REPEAT_REASON, t)
+                        Repeat.NEW -> {}
                     }
+                    if (p.fee > 0 && baseRate == null) return noRate()
                     val tr = TransferEntity(fromAccountId = account.id, toAccountId = cash.id, fromAmount = p.amount,
                         toAmount = if (foreignCash != null) p.origAmount!! else p.amount, date = time,
                         comment = "Снятие наличных" + (if (p.merchant.isNotBlank()) ": ${p.merchant}" else "") +
                             (if (foreignCash == null && fx.isNotEmpty()) " ($fx)" else ""))
                     dao.upsertTransfer(tr)
                     t.toAccountId = cash.id; t.transfer(tr); t.rules += "Снятие наличных → перевод"
-                    feeOp(Rates.rate(dao, time, cur, base) ?: 1.0)
+                    if (baseRate != null) feeOp(baseRate)
                     t.done(PushStatus.AUTO)
                     return true
                 }
@@ -291,9 +368,10 @@ object PushProcessor {
                         (kotlin.math.abs(it.amount - p.amount) < 0.011 || (origFx != null && Fx.parse(it.tags)?.let { f ->
                             f.currency == p.origCurrency && kotlin.math.abs(f.amount - origFx) < 0.011 } == true))
                 }
-                val cat = orig?.categoryId ?: (dao.merchantRule(merchantKey(p.merchant), OpType.EXPENSE)?.categoryId)
+                // отмена без записанной покупки: списания могло и не быть — по одному правилу магазина возврат не пишем
+                val cat = orig?.categoryId ?: if (p.cancelled) null else dao.merchantRule(merchantKey(p.merchant), OpType.EXPENSE)?.categoryId
                 if (cat != null) {
-                    val rate = Rates.rate(dao, time, cur, base) ?: 1.0
+                    val rate = baseRate ?: return noRate(PushRouting.REFUND_REASON)
                     val o = OperationEntity(
                         type = OpType.EXPENSE, amount = -p.amount, currency = cur, amountBase = r2(-p.amount * rate), rate = rate,
                         accountId = account.id, categoryId = cat, date = time, comment = "Возврат: ${p.merchant.ifBlank { orig?.comment ?: "" }}".trimEnd(' ', ':'),
@@ -307,8 +385,8 @@ object PushProcessor {
                 return inbox(dao, src, name, title, text, p, cur, type, time, account.id, null, PushRouting.REFUND_REASON, t)
             }
             TxKind.CASHBACK, TxKind.FEE -> {
+                val rate = baseRate ?: return noRate()
                 val c = if (p.kind == TxKind.CASHBACK) Special.cashback(dao) else Special.fees(dao)
-                val rate = Rates.rate(dao, time, cur, base) ?: 1.0
                 val o = OperationEntity(
                     type = c.type, amount = p.amount, currency = cur, amountBase = r2(p.amount * rate), rate = rate,
                     accountId = account.id, categoryId = c.id, date = time,
@@ -353,7 +431,7 @@ object PushProcessor {
             ?: pickCategory(cats, type, guessKey("$title $text ${p.merchant}", type))
             ?: return inbox(dao, src, name, title, text, p, cur, type, time, account.id, null, "Нет подходящей категории", t)
         t.rules += if (byRule != null) "Правило магазина → категория" else "Категория по ключевым словам"
-        val rate = Rates.rate(dao, time, cur, base) ?: 1.0
+        val rate = baseRate ?: return noRate()
         val main = TagsToSubs.place(dao,
             OperationEntity(
                 type = type, amount = p.amount, currency = cur, amountBase = r2(p.amount * rate), rate = rate,
@@ -381,6 +459,32 @@ object PushProcessor {
         dao.upsertPush(item)
         t?.apply { inboxId = item.id; this.accountId = accountId; this.toAccountId = toAccountId; done(PushStatus.REVIEW, reason) }
         return true
+    }
+
+    /** Комиссия перевода — отдельный расход со счёта списания, привязанный к переводу (как в форме перевода) */
+    private suspend fun transferFee(dao: MonetaDao, tr: TransferEntity, from: AccountEntity, to: AccountEntity, fee: Double, rate: Double, time: Long): OperationEntity =
+        OperationEntity(type = OpType.EXPENSE, amount = fee, currency = from.currency, amountBase = r2(fee * rate), rate = rate,
+            accountId = from.id, categoryId = Special.fees(dao).id, date = time, comment = "Комиссия за перевод → ${to.name}",
+            source = Source.PUSH, importKey = feeKey(tr.id))
+
+    /**
+     * Журнал → «Это другая операция»: уведомление, принятое за дубликат или отказ, отправляется во «Входящие».
+     * Сама операция не создаётся — её записывает владелец. Повторное нажатие ничего не дублирует.
+     */
+    suspend fun reviewAgain(dao: MonetaDao, log: PushLogEntity): Boolean {
+        val r = reparseLog(dao, log) ?: return false
+        return MonetaApp.instance.db.withTransaction {
+            val l = dao.logById(log.id) ?: return@withTransaction false
+            if (l.inboxId != null || (l.status != PushStatus.DUPLICATE && l.status != PushStatus.REJECTED)) return@withTransaction false
+            val p = r.parsed
+            val acc = (r.accountId ?: l.accountId)?.let { id -> dao.accountsOnce().firstOrNull { it.id == id } }
+            val item = PushItemEntity(time = l.postedAt, sourceKey = l.sourceKey, app = l.app, title = l.title, text = l.text, amount = p.amount,
+                currency = p.currency.ifEmpty { acc?.currency ?: "" }, type = opType(p.type), merchant = p.merchant, score = p.score,
+                accountId = acc?.id, toAccountId = r.toAccountId, reason = "Отправлено на проверку из журнала")
+            dao.upsertPush(item)
+            dao.upsertLog(l.copy(status = PushStatus.REVIEW, reason = item.reason, inboxId = item.id, updatedAt = System.currentTimeMillis()))
+            true
+        }
     }
 
     /** Заново разобрать текст сохранённого уведомления текущим парсером (ничего не записывает) */
@@ -455,33 +559,55 @@ object PushProcessor {
             dao.categoriesOnce())?.takeIf { it.confident }?.trip?.id
     }
 
-    /** Пользователь подтвердил уведомление во «Входящих» */
+    /**
+     * Итог подтверждения. NO_RATE — нет курса к основной валюте: спросить и повторить с manualRate.
+     * WRONG_CURRENCY — сумма не в валюте счёта: спросить, сколько списано. В обоих случаях ничего не записано.
+     */
+    enum class Confirm { SAVED, ALREADY, NO_RATE, WRONG_CURRENCY, INVALID }
+
+    /**
+     * Пользователь подтвердил уведомление во «Входящих». amount — в валюте amountCurrency, она должна совпасть с валютой счёта
+     * (остаток счёта складывает суммы как есть). fee — комиссия из уведомления, в валюте счёта, отдельной операцией.
+     */
     suspend fun confirm(
         dao: MonetaDao, base: String, item: PushItemEntity, type: String, amount: Double,
         account: AccountEntity, category: CategoryEntity, rememberAccount: Boolean,
-        trip: TripChoice = TripChoice.Auto
-    ) {
-        val cur = if (item.currency.isEmpty()) account.currency else item.currency
-        val rate = Rates.rate(dao, item.time, cur, base) ?: 1.0
+        trip: TripChoice = TripChoice.Auto,
+        amountCurrency: String = item.currency.ifEmpty { account.currency }, fee: Double = 0.0, manualRate: Double? = null
+    ): Confirm {
+        val cur = account.currency
+        if (amountCurrency != cur) return Confirm.WRONG_CURRENCY
+        if (!amount.isFinite() || amount <= 0 || !fee.isFinite() || fee < 0) return Confirm.INVALID
+        val rate = manualRate?.takeIf { it > 0 } ?: Rates.rate(dao, item.time, cur, base) ?: return Confirm.NO_RATE
         // BANK-001: исходная сумма покупки в другой валюте — пометкой, если подтверждённая сумма = списание из уведомления
         val fx = reparse(item)?.resolve(account.currency)
-            ?.takeIf { it.currency == cur && kotlin.math.abs(it.amount - amount) < 0.011 }?.let { Fx.tag(it) } ?: ""
-        if (!amount.isFinite() || amount <= 0) return
+            ?.takeIf { it.currency == cur && kotlin.math.abs(it.amount - amount) < 0.011 }?.let { Fx.tag(it) }
+            ?: Fx.tagOf(item.amount, item.currency, amount, cur)
+        val feeCat = if (fee > 0) Special.fees(dao) else null
         val tripId = if (type == OpType.INCOME) null else tripOf(dao, trip, item, account, category.id)   // доход — не в поездку (TRIP-INC-001)
         // Атомарно: запись занимается первой; повторное подтверждение (двойное нажатие, второй экран) ничего не пишет
-        MonetaApp.instance.db.withTransaction {
-            if (dao.claimPush(item.id, 1) == 0) return@withTransaction
+        return MonetaApp.instance.db.withTransaction {
+            if (dao.claimPush(item.id, 1) == 0) return@withTransaction Confirm.ALREADY
             val o = TagsToSubs.place(dao,
                 OperationEntity(
                     type = type, amount = amount, currency = cur, amountBase = r2(amount * rate), rate = rate, tags = fx,
                     accountId = account.id, categoryId = category.id, date = item.time, comment = item.merchant,
-                    source = Source.PUSH, tripId = tripId
+                    source = Source.PUSH, tripId = tripId, rateManual = manualRate != null && cur != base
                 )
             )
             dao.upsertOperation(o)
-            journalUpdate(dao, item.id, PushStatus.MANUAL, listOf(PushLinkEntity("", o.id, PushLinkEntity.OP)), account.id, o.categoryId)
+            val refs = mutableListOf(PushLinkEntity("", o.id, PushLinkEntity.OP))
+            if (feeCat != null) {
+                val fo = OperationEntity(type = OpType.EXPENSE, amount = fee, currency = cur, amountBase = r2(fee * rate), rate = rate,
+                    accountId = account.id, categoryId = feeCat.id, date = item.time + 1, source = Source.PUSH, tripId = tripId,
+                    comment = "Комиссия" + if (item.merchant.isNotBlank()) ": ${item.merchant}" else "", rateManual = o.rateManual)
+                dao.upsertOperation(fo)
+                refs += PushLinkEntity("", fo.id, PushLinkEntity.OP)
+            }
+            journalUpdate(dao, item.id, PushStatus.MANUAL, refs, account.id, o.categoryId)
             if (rememberAccount) dao.upsertSourceRule(SourceRuleEntity(item.sourceKey, item.app, account.id, 1))
             if (item.merchant.isNotBlank()) dao.upsertMerchantRule(MerchantRuleEntity(merchantKey(item.merchant), type, category.id))
+            Confirm.SAVED
         }
     }
 
@@ -519,23 +645,24 @@ object PushProcessor {
      * Если вторая половина уже ждёт проверки (тот же счёт, точная сумма, ровно одна) — она закрывается этим же переводом.
      */
     suspend fun confirmTransfer(dao: MonetaDao, item: PushItemEntity, from: AccountEntity, to: AccountEntity,
-                                fromAmount: Double, toAmount: Double, fee: Double = 0.0, comment: String = "Перевод между своими счетами") {
+                                fromAmount: Double, toAmount: Double, fee: Double = 0.0, comment: String = "Перевод между своими счетами",
+                                /** В какой валюте сумма со стороны счёта из уведомления: должна совпасть с валютой этого счёта */
+                                amountCurrency: String = item.currency.ifEmpty { (if (item.type == OpType.INCOME) to else from).currency },
+                                manualRate: Double? = null): Confirm {
+        if (amountCurrency != (if (item.type == OpType.INCOME) to else from).currency) return Confirm.WRONG_CURRENCY
+        if (from.id == to.id || !fromAmount.isFinite() || !toAmount.isFinite() || fromAmount <= 0 || toAmount <= 0) return Confirm.INVALID
         // курс для комиссии — до транзакции (может понадобиться загрузка курсов)
         val base = MonetaApp.instance.prefs.baseCurrency
-        val feeRate = if (fee <= 0 || from.currency == base) 1.0 else Rates.rate(dao, item.time, from.currency, base) ?: 1.0
-        val cat = if (fee > 0) Special.fees(dao) else null
-        if (from.id == to.id || !fromAmount.isFinite() || !toAmount.isFinite() || fromAmount <= 0 || toAmount <= 0) return
-        MonetaApp.instance.db.withTransaction {
-            if (dao.claimPush(item.id, 1) == 0) return@withTransaction   // уже обработано — второго перевода не будет
+        val feeRate = if (fee <= 0 || from.currency == base) 1.0
+            else manualRate?.takeIf { it > 0 } ?: Rates.rate(dao, item.time, from.currency, base) ?: return Confirm.NO_RATE
+        return MonetaApp.instance.db.withTransaction {
+            if (dao.claimPush(item.id, 1) == 0) return@withTransaction Confirm.ALREADY   // уже обработано — второго перевода не будет
             val tr = TransferEntity(fromAccountId = from.id, toAccountId = to.id, fromAmount = fromAmount, toAmount = toAmount,
                 date = item.time, comment = comment)
             dao.upsertTransfer(tr)
             val refs = mutableListOf(PushLinkEntity("", tr.id, PushLinkEntity.TRANSFER))
-            if (fee > 0 && cat != null) {
-                val r = feeRate
-                val fo = OperationEntity(type = OpType.EXPENSE, amount = fee, currency = from.currency, amountBase = r2(fee * r), rate = r,
-                    accountId = from.id, categoryId = cat.id, date = item.time, comment = "Комиссия за перевод → ${to.name}",
-                    source = Source.PUSH, importKey = feeKey(tr.id))
+            if (fee > 0) {
+                val fo = transferFee(dao, tr, from, to, fee, feeRate, item.time).copy(rateManual = manualRate != null && from.currency != base)
                 dao.upsertOperation(fo)
                 refs += PushLinkEntity("", fo.id, PushLinkEntity.OP)
             }
@@ -557,33 +684,39 @@ object PushProcessor {
                 journalUpdate(dao, half.id, PushStatus.AUTO, listOf(PushLinkEntity("", tr.id, PushLinkEntity.TRANSFER)),
                     rule = "Вторая половина подтверждённого перевода")
             }
+            Confirm.SAVED
         }
     }
 
     /** BANK-003: «Внесение собственных наличных» — перевод из кошелька наличных в валюте счёта (не доход) */
-    suspend fun confirmCashDeposit(dao: MonetaDao, item: PushItemEntity, account: AccountEntity, amount: Double) {
+    suspend fun confirmCashDeposit(dao: MonetaDao, item: PushItemEntity, account: AccountEntity, amount: Double,
+                                   amountCurrency: String = item.currency.ifEmpty { account.currency }): Confirm {
+        if (amountCurrency != account.currency) return Confirm.WRONG_CURRENCY   // до создания кошелька наличных
         val cash = Special.cash(dao, account.currency, exclude = account.id)
-        confirmTransfer(dao, item, cash, account, amount, amount, comment = "Внесение наличных")
+        return confirmTransfer(dao, item, cash, account, amount, amount, comment = "Внесение наличных", amountCurrency = amountCurrency)
     }
 
     /** BANK-003: «Возврат покупки» — уменьшает расход категории (отрицательный расход), доходом не считается */
     suspend fun confirmRefund(dao: MonetaDao, base: String, item: PushItemEntity, amount: Double, account: AccountEntity, category: CategoryEntity,
-                              trip: TripChoice = TripChoice.Auto) {
+                              trip: TripChoice = TripChoice.Auto,
+                              amountCurrency: String = item.currency.ifEmpty { account.currency }, manualRate: Double? = null): Confirm {
         val cur = account.currency
-        val rate = Rates.rate(dao, item.time, cur, base) ?: 1.0
+        if (amountCurrency != cur) return Confirm.WRONG_CURRENCY
+        if (!amount.isFinite() || amount <= 0) return Confirm.INVALID
+        val rate = manualRate?.takeIf { it > 0 } ?: Rates.rate(dao, item.time, cur, base) ?: return Confirm.NO_RATE
         val tripId = tripOf(dao, trip, item, account, category.id)
-        if (!amount.isFinite() || amount <= 0) return
-        MonetaApp.instance.db.withTransaction {
-            if (dao.claimPush(item.id, 1) == 0) return@withTransaction
+        return MonetaApp.instance.db.withTransaction {
+            if (dao.claimPush(item.id, 1) == 0) return@withTransaction Confirm.ALREADY
             val o = OperationEntity(
                 type = OpType.EXPENSE, amount = -amount, currency = cur, amountBase = r2(-amount * rate), rate = rate,
                 accountId = account.id, categoryId = category.id, date = item.time,
-                comment = "Возврат" + if (item.merchant.isNotBlank()) ": ${item.merchant}" else "", tags = "возврат", source = Source.PUSH,
-                tripId = tripId
+                comment = "Возврат" + if (item.merchant.isNotBlank()) ": ${item.merchant}" else "", tags = Fx.join("возврат", Fx.tagOf(item.amount, item.currency, amount, cur)), source = Source.PUSH,
+                tripId = tripId, rateManual = manualRate != null && cur != base
             )
             dao.upsertOperation(o)
             journalUpdate(dao, item.id, PushStatus.MANUAL, listOf(PushLinkEntity("", o.id, PushLinkEntity.OP)), account.id, category.id,
                 rule = "Возврат покупки, подтверждён вручную")
+            Confirm.SAVED
         }
     }
 

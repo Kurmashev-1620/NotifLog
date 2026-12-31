@@ -94,6 +94,8 @@ class BankTransferTest {
         val t = System.currentTimeMillis()
         topUp("31 500", t, "k1")
         val item = pending().single()
+        // курс для комиссии в ₽ — в базе: без курса комиссия больше не записывается 1:1, и тест не зависит от сети
+        dao.upsertRates(listOf(RateEntity(Rates.day(t), "KZT", 500.0), RateEntity(Rates.day(t), "RUB", 100.0)))
         // пользователь выбрал Сбербанк и ввёл фактическое списание 63 000 ₽ и комиссию 300 ₽
         PushProcessor.confirmTransfer(dao, item, sber, kaspi, 63000.0, 31500.0, fee = 300.0)
 
