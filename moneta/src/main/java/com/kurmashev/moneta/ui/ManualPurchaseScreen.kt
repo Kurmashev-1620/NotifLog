@@ -32,6 +32,7 @@ import com.kurmashev.moneta.receipt.Merchants
 import com.kurmashev.moneta.receipt.ReceiptAi
 import com.kurmashev.moneta.receipt.ReceiptBankMatch
 import com.kurmashev.moneta.receipt.ReceiptQueue
+import com.kurmashev.moneta.receipt.ReceiptSaver
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -130,6 +131,27 @@ internal fun ManualPurchaseScreen(d: CollectionData, onBack: () -> Unit, onSaved
         val candidates = remember(ops, total, currency, date) { if (total > 0) ReceiptBankMatch.candidates(ops, total, currency, date) else emptyList() }
         var linkId by remember(candidates.map { it.id }) { mutableStateOf(candidates.singleOrNull()?.id) }
 
+        var askRate by remember { mutableStateOf<RateAsk?>(null) }
+        fun save(plan: ManualPurchase.Plan) {
+            saving = true
+            ReceiptQueue.scope.launch {
+                val out = ManualPurchase.save(plan)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    saving = false
+                    when (out) {
+                        is ManualPurchase.Result.Saved -> {
+                            Toast.makeText(ctx, if (out.linked) "Состав добавлен к трате из уведомления" else "Покупка сохранена", Toast.LENGTH_SHORT).show()
+                            onSaved()
+                        }
+                        is ManualPurchase.Result.NoRate -> askRate = RateAsk(out.from, out.to) { r ->
+                            save(plan.copy(rates = plan.rates + (ReceiptSaver.rateKey(out.from, out.to) to r))) }
+                        is ManualPurchase.Result.Error -> Toast.makeText(ctx, out.message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        askRate?.let { a -> RateAskDialog(a) { askRate = null } }
+
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ZCard {
@@ -211,20 +233,7 @@ internal fun ManualPurchaseScreen(d: CollectionData, onBack: () -> Unit, onSaved
                 val acc = account ?: run { Toast.makeText(ctx, "Выберите счёт", Toast.LENGTH_SHORT).show(); return@Button }
                 val plan = ManualPurchase.Plan(st, null, date, currency, acc, category, lines, linkId)
                 ManualPurchase.problem(plan)?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show(); return@Button }
-                saving = true
-                ReceiptQueue.scope.launch {
-                    val out = ManualPurchase.save(plan)
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        saving = false
-                        when (out) {
-                            is ManualPurchase.Result.Saved -> {
-                                Toast.makeText(ctx, if (out.linked) "Состав добавлен к трате из уведомления" else "Покупка сохранена", Toast.LENGTH_SHORT).show()
-                                onSaved()
-                            }
-                            is ManualPurchase.Result.Error -> Toast.makeText(ctx, out.message, Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
+                save(plan)
             }, Modifier.fillMaxWidth().height(54.dp), enabled = !saving && total > 0, shape = RoundedCornerShape(14.dp)) {
                 Text(if (linkId != null) "Добавить состав к трате" else "Сохранить покупку", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }

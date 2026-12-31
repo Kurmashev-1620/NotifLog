@@ -259,6 +259,9 @@ data class ImportResult(
 
 object Importer {
 
+    /** Нет курса from → to: импорт не начат, в базу ничего не записано */
+    class NoRate(val from: String, val to: String) : Exception("нет курса $from → $to")
+
     /** Что было до полной замены — чтобы перепривязать правила пушей и магазинов к новым счетам/категориям по названию */
     data class OldLinks(
         val accounts: Map<String, String>,                 // id → название (нижний регистр)
@@ -346,7 +349,20 @@ object Importer {
         }
     }
 
-    suspend fun apply(dao: MonetaDao, p: ParsedImport, base: String, progress: (String) -> Unit): ImportResult {
+    /** manualRates — курсы, введённые владельцем: валюта → сколько основной валюты за единицу */
+    suspend fun apply(dao: MonetaDao, p: ParsedImport, base: String, manualRates: Map<String, Double> = emptyMap(), progress: (String) -> Unit): ImportResult {
+        // курсы — до первой записи: без курса строка раньше импортировалась 1:1 (100 $ → 100 ₸)
+        val done = dao.operationImportKeys().toHashSet()
+        val known = dao.accountsOnce().associate { it.name.trim().lowercase() to it.currency }
+        fun curOf(o: ImpOp) = o.currency.ifEmpty { known[o.account.trim().lowercase()] ?: p.accountCurrency[o.account] ?: base }
+        fun fromFile(o: ImpOp) = p.fileBase == base && o.amountBase > 0
+        val rateOf = HashMap<String, Double>()
+        for (o in p.ops) {
+            val cur = curOf(o)
+            if (cur == base || o.key in done || fromFile(o)) continue
+            val k = Rates.day(o.date) + "|" + cur
+            if (k !in rateOf) rateOf[k] = manualRates[cur]?.takeIf { it > 0 } ?: Rates.rate(dao, o.date, cur, base) ?: throw NoRate(cur, base)
+        }
         progress("Счета и категории…")
         val accounts = dao.accountsOnce().associateBy { it.name.trim().lowercase() }.toMutableMap()
         val cats = dao.categoriesOnce().associateBy { "${it.type}|${it.name.trim().lowercase()}" }.toMutableMap()
@@ -400,8 +416,8 @@ object Importer {
             var manual = false
             val rate = when {
                 cur == base -> 1.0
-                p.fileBase == base && o.amountBase > 0 -> { manual = true; o.amountBase / o.amount }
-                else -> Rates.rate(dao, o.date, cur, base) ?: 1.0
+                fromFile(o) -> { manual = true; o.amountBase / o.amount }
+                else -> { manual = cur in manualRates; rateOf[Rates.day(o.date) + "|" + cur] ?: Rates.rate(dao, o.date, cur, base) ?: throw NoRate(cur, base) }
             }
             newOps.add(
                 OperationEntity(

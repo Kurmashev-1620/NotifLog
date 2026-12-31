@@ -816,7 +816,10 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
                 val q = qty.replace(',', '.').toDoubleOrNull() ?: 1.0
                 val item = ReceiptItem(name.trim(), q, v!! / q, v, cats.firstOrNull { it.id == catId }?.name ?: "Другое")
                 addItem = false
-                scope.launch { ReceiptSaver.addItem(r.id, item, catId!!) }
+                scope.launch {
+                    if (ReceiptSaver.addItem(r.id, item, catId!!) == null)
+                        Toast.makeText(MonetaApp.instance, "Позиция не добавлена: нет курса или не хватает суммы списания", Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -1186,6 +1189,8 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
     var mergeId by remember(manualMatches.map { it.manual.id }) { mutableStateOf<String?>(null) }
     val linkTo = candidates.firstOrNull { it.id == linkId }?.takeIf { mergeId == null }
 
+    var askRate by remember { mutableStateOf<RateAsk?>(null) }
+    val rates = remember(r.id) { mutableStateMapOf<String, Double>() }   // курсы, введённые вручную, когда своих нет
     fun save() {
         val acc = account ?: run { Toast.makeText(ctx, "Выберите счёт", Toast.LENGTH_SHORT).show(); return }
         if (total <= 0) { Toast.makeText(ctx, "Проверьте итог", Toast.LENGTH_SHORT).show(); return }
@@ -1201,7 +1206,7 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
         }
         saving = true
         prefs.receiptMode = mode.name; prefs.subMode = subMode.name
-        val draft = ReceiptSaver.Draft(r.id, store, date, currency, total, items.toList(), mode, merchantSub, acc, linkTo?.id, items.map { tripOfItem(it) })
+        val draft = ReceiptSaver.Draft(r.id, store, date, currency, total, items.toList(), mode, merchantSub, acc, linkTo?.id, items.map { tripOfItem(it) }, rates.toMap())
         val merge = mergeId
         ReceiptQueue.scope.launch {
             val out = if (merge != null) com.kurmashev.moneta.knowledge.ManualPurchase.mergeIntoReceipt(merge, draft) else ReceiptSaver.confirm(draft)
@@ -1225,11 +1230,13 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                         onDone()
                     }
                     ReceiptSaver.Outcome.AlreadySaved -> { Toast.makeText(ctx, "Этот чек уже сохранён", Toast.LENGTH_SHORT).show(); onDone() }
+                    is ReceiptSaver.Outcome.NoRate -> askRate = RateAsk(out.from, out.to) { rates[ReceiptSaver.rateKey(out.from, out.to)] = it; save() }
                     is ReceiptSaver.Outcome.Error -> Toast.makeText(ctx, out.message, Toast.LENGTH_LONG).show()
                 }
             }
         }
     }
+    askRate?.let { a -> RateAskDialog(a) { askRate = null } }
 
     Column(Modifier.fillMaxSize()) {
         val dupsAll by remember { MonetaApp.dao.receipts() }.collectAsState(emptyList())

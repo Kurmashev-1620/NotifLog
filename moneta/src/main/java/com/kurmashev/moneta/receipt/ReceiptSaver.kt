@@ -25,13 +25,19 @@ object ReceiptSaver {
         val account: AccountEntity,
         val linkOpId: String?,         // трата из уведомления, к которой привязать
         /** TRAVEL-001: путешествие каждой позиции (параллельно items). null — как раньше: всё в активное путешествие */
-        val trips: List<String?>? = null
+        val trips: List<String?>? = null,
+        /** Курсы, которые ввёл владелец, когда своих нет: ключ «ИЗ>В» ([rateKey]), значение — сколько «В» за 1 «ИЗ» */
+        val rates: Map<String, Double> = emptyMap()
     )
+
+    fun rateKey(from: String, to: String) = "$from>$to"
 
     sealed class Outcome {
         data class Saved(val ops: Int, val linked: Boolean) : Outcome()
         object AlreadySaved : Outcome()
         data class Error(val message: String) : Outcome()
+        /** Нет курса from → to: ничего не записано, нужно спросить курс и повторить с Draft.rates */
+        data class NoRate(val from: String, val to: String) : Outcome()
     }
 
     private fun r2(v: Double) = Math.round(v * 100) / 100.0
@@ -48,8 +54,12 @@ object ReceiptSaver {
         val link = d.linkOpId?.let { dao.operationById(it) }?.takeIf { !it.deleted && it.receiptId == null }
         // курсы — до транзакции (могут потребовать сеть)
         val cur = d.currency.trim().uppercase().ifEmpty { d.account.currency }
-        val toAcc = if (link != null || cur == d.account.currency) 1.0 else Rates.rate(dao, d.date, cur, d.account.currency) ?: 1.0
-        val accToBase = if (d.account.currency == base) 1.0 else Rates.rate(dao, d.date, d.account.currency, base) ?: 1.0
+        suspend fun rate(from: String, to: String): Double? =
+            if (from == to) 1.0 else d.rates[rateKey(from, to)]?.takeIf { it > 0 } ?: Rates.rate(dao, d.date, from, to)
+        // без курса 1:1 не записываем (45 SGD — не 45 ₸); у привязанного чека сумма и курс — из списания банка
+        val toAcc = if (link != null) 1.0 else rate(cur, d.account.currency) ?: return Outcome.NoRate(cur, d.account.currency)
+        val accToBase = if (link != null) 1.0 else rate(d.account.currency, base) ?: return Outcome.NoRate(d.account.currency, base)
+        val rateManual = rateKey(d.account.currency, base) in d.rates && d.account.currency != base
 
         return app.db.withTransaction {
             val r = dao.receipt(d.receiptId) ?: return@withTransaction Outcome.Error("Чек не найден")
@@ -105,7 +115,7 @@ object ReceiptSaver {
                     type = OpType.EXPENSE, amount = amounts[i], currency = d.account.currency, amountBase = r2(amounts[i] * accToBase),
                     rate = accToBase, accountId = d.account.id, categoryId = cat.id, date = d.date,
                     comment = if (cur == d.account.currency) l.comment else "${l.comment} (${moneyRaw(l.amount, cur)})",
-                    source = Source.RECEIPT, receiptId = r.id, tripId = l.trip)))
+                    source = Source.RECEIPT, receiptId = r.id, tripId = l.trip, rateManual = rateManual)))
             }
             dao.upsertReceipt(r.copy(status = ReceiptStatus.CONFIRMED, store = d.store.trim(), total = d.total, currency = cur,
                 date = d.date, accountId = d.account.id, itemsJson = ReceiptAi.itemsToJson(linked()), updatedAt = now))
@@ -218,6 +228,10 @@ object ReceiptSaver {
     suspend fun addItem(receiptId: String, item: ReceiptItem, categoryId: String): OperationEntity? {
         val dao = MonetaApp.dao
         var made: OperationEntity? = null
+        // у чека не осталось записей — курс брать не у чего; ищем до транзакции (может понадобиться сеть), 1:1 не пишем
+        val r0 = dao.receipt(receiptId) ?: return null
+        val ownRate = if (dao.opsOfReceipt(receiptId).isNotEmpty()) null
+            else dao.allAccountsOnce().firstOrNull { it.id == r0.accountId }?.let { Rates.rate(dao, r0.date, it.currency, MonetaApp.instance.prefs.baseCurrency) }
         MonetaApp.instance.db.withTransaction {
             val r = dao.receipt(receiptId) ?: return@withTransaction
             val ops = dao.opsOfReceipt(receiptId)
@@ -227,7 +241,7 @@ object ReceiptSaver {
             val accountId = ref?.accountId ?: r.accountId
             val acc = dao.allAccountsOnce().firstOrNull { it.id == accountId } ?: return@withTransaction
             val cur = ref?.currency ?: acc.currency
-            val rate = ref?.rate ?: 1.0
+            val rate = ref?.rate ?: ownRate ?: return@withTransaction
             val now = System.currentTimeMillis()
             val op = OperationEntity(id = childId(ops), type = OpType.EXPENSE, amount = r2(item.sum), currency = cur,
                 amountBase = r2(item.sum * rate), rate = rate, accountId = acc.id, categoryId = categoryId,
