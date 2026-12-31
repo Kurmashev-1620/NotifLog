@@ -38,6 +38,15 @@ object PushRouting {
     fun accountAmount(itemCurrency: String, accountCurrency: String, amount: Double?, charged: Double?): Double? =
         (if (itemCurrency.isEmpty() || itemCurrency == accountCurrency) amount else charged)?.takeIf { it.isFinite() && it > 0 }
 
+    /**
+     * Сколько списано в валюте счёта, если банк сам назвал вторую сумму: «23,20 $ (11 001,44 ₸)» и тенговый счёт → 11 001,44.
+     * Подставляется в карточку «Входящих»; null — в тексте такой суммы нет, её вводит владелец. Рыночный курс не используется.
+     */
+    fun chargedHint(p: Parsed?, itemCurrency: String, accountCurrency: String?): Double? {
+        if (p == null || accountCurrency == null || itemCurrency.isEmpty() || itemCurrency == accountCurrency) return null
+        return p.resolve(accountCurrency).takeIf { it.origAmount != null && it.currency == accountCurrency }?.amount
+    }
+
     /** Слова, по которым поступление — точно доход (зарплата, проценты, дивиденды…) */
     private val CLEAR_INCOME = Regex(
         "(зарплат|заработн|аванс|оклад|salary|payroll|стипенд|пенси|пособи|дивиденд|процент|вознагражд|преми|interest|dividend|кэшбэк|кешбэк|cashback)",

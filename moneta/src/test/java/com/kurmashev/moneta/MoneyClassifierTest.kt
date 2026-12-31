@@ -1,8 +1,11 @@
 package com.kurmashev.moneta
 
 import com.kurmashev.moneta.data.AccountEntity
+import com.kurmashev.moneta.data.OpType
+import com.kurmashev.moneta.data.OperationEntity
 import com.kurmashev.moneta.push.Classifier
 import com.kurmashev.moneta.push.Parsed
+import com.kurmashev.moneta.push.PushProcessor
 import com.kurmashev.moneta.push.PushRouting
 import com.kurmashev.moneta.push.TxKind
 import com.kurmashev.moneta.push.TxType
@@ -71,5 +74,21 @@ class MoneyClassifierTest {
         assertEquals(11001.0, PushRouting.accountAmount("USD", "KZT", 23.2, 11001.0)!!, 0.0)
         assertNull(PushRouting.accountAmount("KZT", "KZT", 0.0, null))
         assertNotNull(PushRouting.accountAmount("USD", "USD", 23.2, null))
+    }
+
+    @Test fun bankNamedBothSums_chargeIsPrefilled() {
+        val p = k("Покупка 23,20 $ (11 001,44 ₸) OPENAI в обработке")
+        val other = if (p.currency == "USD") "KZT" else "USD"
+        assertEquals(if (other == "KZT") 11001.44 else 23.2, PushRouting.chargedHint(p, p.currency, other)!!, 0.001)
+        assertNull("счёт в третьей валюте — вводит владелец", PushRouting.chargedHint(p, p.currency, "THB"))
+        assertNull("валюта та же — поля нет", PushRouting.chargedHint(p, p.currency, p.currency))
+        assertNull("одна сумма — вводит владелец", PushRouting.chargedHint(k("Покупка 5 000 ₸ MAGNUM"), "KZT", "THB"))
+    }
+
+    @Test fun reparse_keepsRefundNegative() {
+        val p = k("Покупка 5 500 ₸ MAGNUM")
+        fun op(a: Double) = OperationEntity(type = OpType.EXPENSE, amount = a, currency = "KZT", amountBase = a, accountId = "g", categoryId = "c", date = 1L)
+        assertEquals("возврат остаётся возвратом", -5500.0, PushProcessor.reparsedAmount(op(-5000.0), p), 0.001)
+        assertEquals(5500.0, PushProcessor.reparsedAmount(op(5000.0), p), 0.001)
     }
 }

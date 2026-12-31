@@ -237,7 +237,10 @@ private fun InboxCard(
     }
     var other by remember(accounts) { mutableStateOf(accounts.firstOrNull { it.id == item.toAccountId }) }
     var otherAmountText by remember { mutableStateOf("") }
-    var chargedText by remember { mutableStateOf("") }          // уведомление в другой валюте: сколько списано со счёта на самом деле
+    // уведомление в другой валюте: сколько списано со счёта на самом деле. Если банк назвал обе суммы — уже подставлено
+    var chargedText by remember(account?.currency) {
+        mutableStateOf(PushRouting.chargedHint(parsed, item.currency, account?.currency)?.let { money(it).replace(" ", "") } ?: "")
+    }
     // комиссия из уведомления подставляется, только если она в валюте счёта списания; в другой — подсказка, сумму вводит владелец
     val feeHint = parsed?.takeIf { it.fee > 0 && it.type == com.kurmashev.moneta.push.TxType.EXPENSE }
     fun feeFits(cur: String?) = feeHint != null && cur != null && (feeHint.feeCurrency.ifEmpty { cur }) == cur
