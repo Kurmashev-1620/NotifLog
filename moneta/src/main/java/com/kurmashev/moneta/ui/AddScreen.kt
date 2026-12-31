@@ -43,7 +43,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kurmashev.moneta.MonetaApp
 import com.kurmashev.moneta.data.*
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -111,7 +110,7 @@ fun AddScreen(
 
     LaunchedEffect(editId) {
         if (editId != null) {
-            dao.allOperations().first().firstOrNull { it.id == editId }?.let { o ->
+            dao.operationById(editId)?.takeIf { !it.deleted }?.let { o ->
                 editing = o; type = o.type; categoryId = o.categoryId; accountId = o.accountId
                 expr = money(o.amount).replace(" ", ""); date = o.date; comment = o.comment
                 if (o.currency != base) { rateText = Rates.format(o.rate); exactRate = o.rate }
@@ -120,7 +119,7 @@ fun AddScreen(
             }
         } else if (copyId != null) {
             // форма заполнена — клавиатуру не открываем, остаётся нажать «Добавить»
-            val o = dao.operationsOnce().firstOrNull { it.id == copyId }
+            val o = dao.operationById(copyId)?.takeIf { !it.deleted }
             val r = o?.let { QuickInput.repeat(it, dao.accountsOnce(), dao.categoriesOnce()) }
             if (r == null) Toast.makeText(ctx, "Эту операцию нельзя повторить", Toast.LENGTH_SHORT).show()
             else {

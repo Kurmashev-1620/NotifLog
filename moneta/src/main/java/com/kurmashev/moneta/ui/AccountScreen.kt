@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -75,7 +76,7 @@ fun AccountScreen(
             (if (kind == "all" || kind == "tr") accTr.map { it.date to (it as Any) } else emptyList()))
             .sortedByDescending { it.first }
     }
-    val days = rows.groupBy { startOfDay(it.first) }.toSortedMap(compareByDescending { it })
+    val days = remember(rows) { rows.groupBy { startOfDay(it.first) }.toSortedMap(compareByDescending { it }) }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -91,13 +92,16 @@ fun AccountScreen(
                     if (acc != null && !acc.deleted) {
                         val scope = rememberCoroutineScope()
                         val view = androidx.compose.ui.platform.LocalView.current
+                        val pop = remember { androidx.compose.animation.core.Animatable(1f) }   // звезда коротко «подпрыгивает»
                         // избранное — одним нажатием (меняется только отметка, updatedAt — для синхронизации)
                         IconButton({
                             Haptic.tick(view)
+                            scope.launch { pop.animateTo(1.25f, Motion.tween(70)); pop.animateTo(1f, Motion.tween(100)) }
                             scope.launch { MonetaApp.dao.upsertAccount(acc.copy(favorite = !acc.favorite, updatedAt = System.currentTimeMillis())) }
                         }) {
                             Icon(if (acc.favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
-                                if (acc.favorite) "Убрать из избранного" else "В избранное", tint = if (acc.favorite) C.Gold else C.Text)
+                                if (acc.favorite) "Убрать из избранного" else "В избранное", tint = if (acc.favorite) C.Gold else C.Text,
+                                modifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value })
                         }
                         IconButton({ edit = true }) { Icon(Icons.Filled.Edit, "Изменить счёт", tint = C.Text) }
                     }

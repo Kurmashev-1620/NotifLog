@@ -42,9 +42,11 @@ val CURRENCIES = listOf(
 
 fun symbol(code: String) = CURRENCIES.firstOrNull { it.code == code }?.symbol ?: code
 
-private val FMT = DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.US).apply {
+/** Свой форматтер на поток: DecimalFormat не рассчитан на одновременную работу, а суммы форматируются и в фоновых расчётах */
+private val FMT_LOCAL = ThreadLocal.withInitial { DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.US).apply {
     groupingSeparator = ' '; decimalSeparator = ','
-})
+}) }
+private val FMT: DecimalFormat get() = FMT_LOCAL.get()!!
 
 /** Копейки-«хвосты» от сложения дробных чисел (−0,0000001) считаем нулём, чтобы не было «−0» */
 fun clean(v: Double): Double = if (kotlin.math.abs(v) < 0.005) 0.0 else v
@@ -161,8 +163,11 @@ fun dayTitle(ms: Long): String {
     }
 }
 
-fun startOfDay(ms: Long): Long = Calendar.getInstance().apply {
-    timeInMillis = ms
+/** Календарь на поток: новый на каждую из тысяч операций — дорого (как в PERF-001). Пояс — текущий на каждый вызов */
+private val DAY_CAL = ThreadLocal.withInitial { Calendar.getInstance() }
+
+fun startOfDay(ms: Long): Long = DAY_CAL.get()!!.apply {
+    timeZone = java.util.TimeZone.getDefault(); timeInMillis = ms
     set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
 }.timeInMillis
 

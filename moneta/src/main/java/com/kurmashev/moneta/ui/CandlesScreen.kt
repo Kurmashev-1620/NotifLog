@@ -61,6 +61,9 @@ private fun usdShort(v: Double): String {
     }
 }
 
+/** Посчитанный график вместе с валютой и интервалом: пока считается новый, прежние числа не подписываются чужой валютой */
+private class CandlesView(val candles: List<Candle>, val cur: String, val interval: PeriodType)
+
 /** Свечной график «капитала» в долларах — как курс на бирже */
 @Composable
 fun CandlesScreen(onBack: () -> Unit) {
@@ -76,18 +79,23 @@ fun CandlesScreen(onBack: () -> Unit) {
     }
     var rates by remember { mutableStateOf<List<RateEntity>?>(null) }
     LaunchedEffect(Unit) { rates = MonetaApp.dao.allRates() }
-    var interval by remember { mutableStateOf(PeriodType.WEEK) }
-    var cur by remember { mutableStateOf(base) }
-    chartCur = cur
-    val candles = remember(ops, rates, interval, cur) {
-        if (cur == base) Candles.build(Candles.pointsBase(ops), interval, startLevel = start)
-        else {
-            val r = rates ?: return@remember emptyList()
-            val startUsd = Rates.convertLatest(latest, start, base, "USD") ?: 0.0
-            Candles.build(Candles.points(ops, r, base), interval, startLevel = startUsd)
-        }
+    var pickInterval by remember { mutableStateOf(PeriodType.WEEK) }
+    var pickCur by remember { mutableStateOf(base) }
+    // расчёт — в фоне (PERF-002)
+    val r = rates; val cur0 = pickCur; val int0 = pickInterval
+    val view = rememberInBackground(ops, r, int0, cur0, start, latest) {
+        CandlesView(when {
+            cur0 == base -> Candles.build(Candles.pointsBase(ops), int0, startLevel = start)
+            r == null -> emptyList()
+            else -> Candles.build(Candles.points(ops, r, base), int0, startLevel = Rates.convertLatest(latest, start, base, "USD") ?: 0.0)
+        }, cur0, int0)
     }
-    var selected by remember(interval) { mutableStateOf<Int?>(null) }
+    // на экране — валюта и интервал готового графика; подсветка кнопок меняется сразу
+    val interval = view?.interval ?: pickInterval
+    val cur = view?.cur ?: pickCur
+    val candles = view?.candles.orEmpty()
+    chartCur = cur
+    var selected by remember(interval, cur) { mutableStateOf<Int?>(null) }
 
     val green = C.Income; val red = C.Expense
     val last = candles.lastOrNull()
@@ -108,11 +116,11 @@ fun CandlesScreen(onBack: () -> Unit) {
             // валюта графика
             Row(Modifier.clip(RoundedCornerShape(10.dp)).background(C.Card).padding(3.dp)) {
                 listOf(base, "USD").distinct().forEach { c ->
-                    val sel = c == cur
+                    val sel = c == pickCur
                     Text("${symbol(c)} $c", color = if (sel) C.Text else C.Dim, fontSize = 13.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
                         maxLines = 1, softWrap = false,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel) C.CardHi else Color.Transparent)
-                            .clickable { cur = c; selected = null }.padding(horizontal = 10.dp, vertical = 6.dp))
+                            .clickable { pickCur = c; selected = null }.padding(horizontal = 10.dp, vertical = 6.dp))
                 }
             }
         }
@@ -161,10 +169,10 @@ fun CandlesScreen(onBack: () -> Unit) {
             // ---- Интервал свечи ----
             Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf(PeriodType.DAY to "1D", PeriodType.WEEK to "1W", PeriodType.MONTH to "1M", PeriodType.YEAR to "1Y").forEach { (p, l) ->
-                    val sel = p == interval
+                    val sel = p == pickInterval
                     Text(l, color = if (sel) C.Text else C.Dim, fontSize = 15.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel) C.CardHi else Color.Transparent)
-                            .clickable { interval = p }.padding(horizontal = 12.dp, vertical = 6.dp))
+                            .clickable { pickInterval = p }.padding(horizontal = 12.dp, vertical = 6.dp))
                 }
             }
             Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -173,7 +181,7 @@ fun CandlesScreen(onBack: () -> Unit) {
             }
 
             when {
-                rates == null && cur != base -> Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = C.Mint) }
+                view == null || (rates == null && cur != base) -> Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = C.Mint) }
                 candles.isEmpty() -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
                     Text("Нет операций или курсов валют", color = C.Dim)
                 }

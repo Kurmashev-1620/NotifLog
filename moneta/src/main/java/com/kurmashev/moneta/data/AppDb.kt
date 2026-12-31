@@ -209,6 +209,10 @@ interface MonetaDao {
     @Query("SELECT * FROM receipts WHERE deleted = 0 ORDER BY date DESC")
     fun receipts(): Flow<List<ReceiptEntity>>
 
+    /** Сколько чеков в этих состояниях — для значка на вкладке, без чтения самих чеков */
+    @Query("SELECT COUNT(*) FROM receipts WHERE deleted = 0 AND status IN (:statuses)")
+    fun receiptCount(statuses: List<String>): Flow<Int>
+
     @Query("SELECT * FROM receipts WHERE deleted = 0 ORDER BY date DESC")
     suspend fun receiptsOnce(): List<ReceiptEntity>
 

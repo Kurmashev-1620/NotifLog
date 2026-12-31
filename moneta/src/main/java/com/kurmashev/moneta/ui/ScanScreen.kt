@@ -4,7 +4,6 @@ import android.app.Activity
 import com.kurmashev.moneta.knowledge.PriceIntel
 import android.app.DatePickerDialog
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +70,9 @@ fun receiptStatusText(s: String): Pair<String, Color> = when (s) {
 
 private enum class RFilter(val title: String) { ALL("Все"), WORK("Обработка"), REVIEW("Проверка"), ERR("Ошибки"), ARCHIVE("Архив") }
 
+/** Последнее число пар возможных повторов — чтобы карточка на вкладке «Чек» не появлялась с задержкой */
+private object DupCount { var last = 0 }
+
 /** Вкладка «Чек»: съёмка → очередь → проверка. Распознавание идёт в фоне — экран можно закрыть. */
 @Composable
 fun ScanScreen(onOpen: (String) -> Unit, onDups: () -> Unit = {}) {
@@ -84,7 +85,15 @@ fun ScanScreen(onOpen: (String) -> Unit, onDups: () -> Unit = {}) {
     var filter by remember { mutableStateOf(RFilter.ALL) }
     val receipts by remember { dao.receipts() }.collectAsState(emptyList())
     // RECEIPT-001: сколько пар возможных повторов ждут решения
-    val dupCount = remember(receipts) { val d = DupDecisions.all(); ReceiptDup.pairs(receipts) { a, b -> DupDecisions.isDifferent(a, b, d) }.size }
+    // считается в фоне (PERF-002); пока считается — прежнее число. Пустой список = чеки ещё читаются
+    var dupCount by remember { mutableIntStateOf(DupCount.last) }
+    LaunchedEffect(receipts) {
+        if (receipts.isEmpty()) return@LaunchedEffect
+        dupCount = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val d = DupDecisions.all(); ReceiptDup.pairs(receipts) { a, b -> DupDecisions.isDifferent(a, b, d) }.size
+        }
+        DupCount.last = dupCount
+    }
     // RECEIPT-003: очень похожий снимок — спросить, отправлять ли в нейросеть
     var similar by remember { mutableStateOf<ReceiptQueue.Added.Similar?>(null) }
     // 15.12.2026: чек «распознаётся», а распознавание не идёт (задачу остановил Android) — перезапустить
@@ -215,7 +224,7 @@ fun ScanScreen(onOpen: (String) -> Unit, onDups: () -> Unit = {}) {
                     }
                 }
                 if (shown.isEmpty()) item { Text("Пусто", color = C.Dim, fontSize = 14.sp) }
-                items(shown, key = { it.id }) { r -> ReceiptRow(r) { onOpen(r.id) } }
+                items(shown, key = { it.id }, contentType = { "receipt" }) { r -> ReceiptRow(r) { onOpen(r.id) } }
             } else if (key.isNotEmpty()) item {
                 Text("Отсканируйте чек — он сохранится сразу, а распознается в фоне. Можно закрыть приложение: " +
                     "когда чек будет готов, придёт уведомление, и вы проверите его перед сохранением.", color = C.Dim, fontSize = 13.sp)
@@ -487,8 +496,15 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onOpenReceipt: (Str
     )
 }
 
+/** Прочитанное фото: null в bmp — файла нет; loading — ещё читается */
+private class PhotoState(val bmp: androidx.compose.ui.graphics.ImageBitmap?, val loading: Boolean)
+
+/** Пропорции уже показанных фото — место под снимок сразу верное, список не прыгает */
+private val photoRatio = HashMap<String, Float>()
+
+/** columns — сколько снимков рядом (сравнение дубликатов): читается не крупнее, чем показывается */
 @Composable
-fun Photo(r: ReceiptEntity, maxHeight: androidx.compose.ui.unit.Dp = 520.dp) {
+fun Photo(r: ReceiptEntity, maxHeight: androidx.compose.ui.unit.Dp = 520.dp, columns: Int = 1) {
     val ctx = LocalContext.current
     var ver by remember { mutableStateOf(0) }
     var note by remember { mutableStateOf("") }
@@ -502,10 +518,19 @@ fun Photo(r: ReceiptEntity, maxHeight: androidx.compose.ui.unit.Dp = 520.dp) {
         }
     }
     if (note.isNotEmpty()) Text(note, color = C.Dim, fontSize = 12.sp)
-    val bmp = remember(r.imagePath, ver) {
-        try { BitmapFactory.decodeFile(r.imagePath)?.asImageBitmap() } catch (_: Exception) { null }
+    // чтение и распаковка — в фоне (PERF-002), снимок мягко проявляется
+    val need = ctx.resources.displayMetrics.widthPixels / columns.coerceAtLeast(1)
+    val st = remember(r.imagePath, ver) { mutableStateOf(PhotoState(null, true)) }
+    LaunchedEffect(st) {
+        val b = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { decodePhoto(r.imagePath, need) }
+        if (b != null && b.height > 0) photoRatio[r.imagePath] = b.width.toFloat() / b.height
+        st.value = PhotoState(b, false)
     }
-    if (bmp != null) Image(bmp, "Фото чека", Modifier.fillMaxWidth().heightIn(max = maxHeight).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Fit)
+    val bmp = st.value.bmp
+    if (st.value.loading && r.imagePath.isNotBlank()) Box(Modifier.fillMaxWidth().heightIn(max = maxHeight), contentAlignment = Alignment.Center) {
+        Box(Modifier.aspectRatio(photoRatio[r.imagePath] ?: 0.75f).clip(RoundedCornerShape(12.dp)).background(C.Card))
+    }
+    if (bmp != null) Image(bmp, "Фото чека", Modifier.fadeOnChange(bmp, first = true).fillMaxWidth().heightIn(max = maxHeight).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Fit)
 }
 
 /** Сохранённый чек: сверка сумм, возможные дубликаты, записи с выбором и массовыми действиями (замечания к 1.6.4) */

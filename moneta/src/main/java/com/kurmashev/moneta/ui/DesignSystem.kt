@@ -233,12 +233,21 @@ fun <T> ZeniSegmented(items: List<T>, selected: T, label: (T) -> String, modifie
  * Сумма с плавной сменой значения (300–400 мс, ТЗ 8.2) и табличными цифрами.
  * Анимируется только показ: само число берётся точным, промежуточные кадры — интерполяция между старым и новым.
  * В режиме конфиденциальности — «•••» с коротким затуханием.
+ * roll = false — без «бегущих» цифр: новое число сразу верное и мягко проявляется (дешевле, когда сумм на экране несколько).
  */
 @Composable
 fun ZeniAmount(
     value: Double, currency: String, size: TextUnit, color: Color = C.Text, weight: FontWeight = FontWeight.SemiBold,
-    prefix: String = "", modifier: Modifier = Modifier, fit: Boolean = true, align: TextAlign? = null
+    prefix: String = "", modifier: Modifier = Modifier, fit: Boolean = true, align: TextAlign? = null, roll: Boolean = true
 ) {
+    if (!roll) {
+        Crossfade(Privacy.hide, animationSpec = tween(Motion.PRIVACY), label = "privacy", modifier = modifier.fadeOnChange(value to currency)) { hidden ->
+            val txt = (if (clean(value) == 0.0 && !hidden) "" else prefix) + if (hidden) "•••" else money(value, currency)
+            if (fit) FitText(txt, color, size, weight = weight, style = Tnum)
+            else Text(txt, color = color, fontSize = size, fontWeight = weight, style = Tnum, maxLines = 1, textAlign = align)
+        }
+        return
+    }
     var from by remember { mutableDoubleStateOf(value) }
     var to by remember { mutableDoubleStateOf(value) }
     val p = remember { Animatable(1f) }
@@ -276,10 +285,7 @@ fun ZeniStatus(text: String, color: Color, modifier: Modifier = Modifier, onClic
 /** Полоса прогресса/доли с плавным изменением длины */
 @Composable
 fun ZeniProgress(fraction: Float, color: Color, modifier: Modifier = Modifier, height: Dp = 4.dp) {
-    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(Motion.CHART), label = "bar")
-    Box(modifier.height(height).clip(RoundedCornerShape(height / 2)).background(ZC.Elevated)) {
-        if (f > 0f) Box(Modifier.fillMaxWidth(f.coerceAtLeast(0.015f)).fillMaxHeight().clip(RoundedCornerShape(height / 2)).background(color))
-    }
+    FillBar(fraction, color, ZC.Elevated, height, modifier, min = 0.015f)
 }
 
 /** Отступы списка плюс место под системную навигацию: последняя строка не уходит под кнопки Android */

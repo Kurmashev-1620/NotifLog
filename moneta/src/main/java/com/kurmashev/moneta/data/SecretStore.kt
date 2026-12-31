@@ -101,6 +101,9 @@ object SecretStore {
         return false
     }
 
+    /** Осталось ли открытое значение старых версий (без обращения к Keystore) */
+    fun needsMigration(p: SharedPreferences): Boolean = p.getString(PLAIN, "").orEmpty().isNotBlank()
+
     /** Перенос ключа из старых версий: при запуске, один раз. Открытое значение стирается только после проверки. */
     fun migrate(p: SharedPreferences): State {
         val plain = p.getString(PLAIN, "").orEmpty().trim()

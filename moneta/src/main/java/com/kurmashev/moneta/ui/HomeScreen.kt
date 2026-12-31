@@ -58,6 +58,36 @@ import com.kurmashev.moneta.data.*
 
 data class CatSlice(val category: CategoryEntity, val sum: Double, val share: Double)
 
+/** Сводка периода для главной: считается только при смене данных, периода или фильтра — не при каждой пересборке экрана */
+class HomeSummary(
+    val present: List<String>, val filter: String?, val periodSum: Double,
+    /** Разбивка по подкатегориям: корень → [(подкатегория или null = «без подкатегории», сумма)] */
+    val subBreak: Map<String, List<Pair<String?, Double>>>,
+    val slices: List<CatSlice>
+) {
+    companion object {
+        fun of(periodOps: List<OperationEntity>, cats: List<CategoryEntity>, type: String, curFilter: String?, base: String): HomeSummary {
+            val typeOps = periodOps.filter { it.type == type }
+            val present = typeOps.map { it.currency }.distinct().sortedBy { if (it == base) "" else it }
+            val filter = curFilter?.takeIf { it in present }
+            val shown = if (filter == null) typeOps else typeOps.filter { it.currency == filter }
+            val root = rootMap(cats)
+            val groups = shown.groupBy { root[it.categoryId] ?: it.categoryId }
+            val byCat = groups.mapValues { e -> e.value.sumOf { if (filter == null) it.amountBase else it.amount } }
+            val periodSum = byCat.values.sum()
+            val subBreak = groups.mapValues { (rid, list) ->
+                list.groupBy { if (it.categoryId == rid) null else it.categoryId }
+                    .map { (cid, l) -> cid to l.sumOf { if (filter == null) it.amountBase else it.amount } }
+                    .sortedWith(compareBy<Pair<String?, Double>> { it.first == null }.thenByDescending { it.second })
+            }
+            val slices = byCat.mapNotNull { (id, s) ->
+                cats.firstOrNull { it.id == id }?.let { CatSlice(it, s, if (periodSum > 0) s / periodSum else 0.0) }
+            }.sortedByDescending { it.sum }
+            return HomeSummary(present, filter, periodSum, subBreak, slices)
+        }
+    }
+}
+
 /** «Итого» по видимым счетам в основной валюте (по последним курсам) */
 @Composable
 fun rememberTotal(): Pair<Double, List<String>> {
@@ -101,21 +131,10 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
     val inbox by remember { dao.pushInbox() }.collectAsState(emptyList())
 
     val type = if (expense) OpType.EXPENSE else OpType.INCOME
-    val typeOps = periodOps.filter { it.type == type }
-    val present = typeOps.map { it.currency }.distinct().sortedBy { if (it == base) "" else it }
-    val filter = curFilter?.takeIf { it in present }
-    val shown = if (filter == null) typeOps else typeOps.filter { it.currency == filter }
+    val sum = remember(periodOps, cats, type, curFilter, base) { HomeSummary.of(periodOps, cats, type, curFilter, base) }
+    val present = sum.present; val filter = sum.filter; val periodSum = sum.periodSum
+    val subBreak = sum.subBreak; val slices = sum.slices
     val shownCur = filter ?: base
-    val root = rootMap(cats)
-    val byCat = shown.groupBy { root[it.categoryId] ?: it.categoryId }
-        .mapValues { e -> e.value.sumOf { if (filter == null) it.amountBase else it.amount } }
-    val periodSum = byCat.values.sum()
-    // Разбивка по подкатегориям: корень → [(подкатегория или null = «без подкатегории», сумма)]
-    val subBreak = shown.groupBy { root[it.categoryId] ?: it.categoryId }.mapValues { (rid, list) ->
-        list.groupBy { if (it.categoryId == rid) null else it.categoryId }
-            .map { (cid, l) -> cid to l.sumOf { if (filter == null) it.amountBase else it.amount } }
-            .sortedWith(compareBy<Pair<String?, Double>> { it.first == null }.thenByDescending { it.second })
-    }
     // UI-010: раскрытые категории переживают переход на экран категории и обратно
     var expandedCsv by rememberSaveable { mutableStateOf("") }
     val expanded = expandedCsv.split(',').filter { it.isNotEmpty() }.toSet()
@@ -130,13 +149,10 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
         .collectAsState(emptyList())
     val trips by Store.trips.collectAsState()
     val trip = trips.firstOrNull { it.id == activeTrip }
-    val slices = byCat.mapNotNull { (id, s) ->
-        cats.firstOrNull { it.id == id }?.let { CatSlice(it, s, if (periodSum > 0) s / periodSum else 0.0) }
-    }.sortedByDescending { it.sum }
 
     // суммы обоих типов за период — на карточках-переключателях
-    val expSum = periodOps.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase }
-    val incSum = periodOps.filter { it.type == OpType.INCOME }.sumOf { it.amountBase }
+    val expSum = remember(periodOps) { periodOps.filter { it.type == OpType.EXPENSE }.sumOf { it.amountBase } }
+    val incSum = remember(periodOps) { periodOps.filter { it.type == OpType.INCOME }.sumOf { it.amountBase } }
     val maxShare = slices.maxOfOrNull { it.share } ?: 1.0
 
     val bgAnchor = rememberBackdropAnchor()
@@ -149,7 +165,7 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
               // по ширине экрана, лишний низ обрезается — он всё равно прозрачный
               Box(Modifier.fillMaxWidth()) {
                 HeaderArt.current()?.let { res ->
-                    androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(res), null,
+                    androidx.compose.foundation.Image(rememberArt(res), null,
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter,
                         modifier = Modifier.matchParentSize())
                 }
@@ -235,7 +251,7 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                             Icon(Icons.Filled.Info, "Как пользоваться диаграммой", tint = ZC.Inactive,
                                 modifier = Modifier.size(32.dp).clip(CircleShape).clickable { hintShown = !hintShown }.padding(8.dp))
                         }
-                        ZeniAmount(periodSum, shownCur, 28.sp, weight = FontWeight.SemiBold)
+                        ZeniAmount(periodSum, shownCur, 28.sp, weight = FontWeight.SemiBold, roll = false)
                         Spacer(Modifier.height(10.dp))
                         DistributionBar(slices, shownCur, key = "$expense|${r.from}|${r.to}|$filter", hint = !hintSeen || hintShown,
                             onTapped = { if (!hintSeen) { hintSeen = true; BarHint.seen = true }; hintShown = false }) { onCategory(it.category.id, ptype, offset, filter) }
@@ -307,7 +323,7 @@ fun HomeScreen(onAdd: (String) -> Unit, onCategory: (String, PeriodType, Int, St
                 }
             }
         }
-        AnimatedVisibility(list.fabVisible(), enter = FabIn, exit = FabOut, modifier = Modifier.align(Alignment.BottomEnd).padding(Z.gutter)) {
+        FabSlot(list, Modifier.align(Alignment.BottomEnd).padding(Z.gutter)) {
             FloatingActionButton(
                 onClick = { onAdd(type) },
                 containerColor = C.Gold, contentColor = C.OnAccent, shape = RoundedCornerShape(18.dp),
@@ -333,7 +349,7 @@ private fun TypeCard(title: String, value: Double, sign: String, cur: String, co
             Text(title, color = C.Text, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
         }
         Spacer(Modifier.height(4.dp))
-        ZeniAmount(value, cur, 18.sp, color = if (Appearance.coloredAmounts) color else C.Text, prefix = sign)
+        ZeniAmount(value, cur, 18.sp, color = if (Appearance.coloredAmounts) color else C.Text, prefix = sign, roll = false)
     }
 }
 

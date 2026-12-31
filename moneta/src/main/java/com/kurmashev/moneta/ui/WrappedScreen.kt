@@ -48,14 +48,23 @@ fun WrappedScreen(onBack: () -> Unit) {
     val cats by Store.categories.collectAsState()
     val trips by Store.trips.collectAsState()
     val base = MonetaApp.instance.prefs.baseCurrency
-    var receipts by remember { mutableStateOf<List<ReceiptEntity>>(emptyList()) }
+    var receipts by remember { mutableStateOf<List<ReceiptEntity>?>(null) }
     LaunchedEffect(Unit) { receipts = try { MonetaApp.dao.receiptsOnce() } catch (_: Exception) { emptyList() } }
     var span by rememberSaveable { mutableStateOf(Wrapped.Span.YEAR) }
     var offset by rememberSaveable(span) { mutableStateOf(0) }
-    val period = remember(span, offset, ops) { Wrapped.period(span, offset, ops) }
     val ctx = LocalContext.current
     val labels = remember { Purpose.allOps(ctx) }
-    val cards = remember(ops, cats, receipts, trips, period) { Wrapped.cards(period, ops, cats, receipts, trips, labels) { money(it, base) } }
+    // Расчёт — в фоне и один раз, когда чеки прочитаны (PERF-002). Название периода берётся из результата:
+    // подпись и карточки меняются вместе, под новым периодом не бывает прежних чисел
+    val rs0 = receipts; val span0 = span; val offset0 = offset
+    val view = rememberInBackground(ops, cats, rs0, trips, span0, offset0) {
+        rs0?.let { rs ->
+            val p = Wrapped.period(span0, offset0, ops)
+            p to Wrapped.cards(p, ops, cats, rs, trips, labels) { money(it, base) }
+        }
+    }
+    val period = view?.first
+    val cards = view?.second.orEmpty()
     var share by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(C.Bg)) {
         ZeniTop("ZENI Wrapped", "итоги по вашим записям", onBack) {
@@ -73,10 +82,11 @@ fun WrappedScreen(onBack: () -> Unit) {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (span != Wrapped.Span.ALL) IconButton({ offset -= 1 }) { Icon(Icons.Filled.ChevronLeft, "Раньше", tint = C.Text) }
-                Text(period.label, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                Text(period?.label ?: "", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 4.dp))
                 if (span != Wrapped.Span.ALL && offset < 0) IconButton({ offset += 1 }) { Icon(Icons.Filled.ChevronRight, "Позже", tint = C.Text) }
             }
-            if (cards.isEmpty()) ZCard { Text("За этот период пока нет записей.", color = C.Dim) }
+            if (view == null) Text("Считаю…", color = C.Dim, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
+            else if (cards.isEmpty()) ZCard { Text("За этот период пока нет записей.", color = C.Dim) }
             cards.forEachIndexed { i, c ->
                 ZCard {
                     Text(c.label.uppercase(), color = C.Gold, fontSize = 11.sp, letterSpacing = 0.6.sp)
@@ -95,7 +105,7 @@ fun WrappedScreen(onBack: () -> Unit) {
             Spacer(Modifier.navigationBarsPadding().height(16.dp))
         }
     }
-    if (share) WrappedShareDialog(period, ops, cats, receipts, trips, base, labels) { share = false }
+    if (share && period != null) WrappedShareDialog(period, ops, cats, receipts.orEmpty(), trips, base, labels) { share = false }
 }
 
 /** Экспорт картинкой: по умолчанию все суммы скрыты, показать их — отдельной галочкой */

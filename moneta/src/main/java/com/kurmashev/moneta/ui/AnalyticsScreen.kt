@@ -19,6 +19,15 @@ import androidx.compose.ui.unit.sp
 import com.kurmashev.moneta.MonetaApp
 import com.kurmashev.moneta.data.*
 
+/** Всё, что показывает «Аналитика», за один период — считается вместе, чтобы подпись и числа не расходились */
+private class AnalyticsView(val ptype: PeriodType, ops: List<OperationEntity>, cats: List<CategoryEntity>, val r: DateRange, prev: DateRange) {
+    val s = Analytics.summary(ops, r.from, r.to)
+    val sPrev = Analytics.summary(ops, prev.from, prev.to)
+    val deltas = Analytics.deltas(ops, cats, r, prev)
+    val merchants = Analytics.merchants(ops, r.from, r.to)
+    val biggest = ops.filter { it.type == OpType.EXPENSE && it.date >= r.from && it.date < r.to }.sortedByDescending { it.amountBase }.take(5)
+}
+
 /** Аналитика: сбережения, расход в день, что изменилось к прошлому периоду, где тратите больше всего */
 @Composable
 fun AnalyticsScreen(onBack: () -> Unit) {
@@ -27,15 +36,13 @@ fun AnalyticsScreen(onBack: () -> Unit) {
     val cats by Store.categories.collectAsState()
     var ptype by remember { mutableStateOf(PeriodType.MONTH) }
     var offset by remember { mutableIntStateOf(0) }
-    val r = remember(ptype, offset) { range(ptype, offset) }
-    val prev = remember(ptype, offset) { range(ptype, offset - 1) }
-    val s = remember(ops, r) { Analytics.summary(ops, r.from, r.to) }
-    val sPrev = remember(ops, prev) { Analytics.summary(ops, prev.from, prev.to) }
-    val deltas = remember(ops, cats, r, prev) { Analytics.deltas(ops, cats, r, prev) }
-    val merchants = remember(ops, r) { Analytics.merchants(ops, r.from, r.to) }
-    val biggest = remember(ops, r) { ops.filter { it.type == OpType.EXPENSE && it.date >= r.from && it.date < r.to }.sortedByDescending { it.amountBase }.take(5) }
+    // расчёт — в фоне (PERF-002): до готовности нового периода на экране прежний целиком, вместе со своей подписью
+    val type0 = ptype; val offset0 = offset
+    val view = rememberInBackground(ops, cats, type0, offset0) {
+        AnalyticsView(type0, ops, cats, range(type0, offset0), range(type0, offset0 - 1))
+    }
     val catMap = cats.associateBy { it.id }
-    val prevName = if (ptype == PeriodType.MONTH) "прошлым месяцем" else "прошлым годом"
+    val prevName = if ((view?.ptype ?: ptype) == PeriodType.MONTH) "прошлым месяцем" else "прошлым годом"
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().background(C.Header).statusBarsPadding().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -47,7 +54,9 @@ fun AnalyticsScreen(onBack: () -> Unit) {
                 TypeChip("Месяц", ptype == PeriodType.MONTH) { ptype = PeriodType.MONTH; offset = 0 }
                 TypeChip("Год", ptype == PeriodType.YEAR) { ptype = PeriodType.YEAR; offset = 0 }
             }
-            PeriodArrows(r.label, offset) { offset = it }
+            PeriodArrows(view?.r?.label ?: "", offset) { offset = it }
+            if (view == null) { Text("Считаю…", color = C.Dim, fontSize = 14.sp, modifier = Modifier.padding(16.dp)); return@Column }
+            val s = view.s; val sPrev = view.sPrev; val deltas = view.deltas; val merchants = view.merchants; val biggest = view.biggest
 
             // ---- Итог периода ----
             Card {

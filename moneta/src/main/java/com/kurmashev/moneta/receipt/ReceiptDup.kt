@@ -82,16 +82,31 @@ object ReceiptDup {
     /**
      * Все пары возможных повторов среди чеков (кроме отклонённых и удалённых), без тех, что владелец уже отметил
      * «разные покупки» (если с тех пор чеки не менялись). Сначала вероятные.
+     *
+     * Полная проверка ([check]) идёт только внутри групп, где совпадение вообще возможно: то же фото (в любой день) или
+     * тот же продавец, день и валюта. Раньше каждый чек сравнивался с каждым, и вкладка «Чек» открывалась с задержкой.
      */
     fun pairs(all: List<ReceiptEntity>, isDifferent: (ReceiptEntity, ReceiptEntity) -> Boolean): List<Pair2> {
         val live = all.filter { !it.deleted && it.status != ReceiptStatus.REJECTED && it.status != ReceiptStatus.HOLD && it.status !in ReceiptStatus.ACTIVE }
         val seen = HashSet<String>()
         val out = ArrayList<Pair2>()
-        for (r in live) for (m in check(r, live)) {
-            val p = Pair2(r, m.other, m.level, m.reasons)
-            if (!seen.add(p.key)) continue
-            if (isDifferent(r, m.other)) continue
-            out += p
+        val norm = HashMap<String, String>()
+        val keys = live.map { r ->
+            val store = norm.getOrPut(r.store) { Merchants.norm(r.store) }
+            if (store.isEmpty()) null else Triple(store, r.currency, Rates.day(r.date))
+        }
+        val byKey = live.indices.filter { keys[it] != null }.groupBy { keys[it] }
+        val byPhoto = live.indices.filter { live[it].checksum.isNotEmpty() }.groupBy { live[it].checksum }
+        for ((i, r) in live.withIndex()) {
+            // порядок кандидатов — как в исходном списке: от него зависит, какой чек пары показан первым
+            val near = (byKey[keys[i]].orEmpty() + byPhoto[r.checksum].orEmpty()).toSortedSet()
+            if (near.size < 2) continue
+            for (m in check(r, near.map { live[it] })) {
+                val p = Pair2(r, m.other, m.level, m.reasons)
+                if (!seen.add(p.key)) continue
+                if (isDifferent(r, m.other)) continue
+                out += p
+            }
         }
         return out.sortedWith(compareBy<Pair2> { it.level.ordinal }.thenByDescending { maxOf(it.a.date, it.b.date) })
     }
