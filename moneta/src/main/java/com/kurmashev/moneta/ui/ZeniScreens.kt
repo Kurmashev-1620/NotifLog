@@ -39,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -318,7 +320,7 @@ private fun MonthGrid(year: Int, month: Int, cells: List<Daily.Cell>, mode: Dail
                             .clickable(enabled = !future) { onPick(c) },
                             contentAlignment = Alignment.Center) {
                             Text("${c.day}", fontSize = 12.sp,
-                                color = when { future -> C.Dim.copy(alpha = 0.45f); c.level >= 3 -> Color.White; else -> C.Text })
+                                color = when { future -> C.Dim.copy(alpha = 0.45f); c.level == 0 -> C.Text; else -> dayTextColor(heat(c.level, mode), C.Sheet, C.Text) })
                             if (c.noSpend) Text("✓", fontSize = 9.sp, color = C.Income,
                                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 1.dp, end = 3.dp))
                         }
@@ -385,9 +387,16 @@ private fun Legend(mode: Daily.Mode) {
  * Цвет интенсивности. Расходы — нейтральным акцентом, а не красным: больше трат — не «плохо», это просто больше записей.
  * Доходы и учёт — зелёным, как в макете.
  */
-private fun heat(level: Int, mode: Daily.Mode): Color {
+internal fun heat(level: Int, mode: Daily.Mode): Color {
     val base = when (mode) { Daily.Mode.SPENT -> C.Gold; Daily.Mode.RECEIPTS -> C.Mint; else -> C.Income }
     return base.copy(alpha = listOf(0f, 0.28f, 0.48f, 0.72f, 0.95f)[level.coerceIn(0, 4)])
+}
+
+/** Число дня на цветной клетке: цвет текста темы, а если он плохо читается (контраст ниже 4,5) — чёрный или белый */
+internal fun dayTextColor(cell: Color, card: Color, text: Color): Color {
+    val bg = cell.compositeOver(card).luminance()
+    fun contrast(c: Color): Float { val l = c.luminance(); return (maxOf(l, bg) + 0.05f) / (minOf(l, bg) + 0.05f) }
+    return if (contrast(text) >= 4.5f) text else listOf(Color.Black, Color.White).maxByOrNull { contrast(it) }!!
 }
 
 // ======================= Мой прогресс (геймификация) =======================

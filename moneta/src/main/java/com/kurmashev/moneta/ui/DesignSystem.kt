@@ -102,11 +102,11 @@ object ZC {
     /** Разделители (#262626) */
     val Divider get() = if (zeni) Color(0xFF262626) else C.CardHi
     /** Неактивные элементы (#666666) */
-    val Inactive get() = if (zeni) Color(0xFF666666) else C.Dim.copy(alpha = 0.7f)
+    val Inactive get() = if (zeni) Color(0xFF666666) else C.Dim.copy(alpha = if (C.isLight) 0.85f else 0.7f)
     /** Информационные элементы (#438CFF) */
-    val Info get() = Color(0xFF438CFF)
-    /** Предупреждения (#FFC857) */
-    val Warn get() = Color(0xFFFFC857)
+    val Info get() = if (C.isLight) Color(0xFF1F5FBF) else Color(0xFF438CFF)
+    /** Предупреждения (#FFC857); на светлых темах — тёмный янтарный: жёлтый на белом не читается (контраст 1,5) */
+    val Warn get() = if (C.isLight) Color(0xFF8A5A00) else Color(0xFFFFC857)
     /** Перевод между своими — нейтральный: не доход и не расход */
     val Transfer get() = C.Text
 }

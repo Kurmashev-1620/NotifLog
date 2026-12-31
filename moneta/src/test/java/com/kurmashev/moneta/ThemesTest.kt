@@ -1,9 +1,16 @@
 package com.kurmashev.moneta
 
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import com.kurmashev.moneta.data.Daily
 import com.kurmashev.moneta.ui.Appearance
+import com.kurmashev.moneta.ui.C
 import com.kurmashev.moneta.ui.LIGHT_THEME
 import com.kurmashev.moneta.ui.Palette
 import com.kurmashev.moneta.ui.THEMES
+import com.kurmashev.moneta.ui.ZC
+import com.kurmashev.moneta.ui.dayTextColor
+import com.kurmashev.moneta.ui.heat
 import com.kurmashev.moneta.ui.themeIdOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -57,5 +64,36 @@ class ThemesTest {
             assertTrue("${t.id}: расходы", contrast(t.expense, t.card) >= 4.5)
             assertTrue("${t.id}: доходы", contrast(t.income, t.card) >= 4.5)
         }
+    }
+
+    private fun contrast(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color): Float {
+        val x = a.luminance(); val y = b.luminance(); return (maxOf(x, y) + 0.05f) / (minOf(x, y) + 0.05f)
+    }
+    private fun eachTheme(check: (Palette) -> Unit) {
+        try { THEMES.forEach { Appearance.themeId = it.id; check(it) } } finally { Appearance.themeId = "zeni" }
+    }
+
+    /** Предупреждения и подсказки: раньше #FFC857 на белой карточке светлых тем давал контраст 1,5 */
+    @Test fun everyTheme_warnInfoInactive_readable() = eachTheme { t ->
+        listOf("карточка" to C.Sheet, "фон" to C.Bg).forEach { (where, bg) ->
+            assertTrue("${t.id}: предупреждение, $where", contrast(ZC.Warn, bg) >= 4.5f)
+            assertTrue("${t.id}: информация, $where", contrast(ZC.Info, bg) >= 4.5f)
+        }
+        assertTrue("${t.id}: неактивное", contrast(ZC.Inactive.compositeOver(C.Sheet), C.Sheet) >= 3f)
+    }
+
+    @Test fun zeniClassic_semanticColors_unchanged() {
+        Appearance.themeId = "zeni"
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFFFC857), ZC.Warn)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF438CFF), ZC.Info)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF666666), ZC.Inactive)
+    }
+
+    /** Финансовый календарь: число читается на клетке любой яркости во всех режимах и темах */
+    @Test fun calendarDayNumber_readable() = eachTheme { t ->
+        Daily.Mode.values().forEach { m -> (1..4).forEach { l ->
+            val cell = heat(l, m).compositeOver(C.Sheet)
+            assertTrue("${t.id} $m уровень $l", contrast(dayTextColor(heat(l, m), C.Sheet, C.Text), cell) >= 4.5f)
+        } }
     }
 }

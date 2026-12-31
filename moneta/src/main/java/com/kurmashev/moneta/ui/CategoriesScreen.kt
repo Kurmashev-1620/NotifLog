@@ -226,7 +226,11 @@ fun CategoryDialog(
                                 .background(if (k == com.kurmashev.moneta.data.IconLook.glyphOf(iconKey)) color.toColor() else C.CardHi)
                                 .clickable { iconKey = com.kurmashev.moneta.data.IconLook.pick(iconKey, k) },
                             contentAlignment = Alignment.Center
-                        ) { Icon(icon(k), null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+                        ) {
+                            // невыбранная иконка — цвет текста темы: белая на светло-сером круге светлых тем не видна
+                            val on = k == com.kurmashev.moneta.data.IconLook.glyphOf(iconKey)
+                            Icon(icon(k), null, tint = if (on) Color.White else C.Text, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -235,7 +239,7 @@ fun CategoryDialog(
                     gridItems(PALETTE) { col ->
                         Box(
                             Modifier.padding(3.dp).aspectRatio(1f).clip(CircleShape).background(col.toColor())
-                                .border(2.dp, if (col == color) Color.White else Color.Transparent, CircleShape)
+                                .border(2.dp, if (col == color) C.Text else Color.Transparent, CircleShape)
                                 .clickable { color = col }
                         )
                     }
