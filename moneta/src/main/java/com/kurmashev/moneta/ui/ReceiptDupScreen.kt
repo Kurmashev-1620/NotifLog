@@ -36,10 +36,19 @@ import kotlinx.coroutines.launch
 @Composable
 fun ReceiptDupScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val dao = MonetaApp.dao
-    val all by remember { dao.receipts() }.collectAsState(emptyList())
+    val loaded by remember { dao.receipts() }.collectAsState(null)
+    val all = loaded.orEmpty()
     val ops by Store.ops.collectAsState()
     var decisions by remember { mutableStateOf(DupDecisions.all()) }
-    val pairs = remember(all, decisions) { ReceiptDup.pairs(all) { a, b -> DupDecisions.isDifferent(a, b, decisions) } }
+    // поиск — в фоне (PERF-002); null — чеки ещё читаются или идёт первый поиск
+    val src = loaded; val dec = decisions
+    val found = rememberInBackground(src, dec) { src?.let { l -> ReceiptDup.pairs(l) { a, b -> DupDecisions.isDifferent(a, b, dec) } } }
+    // пара, которую только что решили или чек которой удалили, исчезает сразу, не дожидаясь нового поиска
+    val pairs = remember(found, all, decisions) {
+        val ids = all.mapTo(HashSet()) { it.id }
+        found.orEmpty().filter { it.a.id in ids && it.b.id in ids &&
+            (it.key !in decisions || !DupDecisions.isDifferent(it.a, it.b, decisions)) }
+    }
     val opsOf = remember(ops) { ops.filter { it.receiptId != null }.groupBy { it.receiptId!! } }
     val sel = remember { mutableStateListOf<String>() }
     var compare by remember { mutableStateOf<ReceiptDup.Pair2?>(null) }
@@ -52,6 +61,7 @@ fun ReceiptDupScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
             IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
             Text("Возможные дубликаты", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         }
+        if (found == null) { Text("Ищу повторы…", color = C.Dim, fontSize = 14.sp, modifier = Modifier.padding(16.dp)); return@Column }
         if (pairs.isEmpty()) {
             ZeniEmptyState("Повторов не найдено", "Похожие чеки появятся здесь. Пары, отмеченные «разные покупки», больше не показываются, пока чеки не изменятся.")
             return@Column
@@ -129,7 +139,7 @@ fun ReceiptDupScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                 listOf(p.a, p.b).forEach { r ->
                     Column(Modifier.weight(1f)) {
                         Text("${r.store} · ${money(r.total, r.currency)}", color = C.Dim, fontSize = 12.sp, maxLines = 2)
-                        Photo(r, maxHeight = 520.dp)
+                        Photo(r, maxHeight = 520.dp, columns = 2)
                     }
                 }
             }
