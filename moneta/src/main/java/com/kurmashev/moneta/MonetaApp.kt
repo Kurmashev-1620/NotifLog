@@ -12,6 +12,8 @@ class MonetaApp : Application() {
     val db: AppDb by lazy { AppDb.build(this) }
     val prefs: Prefs by lazy { Prefs(this) }
 
+    private val rechecking = java.util.concurrent.atomic.AtomicBoolean(false)
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -39,7 +41,13 @@ class MonetaApp : Application() {
             arrayOf("operations", "accounts", "categories", "transfers")
         ) {
             override fun onInvalidated(tables: Set<String>) {
-                if (System.currentTimeMillis() < GoogleSync.quietUntil) return
+                if (System.currentTimeMillis() < GoogleSync.quietUntil) {
+                    // обычно это пишет сама синхронизация, но в те же секунды трату мог внести владелец — проверим после неё
+                    if (rechecking.compareAndSet(false, true)) com.kurmashev.moneta.receipt.ReceiptQueue.scope.launch {
+                        try { GoogleSync.recheckAfterQuiet(this@MonetaApp) } catch (_: Exception) {} finally { rechecking.set(false) }
+                    }
+                    return
+                }
                 prefs.dirty = true
                 SyncWorker.soon(this@MonetaApp, 3)
             }
@@ -150,6 +158,28 @@ class Prefs(ctx: Context) {
     var syncSkipIds: Set<String>
         get() = p.getStringSet("syncSkipIds", emptySet())!!.toSet()
         set(v) = p.edit().putStringSet("syncSkipIds", v).apply()
+    // ---- Защита синхронизации (google/SheetGuard) ----
+    /** Синхронизация остановлена: JSON { text, table, phone } — что не так и решения, которые можно выбрать; пусто — всё в порядке */
+    var sheetBlock: String
+        get() = p.getString("sheetBlock", "")!!
+        set(v) = p.edit().putString("sheetBlock", v).apply()
+    /** Решения владельца по этим проблемам: действуют до ближайшей успешной записи таблицы */
+    var sheetDecisions: Set<String>
+        get() = p.getStringSet("sheetDecisions", emptySet())!!.toSet()
+        set(v) = p.edit().putStringSet("sheetDecisions", v).apply()
+    /** id таблицы, запись которой началась и ещё не закончилась (лист мог остаться пустым). commit — пережить выгрузку приложения */
+    var sheetWriting: String
+        get() = p.getString("sheetWriting", "")!!
+        set(v) { p.edit().putString("sheetWriting", v).commit() }
+    /** ID, выданные новым строкам таблицы до её успешной записи (JSON { sheet, ids }) */
+    var sheetNewIds: String
+        get() = p.getString("sheetNewIds", "")!!
+        set(v) { p.edit().putString("sheetNewIds", v).commit() }
+    /** «id таблицы|часовой пояс», в котором она записана в последний раз */
+    var sheetTz: String
+        get() = p.getString("sheetTz", "")!!
+        set(v) = p.edit().putString("sheetTz", v).apply()
+
     /** В приложении есть изменения, ещё не отправленные в таблицу */
     var dirty: Boolean
         get() = p.getBoolean("dirty", false)

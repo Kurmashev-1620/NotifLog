@@ -22,7 +22,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         }
         val r = GoogleSync.run(applicationContext)
         return when {
-            r.ok || r.needSignIn -> Result.success()
+            r.ok || r.needSignIn || r.blocked -> Result.success()
             runAttemptCount < 3 -> Result.retry()
             else -> Result.failure()
         }
