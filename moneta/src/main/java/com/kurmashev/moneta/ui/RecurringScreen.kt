@@ -30,6 +30,25 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+/** «Записать»: блокировка повторного нажатия, вопрос о курсе. Возвращает действие для кнопки */
+@Composable
+private fun rememberRecord(): (RecurringEntity) -> Unit {
+    val scope = rememberCoroutineScope()
+    val busy = remember { mutableSetOf<String>() }
+    var ask by remember { mutableStateOf<RateAsk?>(null) }
+    ask?.let { a -> RateAskDialog(a) { ask = null } }
+    fun go(r: RecurringEntity, rate: Double?) {
+        if (!busy.add(r.id)) return
+        scope.launch {
+            try {
+                if (Recurring.record(MonetaApp.dao, r, manualRate = rate) == Recurring.Recorded.NO_RATE)
+                    ask = RateAsk(r.currency, MonetaApp.instance.prefs.baseCurrency) { go(r, it) }
+            } finally { busy.remove(r.id) }
+        }
+    }
+    return { r -> go(r, null) }
+}
+
 private val DF = SimpleDateFormat("d MMMM", Locale("ru"))
 
 /** Регулярные платежи и доходы: аренда, связь, подписки, зарплата */
@@ -44,9 +63,12 @@ fun RecurringScreen(onBack: () -> Unit) {
     var edit by remember { mutableStateOf<RecurringEntity?>(null) }
     var creating by remember { mutableStateOf<Recurring.Suggestion?>(null) }
     var newOne by remember { mutableStateOf(false) }
+    val record = rememberRecord()
+    val rates by Store.rates.collectAsState()
     val suggestions = remember(ops, list) { Recurring.suggest(ops, list) }
     val monthly = list.filter { it.type == OpType.EXPENSE }.sumOf { r ->
-        val k = if (r.currency == base) 1.0 else (ops.firstOrNull { it.currency == r.currency }?.let { o -> o.amountBase / o.amount } ?: 1.0)
+        val k = if (r.currency == base) 1.0 else (ops.firstOrNull { it.currency == r.currency }?.takeIf { it.amount != 0.0 }?.let { o -> o.amountBase / o.amount }
+            ?: Rates.convertLatest(rates, 1.0, r.currency, base) ?: 0.0)   // без курса в «≈» не входит: 100 $ — не 100 ₸
         Recurring.perMonth(r) * k
     }
 
@@ -76,7 +98,7 @@ fun RecurringScreen(onBack: () -> Unit) {
                                 color = if (r.type == OpType.INCOME) C.Income else C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
                         if (due) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button({ scope.launch { Recurring.record(dao, r) } }, colors = ButtonDefaults.buttonColors(containerColor = C.Gold, contentColor = C.OnAccent),
+                            Button({ record(r) }, colors = ButtonDefaults.buttonColors(containerColor = C.Gold, contentColor = C.OnAccent),
                                 shape = RoundedCornerShape(12.dp)) { Text(if (r.type == OpType.INCOME) "Получено — записать" else "Оплачено — записать") }
                             OutlinedButton({ scope.launch { Recurring.skip(dao, r) } }, shape = RoundedCornerShape(12.dp)) { Text("Пропустить", color = C.Text) }
                         }
@@ -203,6 +225,7 @@ fun DueRecurringBanner(onOpen: () -> Unit) {
     if (due.isEmpty()) return
     val dao = MonetaApp.dao
     val scope = rememberCoroutineScope()
+    val record = rememberRecord()
     Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp))
         .background(C.Gold.copy(alpha = 0.12f)).padding(12.dp)) {
         Text("Ожидают подтверждения", color = C.Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
@@ -212,7 +235,7 @@ fun DueRecurringBanner(onOpen: () -> Unit) {
                 Text("${r.name} · ${money(r.amount, r.currency)}", color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("Записать", color = C.Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { scope.launch { Recurring.record(dao, r) } }.padding(6.dp))
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { record(r) }.padding(6.dp))
                 Text("Пропустить", color = C.Dim, fontSize = 13.sp,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { scope.launch { Recurring.skip(dao, r) } }.padding(6.dp))
             }
