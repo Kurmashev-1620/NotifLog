@@ -53,14 +53,7 @@ fun BudgetsScreen(onBack: () -> Unit) {
     val without = roots.filter { r -> monthly.none { it.categoryId == r.id } }.sortedByDescending { spentByCat[it.id] ?: 0.0 }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(C.Header)
-                .statusBarsPadding().padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-            Text("Бюджеты на месяц", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        }
+        ZeniTop("Бюджеты на месяц", onBack = onBack)
         LazyColumn(contentPadding = listPadding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 val s = states[null]

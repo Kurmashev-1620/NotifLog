@@ -278,7 +278,7 @@ fun AddScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onDone) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
                     Text(if (editing != null) "Изменение операции" else if (copyId != null) "Повтор операции" else "Новая операция", color = C.Text,
-                        fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     editing?.let { e -> if (onRepeat != null && QuickInput.canRepeat(e)) IconButton({
                         // повторяется сохранённая операция — несохранённые правки молча не теряем
                         val dirty = type != e.type || categoryId != e.categoryId || accountId != e.accountId || date != e.date ||
@@ -571,13 +571,11 @@ fun AddScreen(
             // закреплённая нижняя область: своя подложка и линия, системные отступы и клавиатура
             Column(Modifier.fillMaxWidth().background(C.Bg).navigationBarsPadding().imePadding()) {
                 HorizontalDivider(color = ZC.Divider, thickness = 1.dp)
-                Button(
+                ZMainButton(
                     onClick = { save() },
                     enabled = !saving,
-                    colors = ButtonDefaults.buttonColors(containerColor = if (ready) C.Gold else C.Gold.copy(alpha = 0.45f), contentColor = C.OnAccent,
-                        disabledContainerColor = C.Gold.copy(alpha = 0.45f), disabledContentColor = C.OnAccent),
-                    shape = RoundedCornerShape(28.dp),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Z.gutter, vertical = 10.dp).height(Z.button)
+                    container = if (ready) C.Gold else C.Gold.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Z.gutter, vertical = 10.dp)
                 ) { Text(if (editing != null) "Сохранить" else "Добавить", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
@@ -709,7 +707,7 @@ private fun CategoryPicker(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-                if (query == null) Text("Выбрать категорию", color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+                if (query == null) Text("Выбрать категорию", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f))
                 else BasicField(query!!, { query = it }, "Поиск", Modifier.weight(1f))
                 IconButton({ query = if (query == null) "" else null }) {
@@ -743,7 +741,7 @@ fun CalculatorDialog(initial: String, onClose: () -> Unit, onResult: (Double) ->
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClose) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-                Text("Калькулятор", color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                Text("Калькулятор", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.weight(1f))
             Text(e.ifEmpty { "0" }, color = C.Dim, fontSize = 26.sp, textAlign = TextAlign.End, maxLines = 2,

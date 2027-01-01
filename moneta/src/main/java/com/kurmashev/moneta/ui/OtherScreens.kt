@@ -514,7 +514,7 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
                 BasicField(name, { name = it }, "Название (Kaspi Gold, Наличные…)")
                 Spacer(Modifier.height(8.dp))
                 Box {
-                    OutlinedButton({ curMenu = true }) { Text("Валюта: ${cur} ${symbol(cur)}", color = C.Text) }
+                    ZPickButton({ curMenu = true }) { Text("Валюта: ${cur} ${symbol(cur)}", color = C.Text) }
                     DropdownMenu(curMenu, { curMenu = false }) {
                         CURRENCIES.forEach { c ->
                             DropdownMenuItem(text = { Text("${c.code} ${c.symbol} · ${c.name}") }, onClick = { cur = c.code; curMenu = false })
@@ -524,7 +524,7 @@ fun AccountDialog(acc: AccountEntity?, base: String, onClose: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 // Тип счёта — выбирает владелец; на суммы и знак баланса не влияет
                 Box {
-                    OutlinedButton({ kindMenu = true }) { Text("Тип счёта: ${AccountKind.label(kind)}", color = if (kind.isEmpty()) C.Dim else C.Text) }
+                    ZPickButton({ kindMenu = true }) { Text("Тип счёта: ${AccountKind.label(kind)}", color = if (kind.isEmpty()) C.Dim else C.Text) }
                     DropdownMenu(kindMenu, { kindMenu = false }) {
                         DropdownMenuItem(text = { Text("Не указан", color = C.Dim) }, onClick = { kind = AccountKind.NONE; kindMenu = false })
                         AccountKind.ALL.forEach { (k, l) -> DropdownMenuItem(text = { Text(l) }, onClick = { kind = k; kindMenu = false }) }

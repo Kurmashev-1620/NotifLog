@@ -169,13 +169,13 @@ fun ScanScreen(onOpen: (String) -> Unit, onDups: () -> Unit = {}) {
             if (key.isEmpty()) item { KeySetup { key = it } }
             else {
                 item {
-                    Button({ startScan() }, Modifier.fillMaxWidth().height(64.dp), shape = RoundedCornerShape(18.dp)) {
+                    ZMainButton({ startScan() }, Modifier.fillMaxWidth().height(64.dp)) {
                         Icon(Icons.Filled.DocumentScanner, null); Spacer(Modifier.width(10.dp))
                         Text("Сканировать чек", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 item {
-                    OutlinedButton({ galleryLauncher.launch("image/*") }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                    ZSoftButton({ galleryLauncher.launch("image/*") }, Modifier.fillMaxWidth()) {
                         Icon(Icons.Filled.Image, null, tint = C.Mint); Spacer(Modifier.width(8.dp))
                         Text("Фото или скриншот из галереи", color = C.Text)
                     }
@@ -282,15 +282,15 @@ private fun KeySetup(onSaved: (String) -> Unit) {
             color = C.Dim, fontSize = 14.sp
         )
         Spacer(Modifier.height(8.dp))
-        OutlinedButton({ ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) }) {
+        ZSoftButton({ ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) }) {
             Text("Открыть aistudio.google.com", color = C.Mint)
         }
         Spacer(Modifier.height(8.dp))
         BasicField(k, { k = it }, "Ключ Gemini API (AIza…)", Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
-        Button({ if (k.isNotBlank()) { MonetaApp.instance.prefs.geminiKey = k; onSaved(k.trim())
+        ZMainButton({ if (k.isNotBlank()) { MonetaApp.instance.prefs.geminiKey = k; onSaved(k.trim())
             ReceiptQueue.scope.launch { ReceiptQueue.kick(MonetaApp.instance) } } },
-            Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Сохранить ключ") }
+            Modifier.fillMaxWidth()) { Text("Сохранить ключ") }
         // Onboarding 2.0: пошаговый помощник с проверкой ключа (понятные причины, если ключ не подходит)
         TextButton({ ZeniActivity.pendingRoute.value = "setup/${com.kurmashev.moneta.data.Setup.GEMINI}" },
             Modifier.fillMaxWidth()) { Text("Пошаговая настройка с проверкой ключа", color = C.Gold) }
@@ -404,14 +404,7 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onOpenReceipt: (Str
     var confirmDelete by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                .background(C.Header).statusBarsPadding().padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-            Text(rec?.store?.ifBlank { null } ?: "Чек", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        ZeniTop(rec?.store?.ifBlank { null } ?: "Чек", onBack = onBack) {
             if (rec != null) IconButton({ confirmDelete = true }) { Icon(Icons.Filled.DeleteOutline, "Удалить", tint = C.Expense) }
         }
         when {
@@ -432,8 +425,8 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onOpenReceipt: (Str
                     color = C.Dim, fontSize = 12.sp)
                 Text("Можно закрыть этот экран и даже приложение — когда чек распознается, придёт уведомление.", color = C.Dim, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ ReceiptQueue.scope.launch { ReceiptQueue.cancel(ctx.applicationContext, rec.id) } }) { Text("Остановить", color = C.Text) }
-                    OutlinedButton({ ReceiptQueue.scope.launch { ReceiptQueue.cancel(ctx.applicationContext, rec.id) }; manual = true }) {
+                    ZSoftButton({ ReceiptQueue.scope.launch { ReceiptQueue.cancel(ctx.applicationContext, rec.id) } }) { Text("Остановить", color = C.Text) }
+                    ZSoftButton({ ReceiptQueue.scope.launch { ReceiptQueue.cancel(ctx.applicationContext, rec.id) }; manual = true }) {
                         Text("Заполнить вручную", color = C.Text)
                     }
                 }
@@ -444,8 +437,8 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onOpenReceipt: (Str
                 Text(rec.error.ifBlank { "Неизвестная ошибка" }, color = C.Text, fontSize = 15.sp)
                 Text("Фото сохранено. Попыток: ${rec.attempts}${if (rec.model.isNotBlank()) " · модель ${rec.model}" else ""}", color = C.Dim, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ ReceiptQueue.scope.launch { ReceiptQueue.retry(ctx.applicationContext, rec.id) } }, Modifier.weight(1f)) { Text("Повторить") }
-                    OutlinedButton({ manual = true }, Modifier.weight(1f)) { Text("Вручную", color = C.Text) }
+                    ZMainButton({ ReceiptQueue.scope.launch { ReceiptQueue.retry(ctx.applicationContext, rec.id) } }, Modifier.weight(1f)) { Text("Повторить") }
+                    ZSoftButton({ manual = true }, Modifier.weight(1f)) { Text("Вручную", color = C.Text) }
                 }
                 Photo(rec)
             }
@@ -457,12 +450,12 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onOpenReceipt: (Str
                     (if (it.total > 0) " на ${money(it.total, it.currency)}" else "") + "." } ?: rec.error, color = C.Text, fontSize = 15.sp)
                 Text("Пока вы не решите, снимок не отправляется в Gemini — ни сейчас, ни при следующем запуске.", color = C.Dim, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ ReceiptQueue.scope.launch { ReceiptQueue.release(ctx.applicationContext, rec.id) } }, Modifier.weight(1f)) { Text("Распознать") }
-                    OutlinedButton({ manual = true }, Modifier.weight(1f)) { Text("Вручную", color = C.Text) }
+                    ZMainButton({ ReceiptQueue.scope.launch { ReceiptQueue.release(ctx.applicationContext, rec.id) } }, Modifier.weight(1f)) { Text("Распознать") }
+                    ZSoftButton({ manual = true }, Modifier.weight(1f)) { Text("Вручную", color = C.Text) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    other?.let { o -> OutlinedButton({ onOpenReceipt(o.id) }, Modifier.weight(1f)) { Text("Открыть похожий", color = C.Text) } }
-                    OutlinedButton({ ReceiptQueue.scope.launch { ReceiptQueue.discard(ctx.applicationContext, rec.id) }; onBack() }, Modifier.weight(1f)) {
+                    other?.let { o -> ZSoftButton({ onOpenReceipt(o.id) }, Modifier.weight(1f)) { Text("Открыть похожий", color = C.Text) } }
+                    ZSoftButton({ ReceiptQueue.scope.launch { ReceiptQueue.discard(ctx.applicationContext, rec.id) }; onBack() }, Modifier.weight(1f)) {
                         Text("Не нужен", color = C.Expense) }
                 }
                 Photo(rec)
@@ -820,7 +813,7 @@ private fun SavedReceipt(r: ReceiptEntity, onEdit: (String) -> Unit, onOpenRecei
                 BasicField(sum, { sum = it }, "Сумма, ${symbol(opsCur)}", Modifier.weight(2f))
             }
             Box(Modifier.padding(top = 8.dp)) {
-                OutlinedButton({ catMenu = true }) { Text("Категория: " + (cats.firstOrNull { it.id == catId }?.let { fullName(it, cats) } ?: "выбрать"), color = C.Text) }
+                ZPickButton({ catMenu = true }) { Text("Категория: " + (cats.firstOrNull { it.id == catId }?.let { fullName(it, cats) } ?: "выбрать"), color = C.Text) }
                 DropdownMenu(catMenu, { catMenu = false }) {
                     expense.forEach { c -> DropdownMenuItem(text = { Text(fullName(c, cats)) }, onClick = { catId = c.id; catMenu = false }) }
                 }
@@ -1336,15 +1329,15 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                     if (curNow.isNotEmpty() && !com.kurmashev.moneta.receipt.Currency.isIso(curNow)) Text("«$curNow» — не код валюты ISO 4217", color = ZC.Warn, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val cal = Calendar.getInstance().apply { timeInMillis = date }
-                        OutlinedButton({
+                        ZPickButton({
                             DatePickerDialog(ctx, { _, y, mo, d -> date = Calendar.getInstance().apply { timeInMillis = date; set(y, mo, d) }.timeInMillis },
                                 cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
-                        }, Modifier.weight(1f)) {
+                        }, Modifier.weight(1f), arrow = false) {
                             Icon(Icons.Filled.CalendarMonth, null, tint = C.Mint); Spacer(Modifier.width(6.dp))
                             Text(dayTitle(date).substringBefore(","), color = C.Text, maxLines = 1)
                         }
                         Box(Modifier.weight(1f)) {
-                            OutlinedButton({ accMenu = true }, Modifier.fillMaxWidth(), enabled = linkTo == null) {
+                            ZPickButton({ accMenu = true }, Modifier.fillMaxWidth(), enabled = linkTo == null) {
                                 Text(if (linkTo != null) "счёт из уведомления" else account?.let { "${it.name} · ${symbol(it.currency)}" } ?: "Счёт?", color = C.Text, maxLines = 1)
                             }
                             DropdownMenu(accMenu, { accMenu = false }) {
@@ -1682,10 +1675,10 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                 color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
         }
         Row(Modifier.fillMaxWidth().background(C.Card).navigationBarsPadding().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (r.status != ReceiptStatus.REJECTED) OutlinedButton({ ReceiptQueue.scope.launch { ReceiptSaver.reject(r.id) }; onDone() },
-                Modifier.height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("Отклонить", color = C.Dim) }
-            OutlinedButton(onDone, Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("Позже", color = C.Text) }
-            Button({ save() }, Modifier.weight(1f).height(52.dp), enabled = !saving && lines.isNotEmpty(), shape = RoundedCornerShape(14.dp)) {
+            if (r.status != ReceiptStatus.REJECTED) ZSoftButton({ ReceiptQueue.scope.launch { ReceiptSaver.reject(r.id) }; onDone() },
+                Modifier) { Text("Отклонить", color = C.Dim) }
+            ZSoftButton(onDone, Modifier.weight(1f)) { Text("Позже", color = C.Text) }
+            ZMainButton({ save() }, Modifier.weight(1f), enabled = !saving && lines.isNotEmpty()) {
                 Text(if (linkTo != null || mergeId != null) "Привязать" else "Сохранить", fontWeight = FontWeight.SemiBold)
             }
         }
@@ -1845,7 +1838,7 @@ private fun ItemDialog(item: ReceiptItem, categories: List<String>, onDelete: ()
                 BasicField(sum, { sum = it }, "Сумма позиции", Modifier.fillMaxWidth())
                 if (evalExpr(sum) == null && (tried || sum.isNotBlank())) FieldError(if (sum.isBlank()) "Введите сумму" else "Проверьте сумму")
                 Box {
-                    OutlinedButton({ menu = true }, Modifier.fillMaxWidth()) { Text("Категория: $cat", color = C.Text) }
+                    ZPickButton({ menu = true }, Modifier.fillMaxWidth()) { Text("Категория: $cat", color = C.Text) }
                     DropdownMenu(menu, { menu = false }) { categories.forEach { c -> DropdownMenuItem(text = { Text(c) }, onClick = { cat = c; menu = false }) } }
                 }
             }

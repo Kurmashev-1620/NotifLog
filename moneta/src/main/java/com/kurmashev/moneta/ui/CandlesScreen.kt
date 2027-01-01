@@ -104,15 +104,7 @@ fun CandlesScreen(onBack: () -> Unit) {
     val upNow = last?.up ?: true
 
     Column(Modifier.fillMaxSize().background(C.Bg)) {
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-            // заголовок занимает остаток ширины и сокращается сам — переключатель валют всегда в одну строку
-            Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text("CAPITAL/$cur", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text("остатки + доходы − расходы, по курсу дня", color = C.Dim, fontSize = 12.sp, maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
+        ZeniTop("CAPITAL/$cur", "остатки + доходы − расходы, по курсу дня", onBack) {
             // валюта графика
             Row(Modifier.clip(RoundedCornerShape(10.dp)).background(C.Card).padding(3.dp)) {
                 listOf(base, "USD").distinct().forEach { c ->

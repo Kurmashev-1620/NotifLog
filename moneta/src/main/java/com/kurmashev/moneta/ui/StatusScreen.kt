@@ -165,10 +165,7 @@ fun StatusScreen(onBack: () -> Unit, onFix: (Target) -> Unit = {}, onWizard: (In
 
     val bgAnchor = rememberBackdropAnchor()
     Column(Modifier.fillMaxSize().backdropRoot(bgAnchor)) {
-        Row(Modifier.fillMaxWidth().background(C.Header).statusBarsPadding().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-            Text("ZENI Status", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        }
+        ZeniTop("ZENI Status", onBack = onBack)
         val scroll = rememberScrollState()
         Column(Modifier.fillMaxSize().backdropList(bgAnchor, scroll).verticalScroll(scroll).navigationBarsPadding().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {

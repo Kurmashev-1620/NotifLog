@@ -56,14 +56,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Шапка вспомогательных экранов ZENI: «назад», заголовок и необязательная кнопка справа */
+/** Единая шапка экранов ZENI: «назад», заголовок, под ним пояснение и необязательное действие справа */
 @Composable
 internal fun ZeniTop(title: String, sub: String? = null, onBack: () -> Unit, action: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().background(C.Header).statusBarsPadding().heightIn(min = Z.header).padding(end = 8.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-        Column(Modifier.weight(1f)) {
-            if (sub != null) Text(sub.uppercase(), color = C.Dim, fontSize = 11.sp, letterSpacing = 0.6.sp)
-            Text(title, color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(title, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub != null) Text(sub, color = C.Dim, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         action?.invoke()
     }

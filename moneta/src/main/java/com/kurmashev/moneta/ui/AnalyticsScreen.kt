@@ -45,10 +45,7 @@ fun AnalyticsScreen(onBack: () -> Unit) {
     val prevName = if ((view?.ptype ?: ptype) == PeriodType.MONTH) "прошлым месяцем" else "прошлым годом"
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().background(C.Header).statusBarsPadding().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-            Text("Аналитика", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        }
+        ZeniTop("Аналитика", onBack = onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp)) {
             Row(Modifier.clip(RoundedCornerShape(12.dp)).background(C.Card).padding(3.dp)) {
                 TypeChip("Месяц", ptype == PeriodType.MONTH) { ptype = PeriodType.MONTH; offset = 0 }

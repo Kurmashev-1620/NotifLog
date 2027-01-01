@@ -88,11 +88,7 @@ fun TripScreen(onBack: () -> Unit, onEdit: (String) -> Unit, onRepeat: ((String)
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(C.Header)
-            .statusBarsPadding().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-            Text("Путешествия", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        }
+        ZeniTop("Путешествия", onBack = onBack)
         LazyColumn(contentPadding = listPadding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Card).padding(18.dp),
@@ -179,7 +175,7 @@ private fun TripDetail(t: TripEntity, onBack: () -> Unit, onEdit: (String) -> Un
             .statusBarsPadding().padding(bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-                Text("${flagOf(t)}  ${t.name}", color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
+                Text("${flagOf(t)}  ${t.name}", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text("${tripDates(t)} · ${s.days} дн.", color = C.Dim, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
@@ -337,8 +333,8 @@ private fun TripDatesDialog(t: TripEntity, onClose: () -> Unit) {
     AlertDialog(onDismissRequest = onClose, containerColor = C.Sheet,
         title = { Text("Даты путешествия", color = C.Text) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ pickDay(ctx, start) { start = it } }, Modifier.fillMaxWidth()) { Text("Начало: " + SimpleDateFormat("dd.MM.yyyy", Locale("ru")).format(Date(start)), color = C.Text) }
-            OutlinedButton({ pickDay(ctx, end ?: maxOf(start, today)) { end = it } }, Modifier.fillMaxWidth()) {
+            ZPickButton({ pickDay(ctx, start) { start = it } }, Modifier.fillMaxWidth(), arrow = false) { Text("Начало: " + SimpleDateFormat("dd.MM.yyyy", Locale("ru")).format(Date(start)), color = C.Text) }
+            ZPickButton({ pickDay(ctx, end ?: maxOf(start, today)) { end = it } }, Modifier.fillMaxWidth(), arrow = false) {
                 Text("Завершение: " + (end?.let { SimpleDateFormat("dd.MM.yyyy", Locale("ru")).format(Date(it)) } ?: "не указано"), color = C.Text) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (start > today) Text("Начать сегодня", color = C.Gold, fontSize = 13.sp, modifier = Modifier.clickable { start = today }.padding(6.dp))
@@ -475,13 +471,7 @@ private fun AttachOps(t: TripEntity, onClose: () -> Unit) {
 
     BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize().imePadding()) {
-        Row(Modifier.fillMaxWidth().background(C.Header).statusBarsPadding().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClose) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-            Column(Modifier.weight(1f)) {
-                Text("Добавить существующие операции", color = C.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text("в «${t.name}»", color = C.Dim, fontSize = 12.sp)
-            }
-        }
+        ZeniTop("Добавить операции", "в «${t.name}»", onBack = onClose)
         Column(Modifier.padding(horizontal = 12.dp)) {
             BasicField(query, { query = it }, "Комментарий, продавец, категория", Modifier.fillMaxWidth().padding(top = 8.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -596,7 +586,7 @@ private fun NewTripDialog(onClose: () -> Unit, onCreated: (String) -> Unit) {
                     BasicField(otherName, { otherName = it }, "Страна", Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
                     Box {
-                        OutlinedButton({ curMenu = true }) { Text("Валюта: $otherCur ${symbol(otherCur)}", color = C.Text) }
+                        ZPickButton({ curMenu = true }) { Text("Валюта: $otherCur ${symbol(otherCur)}", color = C.Text) }
                         DropdownMenu(curMenu, { curMenu = false }) {
                             CURRENCIES.forEach { k -> DropdownMenuItem(text = { Text("${k.code} ${k.symbol} · ${k.name}") }, onClick = { otherCur = k.code; curMenu = false }) }
                         }
@@ -605,8 +595,8 @@ private fun NewTripDialog(onClose: () -> Unit, onCreated: (String) -> Unit) {
             } else Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 BasicField(name, { name = it }, "Название путешествия", Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ pickDay(ctx, start) { start = it; if (end < it) end = it } }, Modifier.weight(1f)) { Text(fmt.format(Date(start)), color = C.Text, maxLines = 1) }
-                    OutlinedButton({ pickDay(ctx, end) { end = maxOf(it, start) } }, Modifier.weight(1f)) { Text(fmt.format(Date(end)), color = C.Text, maxLines = 1) }
+                    ZPickButton({ pickDay(ctx, start) { start = it; if (end < it) end = it } }, Modifier.weight(1f), arrow = false) { Text(fmt.format(Date(start)), color = C.Text, maxLines = 1) }
+                    ZPickButton({ pickDay(ctx, end) { end = maxOf(it, start) } }, Modifier.weight(1f), arrow = false) { Text(fmt.format(Date(end)), color = C.Text, maxLines = 1) }
                 }
                 Text("${((end - start) / 86_400_000L + 1)} календарных дней", color = C.Gold, fontSize = 13.sp)
                 BasicField(budget, { budget = it }, "Бюджет, ${symbol(base)} (необязательно)", Modifier.fillMaxWidth())

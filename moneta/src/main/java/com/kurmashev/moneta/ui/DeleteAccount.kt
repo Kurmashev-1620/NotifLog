@@ -97,7 +97,7 @@ fun DeleteAccountFlow(acc: AccountEntity, onCancel: () -> Unit, onDeleted: () ->
                 }
             },
             confirmButton = { TextButton({ step = 2 }) { Text("Продолжить", color = C.Expense) } },
-            dismissButton = { Button(onCancel, colors = ButtonDefaults.buttonColors(containerColor = C.CardHi, contentColor = C.Text)) { Text("Не удалять") } }
+            dismissButton = { ZSoftButton(onCancel) { Text("Не удалять") } }
         )
         // ---- 2. Ползунок ----
         2 -> AlertDialog(

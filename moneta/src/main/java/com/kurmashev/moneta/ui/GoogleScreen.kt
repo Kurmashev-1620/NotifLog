@@ -130,14 +130,7 @@ fun GoogleScreen(onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                .background(C.Header).statusBarsPadding().padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-            Text("Google Таблица и копии", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        }
+        ZeniTop("Google Таблица и копии", onBack = onBack)
 
         LazyColumn(contentPadding = listPadding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!on) {
@@ -155,9 +148,9 @@ fun GoogleScreen(onBack: () -> Unit) {
                             "счета и их порядок, категории, магазины и правила, чеки, оформление и настройки. Удалили таблицу — она создастся заново.")
                 }
                 item {
-                    Button(
+                    ZMainButton(
                         onClick = { signIn() }, enabled = busy == null,
-                        modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp)
+                        modifier = Modifier.fillMaxWidth()
                     ) { Icon(Icons.Filled.Login, null); Spacer(Modifier.width(8.dp)); Text("Войти через Google", fontSize = 16.sp) }
                 }
             } else {
@@ -207,22 +200,22 @@ fun GoogleScreen(onBack: () -> Unit) {
                 }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
+                        ZMainButton(
                             onClick = {
                                 scope.launch {
                                     val t = GoogleAuth.silentToken(ctx)
                                     if (t == null) signIn() else sync(t)
                                 }
                             },
-                            enabled = busy == null, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(14.dp)
+                            enabled = busy == null, modifier = Modifier.weight(1f)
                         ) { Icon(Icons.Filled.Sync, null); Spacer(Modifier.width(6.dp)); Text("Синхронизировать") }
-                        OutlinedButton(
+                        ZSoftButton(
                             onClick = {
                                 val url = prefs.sheetUrl
                                 if (url.isNotEmpty()) ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                                 else message = "Таблица появится после первой синхронизации"
                             },
-                            modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(14.dp)
+                            modifier = Modifier.weight(1f)
                         ) { Icon(Icons.Filled.TableChart, null, tint = C.Mint); Spacer(Modifier.width(6.dp)); Text("Открыть", color = C.Text) }
                     }
                 }
@@ -243,12 +236,12 @@ fun GoogleScreen(onBack: () -> Unit) {
                             "телефон: вернутся счета и их порядок, категории, чеки, товары и магазины, оформление и настройки.",
                             color = C.Dim, fontSize = 13.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton({
+                            ZSoftButton({
                                 scope.launch { val t = GoogleAuth.silentToken(ctx); if (t == null) signIn() else sync(t, backupNow = true) }
-                            }, Modifier.weight(1f), enabled = busy == null, shape = RoundedCornerShape(14.dp)) {
+                            }, Modifier.weight(1f), enabled = busy == null) {
                                 Text("Сделать сейчас", color = C.Text)
                             }
-                            OutlinedButton({ restoreChoice = true }, Modifier.weight(1f), enabled = busy == null, shape = RoundedCornerShape(14.dp)) {
+                            ZSoftButton({ restoreChoice = true }, Modifier.weight(1f), enabled = busy == null) {
                                 Text("Восстановить", color = C.Text)
                             }
                         }
@@ -367,13 +360,13 @@ fun GoogleScreen(onBack: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Перед восстановлением текущие данные телефона сохранятся на Диске отдельной копией.", color = C.Dim, fontSize = 13.sp)
-                OutlinedButton({ restoreChoice = false; loadBackups() }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                ZPickButton({ restoreChoice = false; loadBackups() }, Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth()) {
                         Text("С Google Диска", color = C.Text)
                         Text("выбрать дату копии", color = C.Dim, fontSize = 12.sp)
                     }
                 }
-                OutlinedButton({ restoreChoice = false; tableAsk = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                ZPickButton({ restoreChoice = false; tableAsk = true }, Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth()) {
                         Text("Из Google Таблицы", color = C.Text)
                         Text("последняя копия из скрытого листа", color = C.Dim, fontSize = 12.sp)

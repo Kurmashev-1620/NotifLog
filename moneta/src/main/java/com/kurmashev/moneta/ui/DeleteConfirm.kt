@@ -133,18 +133,16 @@ fun DeleteOperationDialog(info: DeletePreview.Info, onDismiss: () -> Unit, onCon
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = { if (!busy) onDismiss() }, enabled = !busy, modifier = Modifier.weight(1f).height(52.dp),
-                    shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = C.Sheet, contentColor = C.Text)) {
+                ZSoftButton(onClick = { if (!busy) onDismiss() }, enabled = !busy, modifier = Modifier.weight(1f)) {
                     Text("Отмена", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Button(onClick = {
-                    if (busy) return@Button
+                ZMainButton(onClick = {
+                    if (busy) return@ZMainButton
                     busy = true
                     Haptic.success(view)                       // системный отклик: выключен в настройках телефона — не сработает
                     scope.launch { try { onConfirm() } finally { onDismiss() } }
-                }, enabled = !busy, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = red, contentColor = Color.White,
-                        disabledContainerColor = red.copy(alpha = 0.5f), disabledContentColor = Color.White)) {
+                }, enabled = !busy, modifier = Modifier.weight(1f),
+                    container = red, onContainer = Color.White) {
                     Text("Удалить", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
             }

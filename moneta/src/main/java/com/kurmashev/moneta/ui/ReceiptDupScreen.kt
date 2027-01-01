@@ -57,10 +57,7 @@ fun ReceiptDupScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
 
     Column(Modifier.fillMaxSize().background(C.Bg)) {
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-            Text("Возможные дубликаты", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        }
+        ZeniTop("Возможные дубликаты", onBack = onBack)
         if (found == null) { Text("Ищу повторы…", color = C.Dim, fontSize = 14.sp, modifier = Modifier.padding(16.dp)); return@Column }
         if (pairs.isEmpty()) {
             ZeniEmptyState("Повторов не найдено", "Похожие чеки появятся здесь. Пары, отмеченные «разные покупки», больше не показываются, пока чеки не изменятся.")
