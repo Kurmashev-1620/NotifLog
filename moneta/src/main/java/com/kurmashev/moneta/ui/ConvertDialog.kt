@@ -63,10 +63,8 @@ private fun Frame(title: String, sub: String, busy: Boolean, canDo: Boolean, onD
             Text(sub, color = C.Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
             content()
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button({ if (!busy) onDismiss() }, Modifier.weight(1f).height(50.dp), enabled = !busy, shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = C.Sheet, contentColor = C.Text)) { Text("Отмена") }
-                Button(onDo, Modifier.weight(1f).height(50.dp), enabled = canDo && !busy, shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = C.Gold, contentColor = C.OnAccent)) { Text("Изменить", fontWeight = FontWeight.SemiBold) }
+                ZSoftButton({ if (!busy) onDismiss() }, Modifier.weight(1f), enabled = !busy) { Text("Отмена") }
+                ZMainButton(onDo, Modifier.weight(1f), enabled = canDo && !busy) { Text("Изменить", fontWeight = FontWeight.SemiBold) }
             }
         }
     }

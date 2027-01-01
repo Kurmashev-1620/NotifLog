@@ -121,14 +121,7 @@ fun ImportScreen(onBack: () -> Unit) {
     )
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                .background(C.Header).statusBarsPadding().padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-            Text("Импорт", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        }
+        ZeniTop("Импорт", onBack = onBack)
 
         LazyColumn(Modifier.imePadding(), contentPadding = listPadding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
@@ -154,13 +147,13 @@ fun ImportScreen(onBack: () -> Unit) {
                 }
             }
             item {
-                Button(
+                ZMainButton(
                     onClick = {
                         if (replace) confirm = true
                         else picker.launch(XLSX_TYPES)
                     },
                     enabled = status == null,
-                    modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Filled.FileOpen, null); Spacer(Modifier.width(8.dp)); Text("Выбрать файл .xlsx")
                 }
@@ -204,7 +197,7 @@ fun ImportScreen(onBack: () -> Unit) {
                         }
                     }
                     item {
-                        Button(
+                        ZMainButton(
                             onClick = {
                                 scope.launch {
                                     val upd = list.mapNotNull { a ->
@@ -216,7 +209,7 @@ fun ImportScreen(onBack: () -> Unit) {
                                     saved = true
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)
+                            modifier = Modifier.fillMaxWidth()
                         ) { Text("Сохранить остатки") }
                     }
                 }

@@ -82,7 +82,7 @@ internal fun ManualPurchaseScreen(d: CollectionData, onBack: () -> Unit, onSaved
                 val q = storeQuery.trim()
                 val shown = stores.filter { q.isEmpty() || it.name.contains(q, true) || it.key.contains(Merchants.norm(q)) }
                 if (q.isNotEmpty() && stores.none { Merchants.same(it.name, q) }) {
-                    Button({ store = q }, Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                    ZMainButton({ store = q }, Modifier.fillMaxWidth()) {
                         Text("Новый магазин «$q»", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -229,12 +229,12 @@ internal fun ManualPurchaseScreen(d: CollectionData, onBack: () -> Unit, onSaved
             Spacer(Modifier.height(8.dp))
         }
         Row(Modifier.fillMaxWidth().background(C.Card).navigationBarsPadding().padding(12.dp)) {
-            Button({
-                val acc = account ?: run { Toast.makeText(ctx, "Выберите счёт", Toast.LENGTH_SHORT).show(); return@Button }
+            ZMainButton({
+                val acc = account ?: run { Toast.makeText(ctx, "Выберите счёт", Toast.LENGTH_SHORT).show(); return@ZMainButton }
                 val plan = ManualPurchase.Plan(st, null, date, currency, acc, category, lines, linkId)
-                ManualPurchase.problem(plan)?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show(); return@Button }
+                ManualPurchase.problem(plan)?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show(); return@ZMainButton }
                 save(plan)
-            }, Modifier.fillMaxWidth().height(54.dp), enabled = !saving && total > 0, shape = RoundedCornerShape(14.dp)) {
+            }, Modifier.fillMaxWidth(), enabled = !saving && total > 0) {
                 Text(if (linkId != null) "Добавить состав к трате" else "Сохранить покупку", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
         }

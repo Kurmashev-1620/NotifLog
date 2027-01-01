@@ -76,10 +76,7 @@ fun RecurringScreen(onBack: () -> Unit) {
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().background(C.Header).statusBarsPadding().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-                Text("Регулярные платежи", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            }
+            ZeniTop("Регулярные платежи", onBack = onBack)
             LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, Z.fabSafe), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (list.isNotEmpty()) item {
                     Text("Обязательные расходы ≈ ${money(monthly, base)} в месяц", color = C.Dim, fontSize = 13.sp)
@@ -100,9 +97,8 @@ fun RecurringScreen(onBack: () -> Unit) {
                                 color = if (r.type == OpType.INCOME) C.Income else C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
                         if (due) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button({ record(r) }, colors = ButtonDefaults.buttonColors(containerColor = C.Gold, contentColor = C.OnAccent),
-                                shape = RoundedCornerShape(12.dp)) { Text(if (r.type == OpType.INCOME) "Получено — записать" else "Оплачено — записать") }
-                            OutlinedButton({ scope.launch { Recurring.skip(dao, r) } }, shape = RoundedCornerShape(12.dp)) { Text("Пропустить", color = C.Text) }
+                            ZMainButton({ record(r) }, compact = true) { Text(if (r.type == OpType.INCOME) "Получено — записать" else "Оплачено — записать") }
+                            ZSoftButton({ scope.launch { Recurring.skip(dao, r) } }, compact = true) { Text("Пропустить", color = C.Text) }
                         }
                     }
                 }
@@ -181,21 +177,21 @@ private fun RecurringDialog(r: RecurringEntity?, s: Recurring.Suggestion?, onClo
                 if (tried && acc == null) FieldError("Сначала создайте счёт")
                 if (tried && cat == null) FieldError("Нет подходящей категории")
                 Box {
-                    OutlinedButton({ accMenu = true }, Modifier.fillMaxWidth()) { Text("Счёт: ${acc?.name ?: "—"}", color = C.Text); Icon(Icons.Filled.ArrowDropDown, null, tint = C.Dim) }
+                    ZPickButton({ accMenu = true }, Modifier.fillMaxWidth()) { Text("Счёт: ${acc?.name ?: "—"}", color = C.Text) }
                     DropdownMenu(accMenu, { accMenu = false }) { accounts.forEach { a -> DropdownMenuItem(text = { Text(a.name) }, onClick = { accId = a.id; accMenu = false }) } }
                 }
                 Box {
-                    OutlinedButton({ catMenu = true }, Modifier.fillMaxWidth()) { Text("Категория: ${cat?.name ?: "—"}", color = C.Text); Icon(Icons.Filled.ArrowDropDown, null, tint = C.Dim) }
+                    ZPickButton({ catMenu = true }, Modifier.fillMaxWidth()) { Text("Категория: ${cat?.name ?: "—"}", color = C.Text) }
                     DropdownMenu(catMenu, { catMenu = false }) { typeCats.forEach { c -> DropdownMenuItem(text = { Text(c.name) }, onClick = { catId = c.id; catMenu = false }) } }
                 }
                 Row(Modifier.clip(RoundedCornerShape(12.dp)).background(C.CardHi)) {
                     listOf("week" to "Неделя", "month" to "Месяц", "year" to "Год").forEach { (k, l) -> TypeChip(l, period == k) { period = k } }
                 }
-                OutlinedButton({
+                ZPickButton({
                     val c = Calendar.getInstance().apply { timeInMillis = next }
                     DatePickerDialog(ctx, { _, y, m, d -> next = Calendar.getInstance().apply { clear(); set(y, m, d, 12, 0) }.timeInMillis },
                         c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
-                }, Modifier.fillMaxWidth()) { Text("Следующий платёж: ${DF.format(Date(next))}", color = C.Text) }
+                }, Modifier.fillMaxWidth(), arrow = false) { Text("Следующий платёж: ${DF.format(Date(next))}", color = C.Text) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Напомнить в этот день", color = C.Text, modifier = Modifier.weight(1f))
                     Switch(remind, { remind = it }, colors = SwitchDefaults.colors(checkedThumbColor = C.OnAccent, checkedTrackColor = C.Gold))

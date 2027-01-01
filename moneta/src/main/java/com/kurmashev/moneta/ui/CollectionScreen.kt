@@ -229,8 +229,7 @@ internal fun CollectionList(d: CollectionData?, onBack: () -> Unit, onProduct: (
             }
             item(key = "end") { Spacer(Modifier.height(26.dp)) }
         }
-        Button(onBuy, Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp).height(54.dp),
-            shape = RoundedCornerShape(14.dp)) { Text("+  Покупка из коллекции", fontWeight = FontWeight.SemiBold, fontSize = 16.sp) }
+        ZMainButton(onBuy, Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)) { Text("+  Покупка из коллекции", fontWeight = FontWeight.SemiBold, fontSize = 16.sp) }
     }
 }
 

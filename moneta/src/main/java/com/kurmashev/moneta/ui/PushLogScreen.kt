@@ -99,14 +99,7 @@ fun PushLogScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(C.Bg)) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                .background(C.Header).statusBarsPadding().padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-            Text("Журнал уведомлений", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        }
+        ZeniTop("Журнал уведомлений", onBack = onBack)
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             BasicField(query, { query = it }, "Поиск: банк, магазин, сумма, текст", Modifier.fillMaxWidth())
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -187,14 +180,7 @@ fun PushLogCardScreen(id: String, onBack: () -> Unit, onOp: (String) -> Unit, on
     var askFix by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(C.Bg)) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                .background(C.Header).statusBarsPadding().padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-            Text("Уведомление", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        }
+        ZeniTop("Уведомление", onBack = onBack)
         val l = log
         if (l == null) {
             Text("Запись не найдена", color = C.Dim, modifier = Modifier.padding(16.dp))
@@ -283,17 +269,17 @@ fun PushLogCardScreen(id: String, onBack: () -> Unit, onOp: (String) -> Unit, on
             }
 
             // ---- Принято за дубликат или отказ, а это отдельная операция: отправить во «Входящие» ----
-            if (l.inboxId == null && (l.status == PushStatus.DUPLICATE || l.status == PushStatus.REJECTED)) OutlinedButton({
+            if (l.inboxId == null && (l.status == PushStatus.DUPLICATE || l.status == PushStatus.REJECTED)) ZSoftButton({
                 scope.launch {
                     val ok = PushProcessor.reviewAgain(dao, l)
                     Toast.makeText(ctx, if (ok) "Отправлено на проверку: «Уведомления банков» → «Проверить»" else "Не удалось распознать уведомление", Toast.LENGTH_LONG).show()
                 }
-            }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Это отдельная операция — на проверку") }
+            }, Modifier.fillMaxWidth()) { Text("Это отдельная операция — на проверку") }
 
             // ---- Распознать заново ----
-            OutlinedButton({
+            ZSoftButton({
                 scope.launch { reparsed = PushProcessor.reparseLog(dao, l); reparseDone = true }
-            }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+            }, Modifier.fillMaxWidth()) {
                 Icon(Icons.Filled.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Распознать заново")
             }
             if (reparseDone) {
@@ -315,7 +301,7 @@ fun PushLogCardScreen(id: String, onBack: () -> Unit, onOp: (String) -> Unit, on
                         val op = links.filter { it.kind == PushLinkEntity.OP }.mapNotNull { k -> ops.firstOrNull { it.id == k.refId } }.singleOrNull()
                         if (op != null && op.currency == r.parsed.currency && kotlin.math.abs(op.amount - PushProcessor.reparsedAmount(op, r.parsed)) > 0.009) {
                             Spacer(Modifier.height(6.dp))
-                            Button({ askFix = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Исправить операцию") }
+                            ZMainButton({ askFix = true }, Modifier.fillMaxWidth()) { Text("Исправить операцию") }
                             if (askFix) AlertDialog(
                                 onDismissRequest = { askFix = false },
                                 title = { Text("Исправить сумму операции?") },

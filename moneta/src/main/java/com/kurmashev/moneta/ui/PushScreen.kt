@@ -70,14 +70,7 @@ fun PushScreen(onBack: () -> Unit, onJournal: () -> Unit = {}) {
     askRate?.let { a -> RateAskDialog(a) { askRate = null } }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                .background(C.Header).statusBarsPadding().padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-            Text("Уведомления банков", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        }
+        ZeniTop("Уведомления банков", onBack = onBack)
 
         LazyColumn(contentPadding = listPadding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
@@ -97,8 +90,8 @@ fun PushScreen(onBack: () -> Unit, onJournal: () -> Unit = {}) {
                     )
                     if (!access) {
                         Spacer(Modifier.height(10.dp))
-                        Button({ ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
-                            Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Дать доступ") }
+                        ZMainButton({ ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+                            Modifier.fillMaxWidth()) { Text("Дать доступ") }
                         Spacer(Modifier.height(6.dp))
                         Text(
                             "Если переключатель серый («ограниченные настройки»): Настройки → Приложения → ZENI → ⋮ → " +
@@ -299,7 +292,7 @@ private fun InboxCard(
 
     @Composable
     fun AccountButton(label: String, modifier: Modifier) = Box(modifier) {
-        OutlinedButton({ accMenu = true }, Modifier.fillMaxWidth()) {
+        ZPickButton({ accMenu = true }, Modifier.fillMaxWidth()) {
             Text(label + (account?.name ?: "?"), color = if (account == null) C.Gold else C.Text, maxLines = 1)
         }
         DropdownMenu(accMenu, { accMenu = false }) {
@@ -362,7 +355,7 @@ private fun InboxCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 AccountButton(if (incoming) "На: " else "С: ", Modifier.weight(1f))
                 Box(Modifier.weight(1f)) {
-                    OutlinedButton({ otherMenu = true }, Modifier.fillMaxWidth()) {
+                    ZPickButton({ otherMenu = true }, Modifier.fillMaxWidth()) {
                         Text((if (incoming) "С: " else "На: ") + (other?.name ?: "?"), color = if (other == null) C.Gold else C.Text, maxLines = 1)
                     }
                     DropdownMenu(otherMenu, { otherMenu = false }) {
@@ -407,16 +400,16 @@ private fun InboxCard(
             Row(Modifier.padding(top = 8.dp)) {
                 DismissButton()
                 Spacer(Modifier.weight(1f))
-                Button(onClick = {
-                    val acc = account ?: return@Button; val oth = other ?: return@Button
+                ZMainButton(onClick = {
+                    val acc = account ?: return@ZMainButton; val oth = other ?: return@ZMainButton
                     val (from, to) = if (incoming) oth to acc else acc to oth
-                    val amt = accAmount() ?: return@Button
-                    val second = if (from.currency == to.currency) amt else evalExpr(otherAmountText) ?: return@Button
-                    val fee = if (feeText.isBlank()) 0.0 else evalExpr(feeText) ?: return@Button
+                    val amt = accAmount() ?: return@ZMainButton
+                    val second = if (from.currency == to.currency) amt else evalExpr(otherAmountText) ?: return@ZMainButton
+                    val fee = if (feeText.isBlank()) 0.0 else evalExpr(feeText) ?: return@ZMainButton
                     // сумма из уведомления — со стороны того счёта, о котором уведомление
                     val (fromAmt, toAmt) = if (incoming) second to amt else amt to second
                     if (fromAmt > 0 && toAmt > 0 && fee >= 0) onTransfer(from, to, fromAmt, toAmt, fee)
-                }, enabled = account != null && other != null && accAmount() != null, shape = RoundedCornerShape(12.dp)) { Text("Записать перевод") }
+                }, enabled = account != null && other != null && accAmount() != null, compact = true) { Text("Записать перевод") }
             }
             return@Column
         }
@@ -427,17 +420,17 @@ private fun InboxCard(
             Row(Modifier.padding(top = 8.dp)) {
                 DismissButton()
                 Spacer(Modifier.weight(1f))
-                Button(onClick = {
+                ZMainButton(onClick = {
                     val a = accAmount(); val acc = account
                     if (a != null && a > 0 && acc != null) onCash(acc, a)
-                }, enabled = account != null && accAmount() != null, shape = RoundedCornerShape(12.dp)) { Text("Записать внесение") }
+                }, enabled = account != null && accAmount() != null, compact = true) { Text("Записать внесение") }
             }
             return@Column
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AccountButton("", Modifier.weight(1f))
             Box(Modifier.weight(1f)) {
-                OutlinedButton({ catMenu = true }, Modifier.fillMaxWidth()) {
+                ZPickButton({ catMenu = true }, Modifier.fillMaxWidth()) {
                     Text(category?.name ?: "Категория?", color = if (category == null) C.Gold else C.Text, maxLines = 1)
                 }
                 DropdownMenu(catMenu, { catMenu = false }) {
@@ -454,10 +447,10 @@ private fun InboxCard(
             Row(Modifier.padding(top = 8.dp)) {
                 DismissButton()
                 Spacer(Modifier.weight(1f))
-                Button(onClick = {
+                ZMainButton(onClick = {
                     val a = accAmount(); val acc = account; val cat = category
                     if (a != null && a > 0 && acc != null && cat != null) onRefund(a, acc, cat, tripChoice)
-                }, enabled = account != null && category != null && accAmount() != null, shape = RoundedCornerShape(12.dp)) { Text("Записать возврат") }
+                }, enabled = account != null && category != null && accAmount() != null, compact = true) { Text("Записать возврат") }
             }
             return@Column
         }
@@ -478,16 +471,14 @@ private fun InboxCard(
         Row {
             DismissButton()
             Spacer(Modifier.weight(1f))
-            Button(
+            ZMainButton(
                 onClick = {
                     val a = accAmount()
                     val acc = account; val cat = category
-                    val fee = if (!withFee || feeText.isBlank()) 0.0 else evalExpr(feeText)?.takeIf { it >= 0 } ?: return@Button
+                    val fee = if (!withFee || feeText.isBlank()) 0.0 else evalExpr(feeText)?.takeIf { it >= 0 } ?: return@ZMainButton
                     if (a != null && a > 0 && acc != null && cat != null) onSave(type, a, acc, cat, rememberAcc && rule?.accountId == null, tripChoice, fee)
                 },
-                enabled = account != null && category != null && accAmount() != null,
-                shape = RoundedCornerShape(12.dp)
-            ) { Text("Записать") }
+                enabled = account != null && category != null && accAmount() != null, compact = true) { Text("Записать") }
         }
     }
 }

@@ -166,9 +166,8 @@ fun CategoryDialog(
                 Spacer(Modifier.height(8.dp))
                 // Вложенность: только один уровень, у категории с подкатегориями родителя быть не может
                 if (!hasKids) Box {
-                    OutlinedButton({ parentMenu = true }) {
+                    ZPickButton({ parentMenu = true }) {
                         Text(if (parent == null) "Верхний уровень" else "Внутри: ${parent.name}", color = C.Text, maxLines = 1)
-                        Icon(Icons.Filled.ArrowDropDown, null, tint = C.Dim)
                     }
                     DropdownMenu(parentMenu, { parentMenu = false }) {
                         DropdownMenuItem(text = { Text("Верхний уровень") }, onClick = { parentId = null; parentMenu = false })

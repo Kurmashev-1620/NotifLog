@@ -160,11 +160,7 @@ fun AppIconScreen(onBack: () -> Unit) {
     val v = AppIcons.variant(picked)
 
     Column(Modifier.fillMaxSize().background(C.Bg)) {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(C.Header)
-            .statusBarsPadding().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Назад", tint = C.Text) }
-            Text("Иконка приложения", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        }
+        ZeniTop("Иконка приложения", onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Z.gutter, vertical = 12.dp)) {
             // предпросмотр выбранного (ещё не установленного) варианта
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Z.rCard)).background(C.Card).padding(16.dp),

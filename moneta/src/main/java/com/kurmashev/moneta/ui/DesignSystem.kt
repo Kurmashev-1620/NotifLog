@@ -13,6 +13,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -58,6 +60,9 @@ object Z {
     val rChip = 50                // чипы — «таблетка», в процентах
 
     val button = 54.dp            // основные кнопки (52–56)
+    val pick = 48.dp              // поля выбора
+    val buttonCompact = 44.dp     // кнопки внутри карточек
+    val header = 56.dp            // шапка экрана
     val fab = 56.dp
     val icon = 24.dp
     val catIcon = 40.dp           // иконки категорий в списках (40–48)
@@ -172,7 +177,7 @@ fun ZeniButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = t
 fun ZeniSecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null,
                         iconTint: Color = C.Gold, danger: Boolean = false, onClick: () -> Unit) {
     Row(
-        modifier.height(Z.button - 6.dp).clip(RoundedCornerShape(Z.button / 2)).background(ZC.Elevated)
+        modifier.height(Z.button).clip(RoundedCornerShape(Z.button / 2)).background(ZC.Elevated)
             .then(if (danger) Modifier.border(1.dp, C.Expense.copy(alpha = 0.5f), RoundedCornerShape(Z.button / 2)) else Modifier)
             .pressable(enabled, onClick = onClick).padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center
@@ -181,6 +186,41 @@ fun ZeniSecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Bo
         Text(text, color = if (danger) C.Expense else if (enabled) C.Text else ZC.Inactive, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
+
+/*
+ * Кнопки со своим содержимым (иконка, две строки, длинный текст) — того же вида, что ZeniButton и ZeniSecondaryButton.
+ * Экраны не задают форму, высоту и цвет сами: «таблетка», высота не меньше 54 dp (в карточках 44), у пары рядом — одинаковая, растёт с крупным шрифтом.
+ */
+
+/** Главное действие экрана или карточки; container — другой цвет для необратимого (красный) */
+@Composable
+fun ZMainButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, compact: Boolean = false,
+                container: Color = C.Gold, onContainer: Color = C.OnAccent, content: @Composable RowScope.() -> Unit) =
+    androidx.compose.material3.Button(onClick, modifier.heightIn(min = if (compact) Z.buttonCompact else Z.button), enabled = enabled,
+        shape = RoundedCornerShape(Z.button / 2), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = container, contentColor = onContainer,
+            disabledContainerColor = container.copy(alpha = 0.4f), disabledContentColor = onContainer), content = content)
+
+/** Второстепенное действие: графитовая, без обводки */
+@Composable
+fun ZSoftButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, compact: Boolean = false,
+                content: @Composable RowScope.() -> Unit) =
+    androidx.compose.material3.Button(onClick, modifier.heightIn(min = if (compact) Z.buttonCompact else Z.button), enabled = enabled,
+        shape = RoundedCornerShape(Z.button / 2), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = ZC.Elevated, contentColor = C.Text,
+            disabledContainerColor = ZC.Elevated.copy(alpha = 0.5f), disabledContentColor = ZC.Inactive), content = content)
+
+/** Поле выбора (счёт, категория, валюта, дата): форма поля ввода, а не кнопки; arrow — открывается список */
+@Composable
+fun ZPickButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, arrow: Boolean = true,
+                content: @Composable RowScope.() -> Unit) =
+    Row(modifier.heightIn(min = Z.pick).clip(RoundedCornerShape(Z.rField)).background(C.CardHi)
+        .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+        .padding(start = 14.dp, end = if (arrow) 8.dp else 14.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, content = content)
+        if (arrow) Icon(Icons.Filled.ArrowDropDown, null, tint = if (enabled) C.Dim else ZC.Inactive)
+    }
 
 /** Карточка: поверхность #121212, скругление 18 dp */
 @Composable
