@@ -31,7 +31,8 @@ class RenderTmpTest {
     @get:Rule val compose = createComposeRule()
     private fun shot(theme: String, scale: Float) {
         Appearance.themeId = theme; Appearance.fontScale = scale
-        compose.setContent { MonetaTheme { Column(Modifier.testTag("x").fillMaxWidth().background(C.Bg)) {
+        var v: android.view.View? = null
+        compose.setContent { v = androidx.compose.ui.platform.LocalView.current; MonetaTheme { Column(Modifier.testTag("x").fillMaxWidth().background(C.Bg)) {
             ZeniTop("Бюджеты на месяц", onBack = {})
             ZeniTop("CAPITAL/KZT", "остатки + доходы − расходы, по курсу дня", {}) { Text("₸ KZT", color = C.Text, fontSize = 13.sp) }
             ZeniTop("Очень длинное название магазина в чеке", onBack = {}) { IconButton({}) { Icon(Icons.Filled.DeleteOutline, null, tint = C.Expense) } }
@@ -60,7 +61,8 @@ class RenderTmpTest {
                 ZeniButton("Прежняя главная", Modifier.fillMaxWidth()) {}
                 ZeniSecondaryButton("Прежняя вторая", Modifier.fillMaxWidth()) {}
             } } } }
-        val b = compose.onNodeWithTag("x").captureToImage().asAndroidBitmap()
+        compose.waitForIdle(); val vv = v!!; val b = Bitmap.createBitmap(vv.width, vv.height, Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { vv.draw(android.graphics.Canvas(b)) }
         val o = java.io.ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.PNG, 100, o)
         java.util.Base64.getEncoder().encodeToString(o.toByteArray()).chunked(4000).forEachIndexed { i, s -> println("IMG|$theme$scale|$i|$s|") }
         Appearance.themeId = "zeni"; Appearance.fontScale = 1f
