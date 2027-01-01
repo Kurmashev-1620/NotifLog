@@ -90,5 +90,5 @@ dependencies {
 
 // Полный текст ошибки теста в логе сборки (чтобы видеть, что именно не так)
 tasks.withType<Test>().configureEach {
-    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    testLogging { showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
