@@ -424,7 +424,7 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onOpenReceipt: (Str
                     "Запросов к Gemini: ${log.requests}, попыток: ${rec.attempts}\nПоследняя: " + log.trail.substringAfterLast(" | ").replace(" → ", ", "),
                     color = C.Dim, fontSize = 12.sp)
                 Text("Можно закрыть этот экран и даже приложение — когда чек распознается, придёт уведомление.", color = C.Dim, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ZButtonRow {
                     ZSoftButton({ ReceiptQueue.scope.launch { ReceiptQueue.cancel(ctx.applicationContext, rec.id) } }) { Text("Остановить", color = C.Text) }
                     ZSoftButton({ ReceiptQueue.scope.launch { ReceiptQueue.cancel(ctx.applicationContext, rec.id) }; manual = true }) {
                         Text("Заполнить вручную", color = C.Text)
@@ -436,9 +436,9 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onOpenReceipt: (Str
                 Text("Чек не распознан", color = C.Expense, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 Text(rec.error.ifBlank { "Неизвестная ошибка" }, color = C.Text, fontSize = 15.sp)
                 Text("Фото сохранено. Попыток: ${rec.attempts}${if (rec.model.isNotBlank()) " · модель ${rec.model}" else ""}", color = C.Dim, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ZMainButton({ ReceiptQueue.scope.launch { ReceiptQueue.retry(ctx.applicationContext, rec.id) } }, Modifier.weight(1f)) { Text("Повторить") }
-                    ZSoftButton({ manual = true }, Modifier.weight(1f)) { Text("Вручную", color = C.Text) }
+                ZButtonRow {
+                    ZMainButton({ ReceiptQueue.scope.launch { ReceiptQueue.retry(ctx.applicationContext, rec.id) } }) { Text("Повторить") }
+                    ZSoftButton({ manual = true }) { Text("Вручную", color = C.Text) }
                 }
                 Photo(rec)
             }
@@ -449,13 +449,13 @@ fun ReceiptScreen(id: String, onEdit: (String) -> Unit = {}, onOpenReceipt: (Str
                 Text(other?.let { "Снимок почти совпадает с чеком «${it.store.ifBlank { "чек" }}» от ${dayTitle(it.date)}" +
                     (if (it.total > 0) " на ${money(it.total, it.currency)}" else "") + "." } ?: rec.error, color = C.Text, fontSize = 15.sp)
                 Text("Пока вы не решите, снимок не отправляется в Gemini — ни сейчас, ни при следующем запуске.", color = C.Dim, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ZMainButton({ ReceiptQueue.scope.launch { ReceiptQueue.release(ctx.applicationContext, rec.id) } }, Modifier.weight(1f)) { Text("Распознать") }
-                    ZSoftButton({ manual = true }, Modifier.weight(1f)) { Text("Вручную", color = C.Text) }
+                ZButtonRow {
+                    ZMainButton({ ReceiptQueue.scope.launch { ReceiptQueue.release(ctx.applicationContext, rec.id) } }) { Text("Распознать") }
+                    ZSoftButton({ manual = true }) { Text("Вручную", color = C.Text) }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    other?.let { o -> ZSoftButton({ onOpenReceipt(o.id) }, Modifier.weight(1f)) { Text("Открыть похожий", color = C.Text) } }
-                    ZSoftButton({ ReceiptQueue.scope.launch { ReceiptQueue.discard(ctx.applicationContext, rec.id) }; onBack() }, Modifier.weight(1f)) {
+                ZButtonRow {
+                    other?.let { o -> ZSoftButton({ onOpenReceipt(o.id) }) { Text("Открыть похожий", color = C.Text) } }
+                    ZSoftButton({ ReceiptQueue.scope.launch { ReceiptQueue.discard(ctx.applicationContext, rec.id) }; onBack() }) {
                         Text("Не нужен", color = C.Expense) }
                 }
                 Photo(rec)
@@ -1334,7 +1334,7 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
                                 cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
                         }, Modifier.weight(1f), arrow = false) {
                             Icon(Icons.Filled.CalendarMonth, null, tint = C.Mint); Spacer(Modifier.width(6.dp))
-                            Text(dayTitle(date).substringBefore(","), color = C.Text, maxLines = 1)
+                            Text(dayTitle(date).substringBefore(","), color = C.Text)
                         }
                         Box(Modifier.weight(1f)) {
                             ZPickButton({ accMenu = true }, Modifier.fillMaxWidth(), enabled = linkTo == null) {
@@ -1674,11 +1674,10 @@ private fun ReviewReceipt(r: ReceiptEntity, onDone: () -> Unit) {
             Text(if (linkTo != null) "Чек разложит эту трату по товарам — второго списания не будет." else "Чек сохранится отдельной покупкой.",
                 color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
         }
-        Row(Modifier.fillMaxWidth().background(C.Card).navigationBarsPadding().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (r.status != ReceiptStatus.REJECTED) ZSoftButton({ ReceiptQueue.scope.launch { ReceiptSaver.reject(r.id) }; onDone() },
-                Modifier) { Text("Отклонить", color = C.Dim) }
-            ZSoftButton(onDone, Modifier.weight(1f)) { Text("Позже", color = C.Text) }
-            ZMainButton({ save() }, Modifier.weight(1f), enabled = !saving && lines.isNotEmpty()) {
+        ZButtonRow(Modifier.background(C.Card).navigationBarsPadding().padding(12.dp)) {
+            if (r.status != ReceiptStatus.REJECTED) ZSoftButton({ ReceiptQueue.scope.launch { ReceiptSaver.reject(r.id) }; onDone() }) { Text("Отклонить", color = C.Dim) }
+            ZSoftButton(onDone) { Text("Позже", color = C.Text) }
+            ZMainButton({ save() }, enabled = !saving && lines.isNotEmpty()) {
                 Text(if (linkTo != null || mergeId != null) "Привязать" else "Сохранить", fontWeight = FontWeight.SemiBold)
             }
         }

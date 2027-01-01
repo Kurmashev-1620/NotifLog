@@ -1,5 +1,6 @@
 package com.kurmashev.moneta
 
+import com.kurmashev.moneta.ui.buttonWidths
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,5 +22,13 @@ class UnifiedLookTest {
     @Test fun headersComeFromZeniTop() {
         val own = setOf("ZeniScreens.kt", "AccountScreen.kt", "AddScreen.kt", "CategoriesScreen.kt", "CategoryScreen.kt", "SetupWizard.kt")
         assertEquals("шапка поездки — единственная своя", 1, hits(Regex("""Icon\(Icons\.Filled\.ArrowBack"""), own).size)
+    }
+
+    /** Подписи кнопок не рвутся: поровну → по подписи → друг под другом */
+    @Test fun buttonRow_neverSquashesLabels() {
+        assertEquals(listOf(170, 170), buttonWidths(listOf(100, 160), 350, 10))
+        assertEquals(listOf(220, 120), buttonWidths(listOf(200, 100), 350, 10))
+        assertEquals(null, buttonWidths(listOf(240, 120), 350, 10))
+        assertEquals(listOf(350), buttonWidths(listOf(90), 350, 10))
     }
 }

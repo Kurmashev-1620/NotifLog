@@ -199,7 +199,7 @@ fun GoogleScreen(onBack: () -> Unit) {
                         else "Ещё не синхронизировано")
                 }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ZButtonRow {
                         ZMainButton(
                             onClick = {
                                 scope.launch {
@@ -207,15 +207,14 @@ fun GoogleScreen(onBack: () -> Unit) {
                                     if (t == null) signIn() else sync(t)
                                 }
                             },
-                            enabled = busy == null, modifier = Modifier.weight(1f)
+                            enabled = busy == null
                         ) { Icon(Icons.Filled.Sync, null); Spacer(Modifier.width(6.dp)); Text("Синхронизировать") }
                         ZSoftButton(
                             onClick = {
                                 val url = prefs.sheetUrl
                                 if (url.isNotEmpty()) ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                                 else message = "Таблица появится после первой синхронизации"
-                            },
-                            modifier = Modifier.weight(1f)
+                            }
                         ) { Icon(Icons.Filled.TableChart, null, tint = C.Mint); Spacer(Modifier.width(6.dp)); Text("Открыть", color = C.Text) }
                     }
                 }
@@ -235,13 +234,13 @@ fun GoogleScreen(onBack: () -> Unit) {
                         Text("Делаются сами — на Google Диск и в скрытый лист таблицы. Нужны, если удалить приложение или сменить " +
                             "телефон: вернутся счета и их порядок, категории, чеки, товары и магазины, оформление и настройки.",
                             color = C.Dim, fontSize = 13.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ZButtonRow {
                             ZSoftButton({
                                 scope.launch { val t = GoogleAuth.silentToken(ctx); if (t == null) signIn() else sync(t, backupNow = true) }
-                            }, Modifier.weight(1f), enabled = busy == null) {
+                            }, enabled = busy == null) {
                                 Text("Сделать сейчас", color = C.Text)
                             }
-                            ZSoftButton({ restoreChoice = true }, Modifier.weight(1f), enabled = busy == null) {
+                            ZSoftButton({ restoreChoice = true }, enabled = busy == null) {
                                 Text("Восстановить", color = C.Text)
                             }
                         }
