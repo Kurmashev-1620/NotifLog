@@ -96,7 +96,7 @@ fun RecurringScreen(onBack: () -> Unit) {
                             Text((if (r.type == OpType.INCOME) "+" else "−") + money(r.amount, r.currency),
                                 color = if (r.type == OpType.INCOME) C.Income else C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
-                        if (due) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (due) ZButtonRow(Modifier.padding(top = 8.dp)) {
                             ZMainButton({ record(r) }, compact = true) { Text(if (r.type == OpType.INCOME) "Получено — записать" else "Оплачено — записать") }
                             ZSoftButton({ scope.launch { Recurring.skip(dao, r) } }, compact = true) { Text("Пропустить", color = C.Text) }
                         }

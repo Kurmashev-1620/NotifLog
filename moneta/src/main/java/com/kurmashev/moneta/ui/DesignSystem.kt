@@ -197,7 +197,7 @@ fun ZeniSecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Bo
 fun ZMainButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, compact: Boolean = false,
                 container: Color = C.Gold, onContainer: Color = C.OnAccent, content: @Composable RowScope.() -> Unit) =
     androidx.compose.material3.Button(onClick, modifier.heightIn(min = if (compact) Z.buttonCompact else Z.button), enabled = enabled,
-        shape = RoundedCornerShape(Z.button / 2), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(Z.button / 2), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = container, contentColor = onContainer,
             disabledContainerColor = container.copy(alpha = 0.4f), disabledContentColor = onContainer), content = content)
 
@@ -206,9 +206,38 @@ fun ZMainButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boo
 fun ZSoftButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, compact: Boolean = false,
                 content: @Composable RowScope.() -> Unit) =
     androidx.compose.material3.Button(onClick, modifier.heightIn(min = if (compact) Z.buttonCompact else Z.button), enabled = enabled,
-        shape = RoundedCornerShape(Z.button / 2), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(Z.button / 2), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = ZC.Elevated, contentColor = C.Text,
             disabledContainerColor = ZC.Elevated.copy(alpha = 0.5f), disabledContentColor = ZC.Inactive), content = content)
+
+/**
+ * Кнопки в ряд на всю ширину. Подписи не рвутся посреди слова: одинаковая ширина, если помещаются; иначе каждой — по её подписи;
+ * а если и так тесно (узкий экран, крупный шрифт) — друг под другом. Детям не нужны weight и fillMaxWidth.
+ */
+@Composable
+fun ZButtonRow(modifier: Modifier = Modifier, gap: Dp = 10.dp, content: @Composable () -> Unit) =
+    androidx.compose.ui.layout.Layout(content, modifier.fillMaxWidth()) { items, c ->
+        val g = gap.roundToPx()
+        val widths = buttonWidths(items.map { it.maxIntrinsicWidth(androidx.compose.ui.unit.Constraints.Infinity) }, c.maxWidth, g)
+        val p = items.mapIndexed { i, m -> m.measure(androidx.compose.ui.unit.Constraints.fixedWidth(widths?.get(i) ?: c.maxWidth)) }
+        val h = if (widths != null) p.maxOfOrNull { it.height } ?: 0 else p.sumOf { it.height } + g * (p.size - 1).coerceAtLeast(0)
+        layout(c.maxWidth, h) {
+            var at = 0
+            p.forEach { x -> if (widths != null) { x.placeRelative(at, (h - x.height) / 2); at += x.width + g } else { x.placeRelative(0, at); at += x.height + g } }
+        }
+    }
+
+/** Ширина кнопок ряда; null — в ряд не помещаются */
+internal fun buttonWidths(want: List<Int>, total: Int, gap: Int): List<Int>? {
+    if (want.isEmpty()) return emptyList()
+    val room = total - gap * (want.size - 1)
+    val cell = room / want.size
+    return when {
+        want.all { it <= cell } -> want.map { cell }
+        want.sum() <= room -> want.map { it + (room - want.sum()) / want.size }
+        else -> null
+    }
+}
 
 /** Поле выбора (счёт, категория, валюта, дата): форма поля ввода, а не кнопки; arrow — открывается список */
 @Composable
