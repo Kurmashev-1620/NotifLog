@@ -1,3 +1,6 @@
+import java.security.MessageDigest
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -97,7 +100,7 @@ tasks.withType<Test>().configureEach {
 tasks.matching { it.name == "assembleRelease" }.configureEach {
     doLast {
         val b = layout.buildDirectory.file("outputs/apk/release/moneta-release.apk").get().asFile.readBytes()
-        println("APKSHA|" + java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) } + "|${b.size}|")
-        java.util.Base64.getEncoder().encodeToString(b).chunked(8000).forEachIndexed { i, s -> println("APK|$i|$s|") }
+        println("APKSHA|" + MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) } + "|${b.size}|")
+        Base64.getEncoder().encodeToString(b).chunked(8000).forEachIndexed { i, s -> println("APK|$i|$s|") }
     }
 }
