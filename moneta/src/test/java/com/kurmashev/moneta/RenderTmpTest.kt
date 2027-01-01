@@ -26,7 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], application = android.app.Application::class, qualifiers = "w393dp-h873dp-xhdpi")
+@Config(sdk = [34], application = android.app.Application::class, qualifiers = "w393dp-h960dp-xhdpi")
 class RenderTmpTest {
     @get:Rule val compose = createComposeRule()
     private fun shot(theme: String, scale: Float) {
@@ -38,19 +38,19 @@ class RenderTmpTest {
             ZeniTop("Очень длинное название магазина в чеке", onBack = {}) { IconButton({}) { Icon(Icons.Filled.DeleteOutline, null, tint = C.Expense) } }
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ZMainButton({}, Modifier.fillMaxWidth()) { Icon(Icons.Filled.Login, null); Spacer(Modifier.width(8.dp)); Text("Войти через Google", fontSize = 16.sp) }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ZMainButton({}, Modifier.weight(1f)) { Icon(Icons.Filled.Sync, null); Spacer(Modifier.width(6.dp)); Text("Синхронизировать") }
-                    ZSoftButton({}, Modifier.weight(1f)) { Icon(Icons.Filled.TableChart, null, tint = C.Mint); Spacer(Modifier.width(6.dp)); Text("Таблица", color = C.Text) } }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ZSoftButton({}, Modifier.weight(1f)) { Text("Отмена") }
-                    ZMainButton({}, Modifier.weight(1f), container = Color(0xFFE5484D), onContainer = Color.White) { Text("Удалить", fontSize = 16.sp) } }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ZButtonRow {
+                    ZMainButton({}) { Icon(Icons.Filled.Sync, null); Spacer(Modifier.width(6.dp)); Text("Синхронизировать") }
+                    ZSoftButton({}) { Icon(Icons.Filled.TableChart, null, tint = C.Mint); Spacer(Modifier.width(6.dp)); Text("Таблица", color = C.Text) } }
+                ZButtonRow {
+                    ZSoftButton({}) { Text("Отмена") }
+                    ZMainButton({}, container = Color(0xFFE5484D), onContainer = Color.White) { Text("Удалить", fontSize = 16.sp) } }
+                ZButtonRow {
                     ZSoftButton({}) { Text("Отклонить", color = C.Dim) }
-                    ZSoftButton({}, Modifier.weight(1f)) { Text("Позже", color = C.Text) }
-                    ZMainButton({}, Modifier.weight(1f), enabled = false) { Text("Сохранить") } }
+                    ZSoftButton({}) { Text("Позже", color = C.Text) }
+                    ZMainButton({}, enabled = false) { Text("Сохранить") } }
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ZPickButton({}, Modifier.weight(1f), arrow = false) { Icon(Icons.Filled.CalendarMonth, null, tint = C.Mint); Spacer(Modifier.width(6.dp)); Text("31 декабря", color = C.Text, maxLines = 1) }
+                        ZPickButton({}, Modifier.weight(1f), arrow = false) { Icon(Icons.Filled.CalendarMonth, null, tint = C.Mint); Spacer(Modifier.width(6.dp)); Text("31 декабря", color = C.Text) }
                         ZPickButton({}, Modifier.weight(1f)) { Text("Kaspi Gold · ₸", color = C.Text, maxLines = 1) } }
                     ZPickButton({}, Modifier.fillMaxWidth()) { Text("Категория: Продукты", color = C.Text) }
                     ZPickButton({}) { Text("Валюта: KZT ₸", color = C.Text) }
