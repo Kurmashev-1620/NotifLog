@@ -25,14 +25,20 @@ data class Quad(val p: List<Pt>) {
     val cut: Boolean get() = p.any { it.x < EDGE || it.x > 1 - EDGE || it.y < EDGE || it.y > 1 - EDGE }
 
     /**
-     * Похоже на ровный лист: весь в кадре, противоположные стороны близки по длине. Только такой чек выравниваем;
+     * Похоже на ровный лист: весь в кадре, углы почти прямые, противоположные стороны близки по длине. Только такой чек выравниваем;
      * согнутый, закрытый рукой или обрезанный кадром — просто вырезаем с запасом, чтобы не потерять строки и итог.
      * aspect — ширина кадра, делённая на высоту.
      */
     fun neat(aspect: Float): Boolean {
         fun len(a: Int, b: Int) = hypot((p[a].x - p[b].x) * aspect, p[a].y - p[b].y)
-        fun near(a: Float, b: Float) = min(a, b) / max(a, b) > 0.82f
-        return !cut && near(len(0, 1), len(3, 2)) && near(len(0, 3), len(1, 2))
+        fun near(a: Float, b: Float) = min(a, b) / max(a, b) > 0.88f
+        // углы близки к прямым (±11°)
+        fun square(i: Int): Boolean {
+            val c = p[i]; val a = p[(i + 3) % 4]; val b = p[(i + 1) % 4]
+            val ax = (a.x - c.x) * aspect; val ay = a.y - c.y; val bx = (b.x - c.x) * aspect; val by = b.y - c.y
+            return abs(ax * bx + ay * by) < 0.19f * hypot(ax, ay) * hypot(bx, by)
+        }
+        return !cut && (0..3).all { square(it) } && near(len(0, 1), len(3, 2)) && near(len(0, 3), len(1, 2))
     }
 
     /** Прямоугольник вокруг чека с запасом: слева, сверху, справа, снизу */
