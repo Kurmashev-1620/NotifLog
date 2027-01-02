@@ -53,7 +53,7 @@ v10 добавила `kn_*`, v11 — журнал уведомлений (тол
 «названия в уведомлениях» у счёта), категория (правила продавцов/источников), поездка (`TripRules.suggest`, только уверенное
 предложение), запись операции или перевода. Двойное списание с последующим чеком предотвращается привязкой чека к операции.
 
-**Чек** → фото (ML Kit Document Scanner или галерея) → `ReceiptQueue` (WorkManager) → `ReceiptAi` (Gemini, JSON-схема,
+**Чек** → фото (камера ZENI `ui/ReceiptCamera.kt` + `scan/ReceiptFinder.kt`, сканер Google или галерея) → `ReceiptQueue` (WorkManager) → `ReceiptAi` (Gemini, JSON-схема,
 модели из `ReceiptAi.DEFAULT_MODELS` с повтором на следующей) → статус «Проверка» → экран проверки (`ui/ScanScreen.kt`
 `ReviewReceipt`): сверка сумм (`ReceiptMath`), категории (`SmartClassifier`), продавец (`MerchantPicker`), путешествие,
 режим сохранения (одной операцией / по категориям / по товарам) → `ReceiptSaver.confirm` в одной транзакции.

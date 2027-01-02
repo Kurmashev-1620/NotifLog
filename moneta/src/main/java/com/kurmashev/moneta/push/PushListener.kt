@@ -52,8 +52,7 @@ class PushListener : NotificationListenerService() {
             if (!lines.isNullOrEmpty()) text = lines.joinToString("\n") { it.toString() }
         }
         if (title.isEmpty() && text.isEmpty()) return
-        val base = MonetaApp.instance.prefs.baseCurrency
-        if (base.isEmpty()) return // приложение ещё не настроено
+        if (MonetaApp.instance.prefs.baseCurrency.isEmpty()) return // приложение ещё не настроено
 
         val pkg = sbn.packageName
         val app = labels.getOrPut(pkg) {
@@ -63,7 +62,7 @@ class PushListener : NotificationListenerService() {
         }
         scope.launch {
             try {
-                if (PushProcessor.handle(MonetaApp.dao, base, pkg, app, title, text, sbn.postTime, sbn.key ?: ""))
+                if (PushProcessor.handle(MonetaApp.dao, { MonetaApp.instance.prefs.baseCurrency }, pkg, app, title, text, sbn.postTime, sbn.key ?: ""))
                     MonetaApp.instance.prefs.lastPushAt = System.currentTimeMillis()
             } catch (_: Exception) {}
         }
