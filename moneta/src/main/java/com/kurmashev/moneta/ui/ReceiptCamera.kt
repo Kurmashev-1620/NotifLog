@@ -184,7 +184,7 @@ private fun ColumnScope.Live(onShot: (Shot) -> Unit, onGallery: () -> Unit, onGo
         })
     }
     val ready = progress >= 1f
-    LaunchedEffect(ready) { if (ready && Appearance.scanAuto && error.isEmpty()) shoot() }
+    LaunchedEffect(ready, Appearance.scanAuto) { if (ready && Appearance.scanAuto && error.isEmpty()) shoot() }
 
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClose) { Icon(Icons.Filled.Close, "Закрыть", tint = Color.White) }
