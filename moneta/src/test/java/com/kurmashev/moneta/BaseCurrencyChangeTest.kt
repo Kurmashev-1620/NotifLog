@@ -258,7 +258,7 @@ class BaseCurrencyChangeTest {
         val asked = java.util.concurrent.CopyOnWriteArrayList<String>()   // приложение при запуске само качает сегодняшний курс — его не считаем
         Rates.http = { u -> asked += u; """{"usd":{"kzt":505.0,"eur":0.9}}""" }
         val o = op(10.0, "USD", 10.0, day1, usd); dao.upsertOperation(o)
-        val r = switchBase("USD", "KZT") as BaseCurrency.Outcome.Done
+        val r = BaseCurrency.change(dao, "USD", "KZT") as BaseCurrency.Outcome.Done
         assertEquals(1, asked.count { it.contains(Rates.day(day1)) }); assertTrue(r.earlierDays.isEmpty())
         assertEquals(5_050.0, dao.operationById(o.id)!!.amountBase, 1e-6)
     }
@@ -269,7 +269,7 @@ class BaseCurrencyChangeTest {
         val calls = java.util.concurrent.atomic.AtomicInteger()
         Rates.http = { u -> if ("2026-02" in u) calls.incrementAndGet(); throw java.io.IOException("нет сети") }
         for (i in 1..20) dao.upsertOperation(op(10.0, "USD", 10.0, noon(2026, 2, i), usd))
-        assertTrue(switchBase("USD", "KZT") is BaseCurrency.Outcome.Blocked)
+        assertTrue(BaseCurrency.change(dao, "USD", "KZT") is BaseCurrency.Outcome.Blocked)
         assertTrue("попыток: $calls", calls.get() in 1..2)
     }
 
