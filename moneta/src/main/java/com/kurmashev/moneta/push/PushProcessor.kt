@@ -104,6 +104,15 @@ object PushProcessor {
      * Финансовое уведомление попадает в журнал (BANK-002) с итогом обработки и связями с созданными записями.
      * @return true, если что-то записано (операция, перевод или «Входящие»)
      */
+    suspend fun handle(dao: MonetaDao, base: () -> String, pkg: String, app: String, title: String, text: String, time: Long,
+                       notifKey: String = ""): Boolean = queue.withLock {
+        // основная валюта — в момент обработки, а не прихода: пока уведомление ждало, её могли сменить (STAB-CUR-001)
+        handleOne(dao, base(), pkg, app, title, text, time, notifKey)
+    }
+
+    /** Пока идёт block, уведомления ждут в очереди и ничего не записывают (смена основной валюты) */
+    suspend fun <T> paused(block: suspend () -> T): T = queue.withLock { block() }
+
     suspend fun handle(dao: MonetaDao, base: String, pkg: String, app: String, title: String, text: String, time: Long,
                        notifKey: String = ""): Boolean = queue.withLock {
         handleOne(dao, base, pkg, app, title, text, time, notifKey)
