@@ -10,6 +10,10 @@
     <!-- Обновление приложения из GitHub (тестовые сборки; в версии для Google Play уберём) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Камера чеков ZENI: снимок делается только на экране камеры. Без разрешения остаются галерея и сканер Google -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
     <!-- Чтобы показывать названия приложений банков (Android 11+) -->
     <queries>
         <intent>

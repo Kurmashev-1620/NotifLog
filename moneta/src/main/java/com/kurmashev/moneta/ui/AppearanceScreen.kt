@@ -79,6 +79,14 @@ fun AppearanceScreen(onAppIcon: () -> Unit = {}, onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(10.dp))
             }
+            Section("Прицел сканера чеков")
+            ScanFramePicker(Appearance.scanFrame) { set { Appearance.scanFrame = it } }
+            Spacer(Modifier.height(10.dp))
+            Segmented(listOf("Снимать самому" to true, "Только по кнопке" to false), Appearance.scanAuto) { set { Appearance.scanAuto = it } }
+            Spacer(Modifier.height(8.dp))
+            Segmented(listOf("Камера ZENI" to true, "Сканер Google" to false), Appearance.scanOwn) { set { Appearance.scanOwn = it } }
+            Text("Прицелы работают в камере ZENI. У сканера Google своя синяя рамка, её изменить нельзя.",
+                color = C.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             Section("Иконки")
             IconStyleSettings { Appearance.save() }
             Section("Цвета категорий")

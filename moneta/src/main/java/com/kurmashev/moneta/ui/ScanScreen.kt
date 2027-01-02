@@ -126,7 +126,8 @@ fun ScanScreen(onOpen: (String) -> Unit, onDups: () -> Unit = {}) {
         uris.forEach { add(it) }
     }
 
-    fun startScan() {
+    var camera by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    fun googleScan() {
         val activity = ctx as? Activity ?: return
         val options = GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
@@ -141,6 +142,13 @@ fun ScanScreen(onOpen: (String) -> Unit, onDups: () -> Unit = {}) {
                 galleryLauncher.launch("image/*")
             }
     }
+
+    fun startScan() { if (Appearance.scanOwn) camera = true else googleScan() }
+    if (camera) ReceiptCamera(
+        onShot = { camera = false; add(it) },
+        onGallery = { camera = false; galleryLauncher.launch("image/*") },
+        onGoogle = { camera = false; googleScan() },
+        onClose = { camera = false })
 
     val working = receipts.filter { it.status in ReceiptStatus.ACTIVE }
     val review = receipts.filter { it.status == ReceiptStatus.READY || it.status == ReceiptStatus.HOLD }
