@@ -255,22 +255,22 @@ class BaseCurrencyChangeTest {
     /** На день есть курсы других валют, а нужной нет — она докачивается, и курс берётся точный */
     @Test fun missingPair_isDownloaded() = runBlocking {
         setup()
-        val asked = ArrayList<String>()
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()   // приложение при запуске само качает сегодняшний курс — его не считаем
         Rates.http = { u -> asked += u; """{"usd":{"kzt":505.0,"eur":0.9}}""" }
         val o = op(10.0, "USD", 10.0, day1, usd); dao.upsertOperation(o)
         val r = switchBase("USD", "KZT") as BaseCurrency.Outcome.Done
-        assertTrue(asked.single().contains(Rates.day(day1))); assertTrue(r.earlierDays.isEmpty())
+        assertEquals(1, asked.count { it.contains(Rates.day(day1)) }); assertTrue(r.earlierDays.isEmpty())
         assertEquals(5_050.0, dao.operationById(o.id)!!.amountBase, 1e-6)
     }
 
     /** Нет интернета и нет курсов за много дней: отмена после первого же дня, без сотен попыток по 8 секунд */
     @Test fun offline_stopsAtFirstMissingDay() = runBlocking {
         setup()
-        var calls = 0
-        Rates.http = { calls++; throw java.io.IOException("нет сети") }
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        Rates.http = { u -> if ("2026-02" in u) calls.incrementAndGet(); throw java.io.IOException("нет сети") }
         for (i in 1..20) dao.upsertOperation(op(10.0, "USD", 10.0, noon(2026, 2, i), usd))
         assertTrue(switchBase("USD", "KZT") is BaseCurrency.Outcome.Blocked)
-        assertTrue("попыток: $calls", calls <= 2)
+        assertTrue("попыток: $calls", calls.get() in 1..2)
     }
 
     /** Уведомление банка во время смены ждёт и считается уже в новой валюте */
